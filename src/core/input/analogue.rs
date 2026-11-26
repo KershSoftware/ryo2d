@@ -126,7 +126,7 @@ impl Input {
     let Some(trigger) = axis.trigger() else {
       return 0.0;
     };
-    match deadzone.and_then(sanitise_deadzone) {
+    match own_deadzone(deadzone, self.deadzones.player_trigger) {
       None => self.trigger_in(group, trigger),
       Some(deadzone) => {
         if self.keys_blocked() {
@@ -142,7 +142,7 @@ impl Input {
   /// A stick of the group's followed pad, after `deadzone` (else the one in
   /// use)
   fn stick_with(&self, group: Group, stick: Stick, deadzone: Option<f32>) -> (f32, f32) {
-    match deadzone.and_then(sanitise_deadzone) {
+    match own_deadzone(deadzone, self.deadzones.player_stick) {
       None => self.stick_in(group, stick, false),
       Some(deadzone) => {
         let (x, y) = self.stick_in(group, stick, true);
@@ -150,6 +150,14 @@ impl Input {
       }
     }
   }
+}
+
+/// An action's own deadzone as its reads use it: never below the player's
+/// (a player who needs a larger deadzone for a worn stick gets it on every
+/// action); none when the action has none
+fn own_deadzone(deadzone: Option<f32>, player: Option<f32>) -> Option<f32> {
+  let own = deadzone.and_then(sanitise_deadzone)?;
+  Some(player.map_or(own, |player| own.max(player)))
 }
 
 #[cfg(test)]
@@ -406,5 +414,90 @@ mod tests {
     assert_eq!(input.action_value("brake"), 0.0, "player 1's trigger");
     assert_eq!(input.player(PlayerId::TWO).action_value("brake"), 1.0);
     assert_eq!(input.player(PlayerId(9)).action_value("brake"), 0.0);
+  }
+
+  #[test]
+  fn a_whole_axis_in_a_vector_direction_reads_that_direction_s_half() {
+    let mut input = Input::new();
+    input.actions_mut().bind_vector(
+      "move",
+      VectorBinding {
+        left: vec![Binding::axis(PadAxis::LeftX)],
+        ..VectorBinding::new()
+      },
+    );
+    let left_half = Binding::Axis {
+      axis: PadAxis::LeftX,
+      sign: AxisSign::Negative,
+    };
+    assert_eq!(input.actions().bindings("move/left"), &[left_half]);
+    input
+      .actions_mut()
+      .rebind("move/up", 0, Binding::axis(PadAxis::LeftY));
+    assert_eq!(
+      input.actions().bindings("move/up"),
+      &[Binding::Axis {
+        axis: PadAxis::LeftY,
+        sign: AxisSign::Positive,
+      }],
+      "a rebind takes the direction's half too"
+    );
+    // Right on the stick pushes nothing left, and does not press it
+    frame(&mut input, vec![left_stick(0, 1.0, 0.0)]);
+    assert_eq!(input.action_vector("move"), Vec2::ZERO);
+    assert!(!input.action_held("move/left"));
+    frame(&mut input, vec![left_stick(0, -1.0, 0.0)]);
+    close(input.action_vector("move"), Vec2::new(-1.0, 0.0));
+    assert!(input.action_held("move/left"));
+  }
+
+  #[test]
+  fn an_action_s_deadzone_never_goes_below_the_player_s() {
+    let mut input = Input::new();
+    input
+      .actions_mut()
+      .bind_vector(
+        "aim",
+        VectorBinding::new()
+          .with_stick(Stick::Left)
+          .with_deadzone(0.1),
+      )
+      .bind_vector(
+        "look",
+        VectorBinding::new()
+          .with_stick(Stick::Left)
+          .with_deadzone(0.4),
+      )
+      .bind_axis(
+        "throttle",
+        AxisBinding::axis(PadAxis::RightTrigger).with_deadzone(0.0),
+      );
+    input.set_player_deadzones(Some(0.3), Some(0.2));
+    frame(
+      &mut input,
+      vec![left_stick(0, 0.25, 0.0), trigger(0, Trigger::Right, 0.15)],
+    );
+    assert_eq!(
+      input.action_vector("aim"),
+      Vec2::ZERO,
+      "inside the player's 0.3"
+    );
+    assert_eq!(
+      input.action_value("throttle"),
+      0.0,
+      "inside the player's 0.2"
+    );
+    frame(
+      &mut input,
+      vec![left_stick(0, 0.65, 0.0), trigger(0, Trigger::Right, 0.6)],
+    );
+    close(input.action_vector("aim"), Vec2::new(0.5, 0.0));
+    assert!((input.action_value("throttle") - 0.5).abs() < 1e-4);
+    close(input.action_vector("look"), Vec2::new(0.25 / 0.6, 0.0));
+    // Without the player's own value the action's wins over the game's
+    input.set_player_deadzones(None, None);
+    input.set_stick_deadzone(0.3);
+    let gentle = (0.65 - 0.1) / 0.9;
+    close(input.action_vector("aim"), Vec2::new(gentle, 0.0));
   }
 }

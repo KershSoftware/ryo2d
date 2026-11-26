@@ -5,6 +5,7 @@ use std::panic::Location;
 use winit::keyboard::KeyCode;
 
 use super::common::{WidgetOpts, widget_builders};
+use super::prompt::prompt_bindings;
 use crate::core::input::Binding;
 use crate::core::text::{RichText, TextLayoutOptions};
 use crate::core::ui::immediate::{PendingRebind, UiContext};
@@ -109,9 +110,19 @@ impl Rebind<'_, '_> {
     let mut response = ui.widget_response(id, Sense::click(), &self.opts);
     let (scene, top) = ui.scene();
     let now = ui.memory.interact.now;
-    // An action the game never bound has nothing to rebind
-    let known = ui.prompts().bindings.contains_key(&self.action);
-    if !known {
+    // An action the game never bound has nothing to rebind, and a vector
+    // or 1D action's bindings are its parts'
+    let parts = ui.prompts().parts.get(&self.action).cloned();
+    let known = ui.prompts().bindings.contains_key(&self.action) && parts.is_none();
+    if let Some(parts) = &parts {
+      let action = &self.action;
+      warn_once(format!("rebind:{action}"), || {
+        format!(
+          "{action:?} has no bindings of its own: rebind its parts ({}), one row each; its row captures nothing",
+          parts.join(", ")
+        )
+      });
+    } else if !known {
       let action = &self.action;
       warn_once(format!("rebind:{action}"), || {
         format!("no action named {action:?} to rebind; its row shows \"?\" and captures nothing")
@@ -236,23 +247,30 @@ impl Rebind<'_, '_> {
       let asking = RichText::new("Press a key or button…");
       push_text(ui, site, asking, caption, opacity);
     } else {
-      let bindings = ui
-        .prompts()
-        .bindings
-        .get(&self.action)
-        .cloned()
-        .unwrap_or_default();
       let chip = WidgetOpts {
         disabled,
         ..WidgetOpts::default()
       };
-      if bindings.is_empty() {
+      if parts.is_some() {
+        // A vector or 1D action: one chip of its parts' bindings
+        let bindings = prompt_bindings(ui.prompts(), &self.action);
         let id = ui.memory.scopes.make(site, None);
-        ui.prompt_chip(id, &chip, None);
-      }
-      for binding in bindings {
-        let id = ui.memory.scopes.make(site, None);
-        ui.prompt_chip(id, &chip, Some(binding));
+        ui.prompt_chip(id, &chip, &bindings);
+      } else {
+        let bindings = ui
+          .prompts()
+          .bindings
+          .get(&self.action)
+          .cloned()
+          .unwrap_or_default();
+        if bindings.is_empty() {
+          let id = ui.memory.scopes.make(site, None);
+          ui.prompt_chip(id, &chip, &[]);
+        }
+        for binding in bindings {
+          let id = ui.memory.scopes.make(site, None);
+          ui.prompt_chip(id, &chip, &[binding]);
+        }
       }
     }
     if response.focused() && ui.focus_visible() {
@@ -599,5 +617,39 @@ mod tests {
     assert!(d.pending_rebinds().is_empty());
     let warnings = log.containing("t14_unknown_rebind_action");
     assert_eq!(warnings, 1);
+  }
+
+  #[test]
+  fn a_rebind_row_for_a_vector_action_warns_once_and_never_captures() {
+    use crate::core::input::{Actions, PadFamily, VectorBinding};
+    use crate::core::ui::immediate::PromptContext;
+    let log = crate::core::testing::capture_log();
+    let mut actions = Actions::default();
+    actions.bind_vector("t5_walk", VectorBinding::wasd());
+    let mut prompts = PromptContext::default();
+    prompts.sync_input(InputDevice::Keyboard, PadFamily::Xbox, &actions);
+    let mut d = UiDriver::new((300.0, 100.0)).prompts(prompts);
+    let parent = |ui: &mut UiContext<'_>| {
+      let mut changed = false;
+      ui.column()
+        .focus_scope()
+        .show(|ui| changed = ui.rebind("t5_walk").default_focus().show().changed());
+      changed
+    };
+    for _ in 0..2 {
+      d.frame(parent);
+    }
+    d.confirm();
+    d.frame(parent);
+    assert!(!texts(&d).contains(&"Press a key or button…".to_string()));
+    d.key(KeyCode::KeyJ);
+    assert!(!d.frame(parent));
+    assert!(d.pending_rebinds().is_empty());
+    assert!(
+      texts(&d).contains(&"W/A/S/D".to_string()),
+      "it shows its directions' bindings: {:?}",
+      texts(&d)
+    );
+    assert_eq!(log.containing("t5_walk/up"), 1, "{:?}", log.warnings());
   }
 }

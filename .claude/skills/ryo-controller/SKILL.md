@@ -115,7 +115,8 @@ fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
 - **`action_value`**: a 1D action's positive side minus its negative (two keys read -1, 0 or 1; a whole axis its value), a plain action's strongest binding (a key 1, an axis its value), a vector action's length. A plain or 1D action's `action_vector` is `(value, 0)`; an unknown name reads 0.
 - **`Binding::Axis { axis: PadAxis, sign: AxisSign }`**: `PadAxis::LeftX`, `LeftY`, `RightX`, `RightY` (stick y +up), `LeftTrigger`, `RightTrigger`; `AxisSign::Full` (`Binding::axis(..)`), `Positive` or `Negative` for a half (read 0 to 1). Its saved text is `"Axis:LeftX"`, `"Axis:LeftX+"`, `"Axis:LeftX-"`.
 - **Digital reads of analogue bindings** use the thresholds after the deadzone: `action_pressed("throttle")` presses when the trigger passes 0.5 and releases below 0.4; a stick axis half is its stick direction. The digital reads of a vector or 1D action are any of its parts' bindings.
-- **Each part is an action**: `bind_vector("move", ..)` makes `move/up`, `move/down`, `move/left` and `move/right`; `bind_axis("steer", ..)` makes `steer/positive` and `steer/negative`. The player rebinds a direction with a `ui.rebind("move/up")` row (one row per direction) or `ctx.actions().rebind("move/up", 0, ..)`, and each is saved under its own name. The stick and the deadzone stay the game's; `rebind("move", ..)` does nothing.
+- **Each part is an action**: `bind_vector("move", ..)` makes `move/up`, `move/down`, `move/left` and `move/right`; `bind_axis("steer", ..)` makes `steer/positive` and `steer/negative`. The player rebinds a direction with a `ui.rebind("move/up")` row (one row per direction) or `ctx.actions().rebind("move/up", 0, ..)`, and each is saved under its own name. The stick and the deadzone stay the game's; `rebind("move", ..)` does nothing, and a `ui.rebind("move")` row captures nothing and warns, naming the parts. `names()` lists the composite and its parts: a settings screen built from it skips `actions.is_composite(name)`. `ui.prompt("move")` shows one binding per part on the device in use (`[W/A/S/D]`, or the four glyphs when the game registered them).
+- **A whole stick axis in a direction** is kept as that direction's half: `VectorBinding { left: vec![Binding::axis(PadAxis::LeftX)], .. }` (or a rebind of `move/left` to it) becomes `Axis:LeftX-`, so pushing right neither moves nor presses `move/left`.
 - **Players**: `ctx.input.player(p).action_vector("move")` / `.action_value(..)` read that player's pads (player 0's include the keyboard).
 
 ## Deadzones
@@ -133,8 +134,8 @@ let _in_use = ctx.input.stick_deadzone(); // the one the reads use
 ```
 
 - **Precedence:** the player's (`Settings`, kept in `system.json`'s `input` section with `UserPreference::Deadzones`, applied at start and when changed) > the game's (`Input::set_stick_deadzone` / `set_trigger_deadzone`) > the engine's (`DEFAULT_STICK_DEADZONE` 0.15, `DEFAULT_TRIGGER_DEADZONE` 0.05). Each is clamped to 0 to `MAX_DEADZONE` (0.9); NaN clears the game's.
-- **One action's own:** `VectorBinding::with_deadzone(0.3)` / `AxisBinding::with_deadzone(..)` wins over all three for that action's analogue reads (a precise aim stick beside a loose movement one).
-- The digital thresholds (0.5 press, 0.4 release) are measured after the deadzone, for stick directions and trigger pulls alike.
+- **One action's own:** `VectorBinding::with_deadzone(0.3)` / `AxisBinding::with_deadzone(..)` wins over the game's and the engine's for that action's analogue reads (a precise aim stick beside a loose movement one), but never goes below the player's saved deadzone: a player who set 0.25 for a worn stick reads that action with 0.25 if its own is smaller.
+- The digital thresholds (0.5 press, 0.4 release) are measured after the deadzone, for stick directions and trigger pulls alike. A deadzone change takes them at once: a held stick the new deadzone takes below 0.4 is released, one it takes past 0.5 is pressed.
 - `left_stick_raw()`, `PadView::stick_raw` and `PadView::trigger_raw` read the values before the deadzone.
 
 ## Prompts and Pad Families

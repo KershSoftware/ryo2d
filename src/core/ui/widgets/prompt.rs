@@ -8,7 +8,7 @@ use std::sync::Arc;
 use glam::Vec2;
 
 use super::common::{WidgetOpts, widget_builders};
-use crate::core::input::{Binding, InputDevice};
+use crate::core::input::{Binding, InputDevice, PadFamily};
 use crate::core::render::batch::Filter;
 use crate::core::text::{Icon, RichText, Span, TextLayoutOptions};
 use crate::core::ui::id::UiId;
@@ -44,17 +44,34 @@ pub(crate) fn binding_for_device(bindings: &[Binding], device: InputDevice) -> O
   bindings.iter().find(fits).or_else(|| bindings.first())
 }
 
-/// The binding `action`'s prompt shows on the player's device; `None`
-/// (warned once per action) when it has none
-fn prompt_binding(prompts: &PromptContext, action: &str) -> Option<Binding> {
-  let bindings = prompts.bindings.get(action).map_or(&[][..], Vec::as_slice);
-  let binding = binding_for_device(bindings, prompts.device).copied();
-  if binding.is_none() {
+/// The bindings `action`'s prompt shows on the player's device: its one
+/// binding, or for a vector or 1D action one for each part (up, left, down,
+/// right; negative, positive); empty (warned once per action) when it has
+/// none
+pub(crate) fn prompt_bindings(prompts: &PromptContext, action: &str) -> Vec<Binding> {
+  let of = |name: &str| {
+    let bindings = prompts.bindings.get(name).map_or(&[][..], Vec::as_slice);
+    binding_for_device(bindings, prompts.device).copied()
+  };
+  let shown: Vec<Binding> = match prompts.parts.get(action) {
+    Some(parts) => parts.iter().filter_map(|part| of(part)).collect(),
+    None => of(action).into_iter().collect(),
+  };
+  if shown.is_empty() {
     warn_once(format!("prompt:{action}"), || {
       format!("the action {action:?} has no binding; its prompt shows \"?\"")
     });
   }
-  binding
+  shown
+}
+
+/// What a prompt's label says: the bindings' labels joined by "/", or "?"
+fn label_of(bindings: &[Binding], family: PadFamily) -> String {
+  if bindings.is_empty() {
+    return "?".to_string();
+  }
+  let labels: Vec<String> = bindings.iter().map(|b| b.label(family)).collect();
+  labels.join("/")
 }
 
 /// `text` with its prompt marks replaced: by the inline icon the game
@@ -76,15 +93,19 @@ pub(crate) fn resolve_prompts<'t>(
   let mut moved = 0;
   for mark in marks {
     let at = mark.at + moved;
-    let binding = prompt_binding(prompts, &mark.action);
-    if let Some(binding) = binding {
-      let name = binding.glyph_name(prompts.family);
-      if prompts.icons.get(&name).is_some() {
+    let bindings = prompt_bindings(prompts, &mark.action);
+    let glyphs: Vec<String> = bindings
+      .iter()
+      .map(|binding| binding.glyph_name(prompts.family))
+      .collect();
+    // Glyphs only when every binding shown has one
+    if !glyphs.is_empty() && glyphs.iter().all(|name| prompts.icons.get(name).is_some()) {
+      for name in glyphs {
         out.insert_icon(at, Icon::Named { name, size: None });
-        continue;
       }
+      continue;
     }
-    let label = binding.map_or_else(|| "?".to_string(), |b| b.label(prompts.family));
+    let label = label_of(&bindings, prompts.family);
     // Bold in the accent, over the style the prompt was written in
     let label_span = Span::bold().with_color(accent);
     let label_span = match &mark.span {
@@ -130,15 +151,15 @@ impl<'a> UiContext<'a> {
     }
   }
 
-  /// Record a prompt chip `id` for `binding` (`None` shows "?") with
-  /// `opts`' layout and look options: the binding's registered glyph, else
-  /// its label in the caption role on the prompt look. Its rect.
-  pub(crate) fn prompt_chip(
-    &mut self,
-    id: UiId,
-    opts: &WidgetOpts,
-    binding: Option<Binding>,
-  ) -> Rect {
+  /// Record a prompt chip `id` for `bindings` (none shows "?") with
+  /// `opts`' layout and look options: one binding's registered glyph, else
+  /// the labels joined by "/" in the caption role on the prompt look. Its
+  /// rect.
+  pub(crate) fn prompt_chip(&mut self, id: UiId, opts: &WidgetOpts, bindings: &[Binding]) -> Rect {
+    let binding = match bindings {
+      [one] => Some(*one),
+      _ => None,
+    };
     let theme = self.theme_arc();
     let prompts = self.prompts_arc();
     let family = prompts.family;
@@ -197,7 +218,7 @@ impl<'a> UiContext<'a> {
       return self.close_node(index).rect;
     }
 
-    let label = RichText::new(binding.map_or_else(|| "?".to_string(), |b| b.label(family)));
+    let label = RichText::new(label_of(bindings, family));
     let options = TextLayoutOptions::default();
     let leaf = self.leaf_of(label, caption, options);
     let text = self.measure_leaf(&leaf);
@@ -240,8 +261,8 @@ impl Prompt<'_, '_> {
     let ui = self.ui.take()?;
     let id = ui.memory.scopes.make(self.site, self.opts.key);
     let mut response = ui.widget_response(id, Sense::hover(), &self.opts);
-    let binding = prompt_binding(ui.prompts(), &self.action);
-    response.rect = ui.prompt_chip(id, &self.opts, binding);
+    let bindings = prompt_bindings(ui.prompts(), &self.action);
+    response.rect = ui.prompt_chip(id, &self.opts, &bindings);
     ui.tooltip_tick(self.opts.tooltip.as_ref(), &response);
     Some(response)
   }
@@ -522,5 +543,41 @@ mod tests {
       "its aspect: {rect:?}"
     );
     assert!(shown(&d).is_empty(), "no label");
+  }
+
+  #[test]
+  fn a_vector_action_s_prompt_shows_its_directions() {
+    use crate::core::input::{Actions, PadFamily, Stick, VectorBinding};
+    let log = crate::core::testing::capture_log();
+    let mut actions = Actions::default();
+    actions.bind_vector(
+      "move",
+      VectorBinding::wasd()
+        .and(VectorBinding::dpad())
+        .with_stick(Stick::Left),
+    );
+    let mut context = PromptContext::default();
+    context.sync_input(InputDevice::Keyboard, PadFamily::Xbox, &actions);
+    let text = RichText::markup("[prompt=move] to move");
+    let resolved = resolve_prompts(&text, &context, Color::YELLOW);
+    assert_eq!(resolved.as_str(), "[W/A/S/D] to move");
+    let mut d = UiDriver::new((200.0, 100.0)).prompts(context.clone());
+    d.frame(|ui| ui.prompt("move").show());
+    assert!(
+      shown(&d).contains(&"W/A/S/D".to_string()),
+      "{:?}",
+      shown(&d)
+    );
+    // Each direction's glyph when the game registered all four
+    let mut images = Assets::new();
+    for key in ["KeyW", "KeyA", "KeyS", "KeyD"] {
+      context
+        .icons
+        .insert(format!("prompt.key.{key}"), glyph(&mut images));
+    }
+    let resolved = resolve_prompts(&text, &context, Color::YELLOW);
+    assert_eq!(resolved.as_str(), " to move");
+    assert_eq!(resolved.icons.len(), 4);
+    assert!(log.warnings().is_empty(), "{:?}", log.warnings());
   }
 }

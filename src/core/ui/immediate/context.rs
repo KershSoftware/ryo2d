@@ -92,6 +92,8 @@ pub(crate) struct PromptContext {
   pub(crate) device: InputDevice,
   pub(crate) family: PadFamily,
   pub(crate) bindings: BTreeMap<String, Vec<Binding>>,
+  /// Each vector or 1D action's parts, in the order its prompt shows them
+  pub(crate) parts: BTreeMap<String, Vec<String>>,
   pub(crate) icons: TextIcons,
   /// Moves whenever the device, family, bindings or icons change
   pub(crate) generation: u64,
@@ -109,15 +111,25 @@ impl PromptContext {
     }
     let same = self.bindings.len() == actions.names().count()
       && actions.names().all(|name| {
+        let parts = self.parts.get(name).map_or(&[][..], Vec::as_slice);
         self
           .bindings
           .get(name)
           .is_some_and(|bindings| bindings.as_slice() == actions.bindings(name))
+          && parts.iter().map(String::as_str).eq(actions.parts(name))
       });
     if !same {
       self.bindings = actions
         .names()
         .map(|name| (name.to_string(), actions.bindings(name).to_vec()))
+        .collect();
+      self.parts = actions
+        .names()
+        .filter(|name| actions.is_composite(name))
+        .map(|name| {
+          let parts = actions.parts(name).map(str::to_string).collect();
+          (name.to_string(), parts)
+        })
         .collect();
       changed = true;
     }

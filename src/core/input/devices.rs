@@ -326,7 +326,8 @@ impl Input {
   }
 
   /// The left stick as (x, y) with the deadzone applied, from player 0's
-  /// pad whose stick was last pushed past half (else its primary pad).
+  /// pad whose stick was last pushed past half (else its primary pad). Its
+  /// length is capped at 1, so a square stick's corner reads (0.71, 0.71).
   pub fn left_stick(&self) -> (f32, f32) {
     self.stick_of(Stick::Left, false)
   }
@@ -339,8 +340,8 @@ impl Input {
     self.left_stick().1
   }
 
-  /// The right stick as (x, y) with the deadzone applied, from the same pad
-  /// as `left_stick`.
+  /// The right stick as (x, y) with the deadzone applied (length capped at
+  /// 1), from the same pad as `left_stick`.
   pub fn right_stick(&self) -> (f32, f32) {
     self.stick_of(Stick::Right, false)
   }
@@ -652,5 +653,41 @@ mod tests {
     frame(&mut input, vec![push(0.3)]);
     assert!(!input.stick_direction_down(up));
     assert!(!input.action_held("ui.up"));
+  }
+
+  #[test]
+  fn a_new_deadzone_moves_the_digital_directions_and_pulls_at_once() {
+    let mut input = Input::new();
+    input
+      .actions_mut()
+      .bind("throttle", [Binding::axis(PadAxis::RightTrigger)]);
+    let right = StickDirection {
+      stick: Stick::Left,
+      direction: Direction::Right,
+    };
+    let stick = |x| InputEvent::PadStick {
+      stick: Stick::Left,
+      x,
+      y: 0.0,
+    };
+    let trigger = |value| InputEvent::VirtualPadTrigger {
+      pad: 0,
+      trigger: Trigger::Right,
+      value,
+    };
+    // A held stick at 0.6 reads 0.53: down. A deadzone of 0.5 reads it 0.2
+    frame(&mut input, vec![stick(0.6), trigger(0.52)]);
+    assert!(input.stick_direction_down(right));
+    assert!(!input.action_held("throttle"));
+    input.set_stick_deadzone(0.5);
+    assert!(!input.stick_direction_down(right), "up at once");
+    assert!(input.stick_direction_released(right), "released once");
+    // 0.52 reads 0.49 after the 0.05 trigger deadzone; with none it is 0.52
+    input.set_trigger_deadzone(0.0);
+    assert!(input.action_pressed("throttle") && input.action_held("throttle"));
+    // Back to no stick deadzone: 0.6 is down again, a press
+    frame(&mut input, vec![]);
+    input.set_stick_deadzone(0.0);
+    assert!(input.stick_direction_pressed(right) && input.stick_direction_down(right));
   }
 }

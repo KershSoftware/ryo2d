@@ -573,6 +573,18 @@ impl Pads {
     let pulled = apply_trigger_deadzone(value, deadzone);
     pad.raw_triggers[trigger.index()] = value;
     pad.triggers[trigger.index()] = pulled;
+    self.set_pull(id, trigger, pulled);
+    if pulled > IN_USE {
+      for group in self.groups_of(id) {
+        self.combined_mut(group).trigger_pad = Some(id);
+      }
+    }
+  }
+
+  /// Update one trigger's pull from its deadzoned value: down past 0.5, up
+  /// below 0.4
+  fn set_pull(&mut self, id: PadId, trigger: Trigger, pulled: f32) {
+    let pad = &mut self.list[id.0];
     let down = pad.pulls.down.contains(&trigger);
     if !down && pulled > DIGITAL_PRESS {
       pad.pulls.press(trigger);
@@ -587,23 +599,39 @@ impl Pads {
         }
       }
     }
-    if pulled > IN_USE {
-      for group in self.groups_of(id) {
-        self.combined_mut(group).trigger_pad = Some(id);
-      }
-    }
   }
 
-  /// Read every pad's sticks and triggers again with new deadzones. The
-  /// digital directions and pulls follow at each one's next movement
+  /// Read every pad's sticks and triggers again with new deadzones, and
+  /// their digital directions and pulls with them (a held stick that the
+  /// new deadzone takes below 0.4 is released, one it takes past 0.5
+  /// pressed)
   pub(super) fn set_deadzones(&mut self, deadzones: Deadzones) {
     self.deadzones = deadzones;
-    for pad in &mut self.list {
+    for index in 0..self.list.len() {
+      let pad = &mut self.list[index];
       for (stick, &(x, y)) in pad.sticks.iter_mut().zip(&pad.raw) {
         *stick = apply_deadzone(x, y, deadzones.stick);
       }
       for (trigger, &raw) in pad.triggers.iter_mut().zip(&pad.raw_triggers) {
         *trigger = apply_trigger_deadzone(raw, deadzones.trigger);
+      }
+      if !pad.connected {
+        continue;
+      }
+      let (sticks, triggers) = (pad.sticks, pad.triggers);
+      let id = PadId(index);
+      for (stick, (dx, dy)) in [Stick::Left, Stick::Right].into_iter().zip(sticks) {
+        for (direction, value) in [
+          (Direction::Up, dy),
+          (Direction::Down, -dy),
+          (Direction::Right, dx),
+          (Direction::Left, -dx),
+        ] {
+          self.set_stick_direction(id, StickDirection { stick, direction }, value);
+        }
+      }
+      for (trigger, pulled) in [Trigger::Left, Trigger::Right].into_iter().zip(triggers) {
+        self.set_pull(id, trigger, pulled);
       }
     }
   }

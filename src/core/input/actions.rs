@@ -476,7 +476,9 @@ impl Binding {
 /// Each direction is an action of its own, `"{name}/up"`, `"/down"`,
 /// `"/left"` and `"/right"`, which the player rebinds and saves like any
 /// other (`ui.rebind("move/up")`); the stick and the deadzone are the
-/// game's.
+/// game's. A whole stick axis in a direction is kept as that direction's
+/// half (`left: vec![Binding::axis(PadAxis::LeftX)]` reads the stick's left
+/// half).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct VectorBinding {
   pub up: Vec<Binding>,
@@ -484,7 +486,8 @@ pub struct VectorBinding {
   pub left: Vec<Binding>,
   pub right: Vec<Binding>,
   pub stick: Option<Stick>,
-  /// This action's stick deadzone, over the game's and the player's
+  /// This action's stick deadzone, over the game's; never below the
+  /// player's saved one
   pub deadzone: Option<f32>,
 }
 
@@ -568,7 +571,7 @@ pub struct AxisBinding {
   pub positive: Vec<Binding>,
   pub negative: Vec<Binding>,
   /// This action's deadzone for its axes (a stick's radial, a trigger's
-  /// linear), over the game's and the player's
+  /// linear), over the game's; never below the player's saved one
   pub deadzone: Option<f32>,
 }
 
@@ -612,6 +615,13 @@ impl AxisBinding {
 
 /// The parts' names after a vector action's own
 const VECTOR_PARTS: [&str; 4] = ["up", "down", "left", "right"];
+/// The half of a stick axis each of a vector's parts reads
+const VECTOR_SENSES: [AxisSign; 4] = [
+  AxisSign::Positive,
+  AxisSign::Negative,
+  AxisSign::Negative,
+  AxisSign::Positive,
+];
 /// The parts' names after a 1D action's own
 const AXIS_PARTS: [&str; 2] = ["positive", "negative"];
 
@@ -658,6 +668,33 @@ struct Entry {
   defaults: Vec<Binding>,
   current: Vec<Binding>,
   shape: Shape,
+  /// A vector direction's half (up and right positive, down and left
+  /// negative): a whole stick axis bound to it reads as that half
+  sense: Option<AxisSign>,
+}
+
+impl Entry {
+  /// `binding` as this action keeps it: a whole stick axis bound to a
+  /// vector's direction becomes that direction's half, so pushing the
+  /// other way neither moves nor presses it
+  fn fit(&self, binding: Binding) -> Binding {
+    match (binding, self.sense) {
+      (
+        Binding::Axis {
+          axis,
+          sign: AxisSign::Full,
+        },
+        Some(sense),
+      ) if axis.stick_halves().is_some() => Binding::Axis { axis, sign: sense },
+      _ => binding,
+    }
+  }
+
+  fn fit_all(&self, bindings: &mut [Binding]) {
+    for binding in bindings {
+      *binding = self.fit(*binding);
+    }
+  }
 }
 
 /// The game's actions and their bindings. Lives in `Input`; reach it with
@@ -676,7 +713,12 @@ impl Actions {
   /// Bindings the player changed this session stay, and a saved override (the
   /// player's settings) takes precedence over the new defaults
   pub fn bind(&mut self, name: &str, bindings: impl IntoIterator<Item = Binding>) -> &mut Self {
-    let defaults: Vec<Binding> = bindings.into_iter().collect();
+    self.bind_index(name, bindings.into_iter().collect());
+    self
+  }
+
+  /// `bind`, returning the action's entry index
+  fn bind_index(&mut self, name: &str, defaults: Vec<Binding>) -> usize {
     let index = match self.entries.iter().position(|entry| entry.name == name) {
       Some(index) => {
         let entry = &mut self.entries[index];
@@ -703,12 +745,28 @@ impl Actions {
           defaults,
           current,
           shape: Shape::Plain,
+          sense: None,
         });
         self.entries.len() - 1
       }
     };
+    self.fit_entry(index);
     self.sync_saved(index);
-    self
+    index
+  }
+
+  /// Fit entry `index`'s defaults and current bindings to its sense
+  fn fit_entry(&mut self, index: usize) {
+    let Some(entry) = self.entries.get_mut(index) else {
+      return;
+    };
+    let (mut defaults, mut current) = (
+      std::mem::take(&mut entry.defaults),
+      std::mem::take(&mut entry.current),
+    );
+    entry.fit_all(&mut defaults);
+    entry.fit_all(&mut current);
+    (entry.defaults, entry.current) = (defaults, current);
   }
 
   /// Bind `name` as a 2D action read by `action_vector`: its directions
@@ -726,12 +784,16 @@ impl Actions {
       deadzone,
     } = binding;
     let mut parts = [0; 4];
-    for ((part, bindings), index) in VECTOR_PARTS
+    for (((part, sense), bindings), index) in VECTOR_PARTS
       .iter()
+      .zip(VECTOR_SENSES)
       .zip([up, down, left, right])
       .zip(&mut parts)
     {
       *index = self.bind_part(name, part, bindings);
+      self.entries[*index].sense = Some(sense);
+      self.fit_entry(*index);
+      self.sync_saved(*index);
     }
     let index = self.composite(name);
     self.entries[index].shape = Shape::Vector {
@@ -763,13 +825,7 @@ impl Actions {
 
   /// Bind the part `"{name}/{part}"`; its entry's index
   fn bind_part(&mut self, name: &str, part: &str, bindings: Vec<Binding>) -> usize {
-    let part = format!("{name}/{part}");
-    self.bind(&part, bindings);
-    self
-      .entries
-      .iter()
-      .position(|entry| entry.name == part)
-      .unwrap_or(0)
+    self.bind_index(&format!("{name}/{part}"), bindings)
   }
 
   /// The entry of a composite action (its own bindings none); its index
@@ -788,6 +844,7 @@ impl Actions {
           defaults: Vec::new(),
           current: Vec::new(),
           shape: Shape::Plain,
+          sense: None,
         });
         self.entries.len() - 1
       }
@@ -881,6 +938,8 @@ impl Actions {
     if let Some(index) = self.entries.iter().position(|entry| entry.name == name)
       && self.entries[index].shape == Shape::Plain
     {
+      let mut bindings = bindings;
+      self.entries[index].fit_all(&mut bindings);
       self.entries[index].current = bindings;
       self.sync_saved(index);
       self.dirty = true;
@@ -896,6 +955,7 @@ impl Actions {
       .entries
       .iter()
       .position(|entry| entry.name == name && entry.shape == Shape::Plain)?;
+    let binding = self.entries[index].fit(binding);
     let group = Self::group(name);
     let old = self.entries[index].current.get(slot).copied();
     let mut swapped = None;
@@ -937,9 +997,48 @@ impl Actions {
     self.dirty = true;
   }
 
-  /// The action names, in the order they were first bound
+  /// The action names, in the order they were first bound: a vector or 1D
+  /// action and each of its parts (`move`, `move/up`, ...). A settings
+  /// screen making one rebind row per action skips the composites
+  /// ([`is_composite`](Self::is_composite)), which have no bindings of
+  /// their own.
   pub fn names(&self) -> impl Iterator<Item = &str> {
     self.entries.iter().map(|entry| entry.name.as_str())
+  }
+
+  /// Whether `name` is a vector or 1D action, whose parts hold its
+  /// bindings
+  pub fn is_composite(&self, name: &str) -> bool {
+    self
+      .entries
+      .iter()
+      .any(|entry| entry.name == name && entry.shape != Shape::Plain)
+  }
+
+  /// A vector or 1D action's parts, in the order a prompt shows them (up,
+  /// left, down, right; negative, positive); none for any other action
+  pub fn parts(&self, name: &str) -> impl Iterator<Item = &str> + '_ {
+    let order = match self.entries.iter().find(|entry| entry.name == name) {
+      Some(Entry {
+        shape: Shape::Vector {
+          parts: [up, down, left, right],
+          ..
+        },
+        ..
+      }) => [Some(*up), Some(*left), Some(*down), Some(*right)],
+      Some(Entry {
+        shape: Shape::Axis {
+          parts: [positive, negative],
+          ..
+        },
+        ..
+      }) => [Some(*negative), Some(*positive), None, None],
+      _ => [None; 4],
+    };
+    order
+      .into_iter()
+      .flatten()
+      .filter_map(|index| self.entries.get(index).map(|entry| entry.name.as_str()))
   }
 
   /// "ui" for `ui.*` actions, "game" for the rest
@@ -1039,6 +1138,8 @@ impl Actions {
       }
       self.saved.insert(name.clone(), bindings.clone());
       if let Some(index) = self.entries.iter().position(|entry| entry.name == *name) {
+        let mut bindings = bindings;
+        self.entries[index].fit_all(&mut bindings);
         self.entries[index].current = bindings;
         self.sync_saved(index);
       }

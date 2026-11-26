@@ -501,8 +501,6 @@ enum AxisHalf {
   Trigger(Trigger),
 }
 
-impl Input {}
-
 /// This frame's input as the UI pass sees it: every set filtered through the
 /// same blocks, suppression and consumption the read methods apply.
 #[derive(Debug, Clone, Default)]

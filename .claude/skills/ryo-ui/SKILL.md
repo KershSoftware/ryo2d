@@ -2,7 +2,7 @@
 name: ryo-ui
 description: Build game UI - widgets as builders in the Scene::ui hook, or node trees (UiNode) spawned once as entities - laid out in rows, columns and grids, with focus scopes for keyboard and gamepad navigation, scroll areas, popups and modals, drag and drop, themes, UI events and the input the UI consumes. Use when creating HUDs, menus, settings screens, inventories, dialogue or any in-game interface.
 metadata:
-  version: 4.11.0
+  version: 4.12.0
 ---
 
 # Ryo2D UI Specialist
@@ -149,8 +149,8 @@ ui.panel()                       // a column with the panel look and padding; it
 | Tabs | `ui.tabs(&mut self.tab, &["Audio", "Video"]);` | share their row's width; Q/E and the shoulder buttons switch them |
 | Choice list | `if let Some(i) = ui.choice_list(&["Yes", "No"]).show() {}` | a focus scope of choices; keys 1-9 pick; `.default(i)` |
 | Slot | `ui.slot().icon(&sprite).count(3).selected(true);` | a square for inventories; no icon is an empty slot; `.filter(..)` |
-| Prompt | `ui.prompt("jump");` | the key, button or glyph for an action on the player's last device |
-| Rebind row | `ui.rebind("jump").label("Jump");` | Confirm waits for the next key or pad button; `.slot(1)` for the second binding |
+| Prompt | `ui.prompt("jump");` | the key, button or glyph for an action on the player's last device; a vector or 1D action (`move`) shows one per part, `W/A/S/D` |
+| Rebind row | `ui.rebind("jump").label("Jump");` | Confirm waits for the next key or pad button; `.slot(1)` for the second binding. A vector action rebinds one direction per row (`ui.rebind("move/up")`); a row on `move` itself captures nothing and warns |
 | Custom | `ui.custom(120.0, 24.0).sense(Sense::click()).paint(\|p, r\| ..)` | paint in its own units with a `Painter` (below) |
 | Separator, spacer | `ui.separator(); ui.spacer();` | a line across; empty room that grows |
 | Tooltip | `ui.button("Save").tooltip("Saves to slot 1");` | after the theme's delay (0.5 s) of hover, or of focus with the ring showing |
