@@ -86,7 +86,7 @@ pub struct MoveBindings {
 impl Default for MoveBindings {
   /// Player 0's `move`, `jump` and `dash`
   fn default() -> Self {
-    MoveBindings::for_player(PlayerId::ONE)
+    MoveBindings::for_player(PlayerId(0))
   }
 }
 
@@ -488,13 +488,13 @@ mod tests {
     };
     let mut play = Play::new();
     let one = play.character(-60.0, MoveBindings::default());
-    let two = play.character(60.0, MoveBindings::for_player(PlayerId::TWO));
+    let two = play.character(60.0, MoveBindings::for_player(PlayerId(1)));
     play.frame([
       InputEvent::VirtualPadConnected(0),
       InputEvent::VirtualPadConnected(1),
     ]);
     let second = play.input().pads().nth(1).expect("two pads");
-    play.input().assign_pad(second, PlayerId::TWO);
+    play.input().assign_pad(second, PlayerId(1));
     play.frames(30);
 
     play.frame([button(1, GamepadButton::South, true)]);

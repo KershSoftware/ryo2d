@@ -9,19 +9,12 @@ use crate::core::ecs::kernel::Message;
 /// How many players `Input` keeps apart
 pub const PLAYERS: u8 = 4;
 
-/// A local player, 0 to 3. Player 0 (`PlayerId::ONE`) has the keyboard and
+/// A local player, 0 to 3. Player 0 (`PlayerId(0)`) has the keyboard and
 /// mouse, and every pad not assigned to another player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct PlayerId(pub u8);
 
 impl PlayerId {
-  /// The first player, `PlayerId(0)`: the keyboard, the mouse and every
-  /// unassigned pad
-  pub const ONE: PlayerId = PlayerId(0);
-  pub const TWO: PlayerId = PlayerId(1);
-  pub const THREE: PlayerId = PlayerId(2);
-  pub const FOUR: PlayerId = PlayerId(3);
-
   /// The player's number: 0 for the first
   pub fn index(self) -> usize {
     usize::from(self.0)
@@ -271,7 +264,7 @@ impl Input {
   /// pad stays unassigned, so player 0's, with no message. Sticks and
   /// triggers never join. `players` is clamped to 1..=4.
   pub fn join_on_press(&mut self, players: u8) {
-    self.join_on_press_from(PlayerId::ONE, players);
+    self.join_on_press_from(PlayerId(0), players);
   }
 
   /// `join_on_press` with joining starting at `first` (a game that keeps
@@ -404,9 +397,9 @@ mod tests {
       ],
     );
     let pads: Vec<PadId> = input.pads().collect();
-    assert!(input.player(PlayerId::ONE).action_pressed("jump"));
-    assert!(input.player(PlayerId::ONE).action_pressed("fire"));
-    for other in [PlayerId::TWO, PlayerId::THREE, PlayerId::FOUR] {
+    assert!(input.player(PlayerId(0)).action_pressed("jump"));
+    assert!(input.player(PlayerId(0)).action_pressed("fire"));
+    for other in [PlayerId(1), PlayerId(2), PlayerId(3)] {
       let player = input.player(other);
       assert!(!player.action_pressed("jump") && !player.action_held("jump"));
       assert!(!player.action_pressed("fire"));
@@ -418,16 +411,16 @@ mod tests {
         button(1, GamepadButton::South, true),
       ],
     );
-    assert_eq!(input.player_of(pads[1]), PlayerId::ONE);
-    assert!(input.player(PlayerId::ONE).action_pressed("jump"));
+    assert_eq!(input.player_of(pads[1]), PlayerId(0));
+    assert!(input.player(PlayerId(0)).action_pressed("jump"));
     assert!(input.action_pressed("jump"), "player 0's reads are Input's");
-    assert!(!input.player(PlayerId::TWO).action_pressed("jump"));
+    assert!(!input.player(PlayerId(1)).action_pressed("jump"));
     assert_eq!(
-      input.player(PlayerId::ONE).pads().collect::<Vec<_>>(),
+      input.player(PlayerId(0)).pads().collect::<Vec<_>>(),
       pads,
       "every unassigned pad"
     );
-    assert_eq!(input.player(PlayerId::TWO).pads().count(), 0);
+    assert_eq!(input.player(PlayerId(1)).pads().count(), 0);
     assert!(
       !input.player(PlayerId(7)).action_held("jump"),
       "a player past the last reads nothing"
@@ -445,13 +438,13 @@ mod tests {
       ],
     );
     let pads: Vec<PadId> = input.pads().collect();
-    input.assign_pad(pads[1], PlayerId::TWO);
-    assert_eq!(input.player_of(pads[1]), PlayerId::TWO);
+    input.assign_pad(pads[1], PlayerId(1));
+    assert_eq!(input.player_of(pads[1]), PlayerId(1));
     frame(
       &mut input,
       vec![button(1, GamepadButton::South, true), stick(1, -1.0, 0.0)],
     );
-    let two = input.player(PlayerId::TWO);
+    let two = input.player(PlayerId(1));
     assert!(two.action_pressed("jump") && two.action_held("jump"));
     assert!(two.action_held("left"));
     assert!(two.button_pressed(GamepadButton::South));
@@ -462,32 +455,32 @@ mod tests {
     assert!(!input.gamepad_button_down(GamepadButton::South));
     assert_eq!(input.left_stick(), (0.0, 0.0), "player 0's pad rests");
     assert_eq!(
-      input.player(PlayerId::ONE).pads().collect::<Vec<_>>(),
+      input.player(PlayerId(0)).pads().collect::<Vec<_>>(),
       [pads[0]]
     );
 
     // The one-shot rule holds per player
     input.set_fixed_step(0);
-    assert!(input.player(PlayerId::TWO).action_pressed("jump"));
+    assert!(input.player(PlayerId(1)).action_pressed("jump"));
     input.set_fixed_step(1);
-    assert!(!input.player(PlayerId::TWO).action_pressed("jump"));
-    assert!(input.player(PlayerId::TWO).action_held("jump"));
+    assert!(!input.player(PlayerId(1)).action_pressed("jump"));
+    assert!(input.player(PlayerId(1)).action_held("jump"));
     input.end_fixed_steps(true);
 
     // Player 0's pad presses for player 0 alone
     frame(&mut input, vec![button(0, GamepadButton::South, true)]);
     assert!(input.action_pressed("jump"));
     assert!(
-      !input.player(PlayerId::TWO).action_pressed("jump"),
+      !input.player(PlayerId(1)).action_pressed("jump"),
       "player 1 still holds it: no second press"
     );
 
     // Unassigned mid-press: released once for player 1, held for player 0
     input.unassign_pad(pads[1]);
-    assert!(input.player(PlayerId::TWO).action_released("jump"));
-    assert!(!input.player(PlayerId::TWO).action_held("jump"));
+    assert!(input.player(PlayerId(1)).action_released("jump"));
+    assert!(!input.player(PlayerId(1)).action_held("jump"));
     frame(&mut input, vec![]);
-    assert!(!input.player(PlayerId::TWO).action_released("jump"));
+    assert!(!input.player(PlayerId(1)).action_released("jump"));
     assert!(input.action_held("left") && !input.action_pressed("left"));
     frame(&mut input, vec![button(0, GamepadButton::South, false)]);
     assert!(input.action_held("jump"), "pad 1 still holds South");
@@ -512,7 +505,7 @@ mod tests {
     for step in 0..3 {
       input.set_fixed_step(step);
       if step == 1 {
-        input.assign_pad(pads[1], PlayerId::TWO);
+        input.assign_pad(pads[1], PlayerId(1));
       }
       seen.push((
         input.action_released("jump"),
@@ -530,7 +523,7 @@ mod tests {
     input.end_fixed_steps(true);
     frame(&mut input, vec![]);
     assert!(!input.action_released("jump"), "once");
-    assert!(input.player(PlayerId::TWO).action_held("jump"));
+    assert!(input.player(PlayerId(1)).action_held("jump"));
   }
 
   #[derive(ScheduleLabel, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -585,14 +578,14 @@ mod tests {
     assert_eq!(
       joined(&mut world),
       [PlayerJoined {
-        player: PlayerId::ONE,
+        player: PlayerId(0),
         pad: pads[2],
       }]
     );
     let input = world.resource::<Input>();
     assert_eq!(
       input.player_of(pads[2]),
-      PlayerId::ONE,
+      PlayerId(0),
       "pads alone: the first pad is player 0's"
     );
     assert!(
@@ -626,18 +619,18 @@ mod tests {
       joined(&mut world),
       [
         PlayerJoined {
-          player: PlayerId::TWO,
+          player: PlayerId(1),
           pad: pads[0],
         },
         PlayerJoined {
-          player: PlayerId::THREE,
+          player: PlayerId(2),
           pad: pads[3],
         },
       ]
     );
     let input = world.resource::<Input>();
-    assert!(input.player(PlayerId::THREE).action_held("jump"));
-    assert!(!input.player(PlayerId::THREE).action_pressed("jump"));
+    assert!(input.player(PlayerId(2)).action_held("jump"));
+    assert!(!input.player(PlayerId(2)).action_pressed("jump"));
     assert!(!input.action_pressed("jump"), "player 0 did not press");
 
     // A full lobby: the fourth pad joins no one and stays player 0's
@@ -648,9 +641,9 @@ mod tests {
     );
     assert!(joined(&mut world).is_empty());
     let input = world.resource::<Input>();
-    assert_eq!(input.player_of(pads[1]), PlayerId::ONE);
+    assert_eq!(input.player_of(pads[1]), PlayerId(0));
     assert!(input.gamepad_button_pressed(GamepadButton::North));
-    assert!(input.player(PlayerId::FOUR).pads().next().is_none());
+    assert!(input.player(PlayerId(3)).pads().next().is_none());
 
     // Not joining: a new pad's press joins no one
     world.resource_mut::<Input>().stop_joining();
@@ -661,7 +654,7 @@ mod tests {
       vec![button(3, GamepadButton::North, true)],
     );
     assert!(joined(&mut world).is_empty());
-    assert_eq!(world.resource::<Input>().player_of(pads[3]), PlayerId::ONE);
+    assert_eq!(world.resource::<Input>().player_of(pads[3]), PlayerId(0));
   }
 
   #[test]
@@ -679,16 +672,16 @@ mod tests {
     frame(&mut input, vec![key(KeyCode::Space, false)]);
     let pads: Vec<PadId> = input.pads().collect();
     frame(&mut input, vec![button(0, GamepadButton::South, true)]);
-    assert_eq!(input.player_of(pads[0]), PlayerId::TWO);
+    assert_eq!(input.player_of(pads[0]), PlayerId(1));
     assert!(
       !input.action_pressed("jump") && !input.action_held("jump"),
       "the keyboard player never sees the pad's press"
     );
-    assert!(input.player(PlayerId::TWO).action_held("jump"));
+    assert!(input.player(PlayerId(1)).action_held("jump"));
     assert_eq!(
       input.drain_player_events().collect::<Vec<_>>(),
       [PlayerEvent::Joined(PlayerJoined {
-        player: PlayerId::TWO,
+        player: PlayerId(1),
         pad: pads[0],
       })]
     );
@@ -697,7 +690,7 @@ mod tests {
   #[test]
   fn join_on_press_from_starts_at_its_first_player() {
     let mut input = bound();
-    input.join_on_press_from(PlayerId::TWO, 3);
+    input.join_on_press_from(PlayerId(1), 3);
     frame(&mut input, vec![button(0, GamepadButton::South, true)]);
     frame(&mut input, vec![button(1, GamepadButton::South, true)]);
     frame(&mut input, vec![button(2, GamepadButton::South, true)]);
@@ -707,11 +700,11 @@ mod tests {
         .iter()
         .map(|&pad| input.player_of(pad))
         .collect::<Vec<_>>(),
-      [PlayerId::TWO, PlayerId::THREE, PlayerId::ONE],
+      [PlayerId(1), PlayerId(2), PlayerId(0)],
       "players 1 and 2 join; the lobby is full, so the third pad stays player 0's"
     );
     assert_eq!(
-      input.player(PlayerId::ONE).pads().collect::<Vec<_>>(),
+      input.player(PlayerId(0)).pads().collect::<Vec<_>>(),
       [pads[2]]
     );
   }
@@ -722,8 +715,8 @@ mod tests {
     input.join_on_press(2);
     frame(&mut input, vec![button(0, GamepadButton::South, true)]);
     let pads: Vec<PadId> = input.pads().collect();
-    assert_eq!(input.player_of(pads[0]), PlayerId::ONE);
-    let one = input.player(PlayerId::ONE);
+    assert_eq!(input.player_of(pads[0]), PlayerId(0));
+    let one = input.player(PlayerId(0));
     assert!(!one.action_pressed("jump") && one.action_held("jump"));
     assert!(!one.button_pressed(GamepadButton::South));
     assert!(
@@ -765,7 +758,7 @@ mod tests {
     let pads: Vec<PadId> = world.resource::<Input>().pads().collect();
     world
       .resource_mut::<Input>()
-      .assign_pad(pads[1], PlayerId::TWO);
+      .assign_pad(pads[1], PlayerId(1));
     step(
       &mut world,
       &mut first,
@@ -775,7 +768,7 @@ mod tests {
         stick(1, -1.0, 0.0),
       ],
     );
-    let two = world.resource::<Input>().player(PlayerId::TWO);
+    let two = world.resource::<Input>().player(PlayerId(1));
     assert!(two.action_held("jump") && two.action_held("left"));
 
     step(
@@ -786,12 +779,12 @@ mod tests {
     assert_eq!(
       lost(&mut world),
       [PlayerPadLost {
-        player: PlayerId::TWO,
+        player: PlayerId(1),
         pad: pads[1],
       }]
     );
     let input = world.resource::<Input>();
-    let two = input.player(PlayerId::TWO);
+    let two = input.player(PlayerId(1));
     assert!(two.action_released("jump") && !two.action_held("jump"));
     assert!(two.action_released("left") && !two.action_held("left"));
     assert_eq!(two.stick(Stick::Left), Vec2::ZERO);
@@ -805,7 +798,7 @@ mod tests {
     assert!(
       !world
         .resource::<Input>()
-        .player(PlayerId::TWO)
+        .player(PlayerId(1))
         .action_released("jump"),
       "released once"
     );
@@ -821,10 +814,10 @@ mod tests {
     );
     let input = world.resource::<Input>();
     assert_eq!(input.pads().collect::<Vec<_>>(), pads);
-    assert_eq!(input.player_of(pads[1]), PlayerId::TWO);
+    assert_eq!(input.player_of(pads[1]), PlayerId(1));
     assert!(
       input
-        .player(PlayerId::TWO)
+        .player(PlayerId(1))
         .button_pressed(GamepadButton::North)
     );
     assert!(!input.gamepad_button_pressed(GamepadButton::North));

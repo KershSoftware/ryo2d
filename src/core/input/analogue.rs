@@ -422,7 +422,7 @@ mod tests {
       ],
     );
     let pads: Vec<PadId> = input.pads().collect();
-    input.assign_pad(pads[1], PlayerId::TWO);
+    input.assign_pad(pads[1], PlayerId(1));
     frame(
       &mut input,
       vec![
@@ -433,22 +433,19 @@ mod tests {
     );
     close(input.action_vector("move"), Vec2::new(1.0, 0.0));
     close(
-      input.player(PlayerId::ONE).action_vector("move"),
+      input.player(PlayerId(0)).action_vector("move"),
       Vec2::new(1.0, 0.0),
     );
     close(
-      input.player(PlayerId::TWO).action_vector("move"),
+      input.player(PlayerId(1)).action_vector("move"),
       Vec2::new(0.0, -1.0),
     );
-    assert_eq!(
-      input.player(PlayerId::THREE).action_vector("move"),
-      Vec2::ZERO
-    );
+    assert_eq!(input.player(PlayerId(2)).action_vector("move"), Vec2::ZERO);
     input
       .actions_mut()
       .bind("brake", [Binding::axis(PadAxis::LeftTrigger)]);
     assert_eq!(input.action_value("brake"), 0.0, "player 1's trigger");
-    assert_eq!(input.player(PlayerId::TWO).action_value("brake"), 1.0);
+    assert_eq!(input.player(PlayerId(1)).action_value("brake"), 1.0);
     assert_eq!(input.player(PlayerId(9)).action_value("brake"), 0.0);
   }
 

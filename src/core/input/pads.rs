@@ -1410,12 +1410,12 @@ mod tests {
     );
     assert!(input.action_held("fire"), "player 0 has the unassigned pad");
     let pads: Vec<PadId> = input.pads().collect();
-    input.assign_pad(pads[1], PlayerId::TWO);
+    input.assign_pad(pads[1], PlayerId(1));
     assert!(input.action_released("fire") && !input.action_held("fire"));
-    let two = input.player(PlayerId::TWO);
+    let two = input.player(PlayerId(1));
     assert!(two.action_held("fire") && !two.action_pressed("fire"));
     frame(&mut input, vec![InputEvent::VirtualPadDisconnected(1)]);
-    let two = input.player(PlayerId::TWO);
+    let two = input.player(PlayerId(1));
     assert!(two.action_released("fire") && !two.action_held("fire"));
   }
 

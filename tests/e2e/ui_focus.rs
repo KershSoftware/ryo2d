@@ -232,7 +232,7 @@ impl Scene for Paused {
 
   fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
     if let Ok(mut held) = self.held.lock() {
-      for (count, player) in held.iter_mut().zip([PlayerId::ONE, PlayerId::TWO]) {
+      for (count, player) in held.iter_mut().zip([PlayerId(0), PlayerId(1)]) {
         if ctx.input.player(player).action_held("jump") {
           *count += 1;
         }
@@ -277,7 +277,7 @@ fn a_binding_the_ui_used_is_hidden_from_every_player() {
   engine
     .world_mut()
     .resource_mut::<Input>()
-    .assign_pad(pads[1], PlayerId::TWO);
+    .assign_pad(pads[1], PlayerId(1));
   let counts = |held: &Arc<Mutex<[u32; 2]>>| *held.lock().unwrap();
 
   // Player 1's pad confirms Resume: the UI follows every pad
@@ -308,7 +308,7 @@ fn a_binding_the_ui_used_is_hidden_from_every_player() {
 }
 
 /// A lobby whose Start button has the focus while pads join; gameplay
-/// counts the frames player 0 (`PlayerId::ONE`) presses "jump" (South)
+/// counts the frames player 0 (`PlayerId(0)`) presses "jump" (South)
 struct Lobby {
   started: Arc<Mutex<u32>>,
   jumps: Arc<Mutex<u32>>,
@@ -362,7 +362,7 @@ fn a_joining_press_neither_jumps_nor_confirms_a_focused_button() {
   let pads: Vec<PadId> = engine.world().resource::<Input>().pads().collect();
   assert_eq!(
     engine.world().resource::<Input>().player_of(pads[0]),
-    PlayerId::ONE,
+    PlayerId(0),
     "the pad joined"
   );
   assert_eq!(*started.lock().unwrap(), 0, "joining confirms nothing");

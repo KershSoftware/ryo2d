@@ -70,12 +70,7 @@ fn frame(input: &mut Input, n: u32) -> usize {
     if let Some(step) = step {
       input.set_fixed_step(step);
     }
-    for player in [
-      PlayerId::ONE,
-      PlayerId::TWO,
-      PlayerId::THREE,
-      PlayerId::FOUR,
-    ] {
+    for player in [PlayerId(0), PlayerId(1), PlayerId(2), PlayerId(3)] {
       let player = input.player(player);
       for action in ACTIONS {
         seen += usize::from(player.action_pressed(action));
@@ -135,12 +130,10 @@ fn reading_actions_for_four_players_allocates_nothing() {
   }
   input.begin_frame();
   let pads: Vec<PadId> = input.pads().collect();
-  for (pad, player) in pads.iter().zip([
-    PlayerId::ONE,
-    PlayerId::TWO,
-    PlayerId::THREE,
-    PlayerId::FOUR,
-  ]) {
+  for (pad, player) in pads
+    .iter()
+    .zip([PlayerId(0), PlayerId(1), PlayerId(2), PlayerId(3)])
+  {
     input.assign_pad(*pad, player);
   }
   // Warm up: the sets and the queue grow to what a frame needs
