@@ -811,9 +811,11 @@ impl DemoPage for CustomPage {
     let Some(state) = player_state(ctx, self.player) else {
       return;
     };
-    let held = ctx.input.key_down(KeyCode::Space);
-    let steer = f32::from(u8::from(ctx.input.key_down(KeyCode::KeyD)))
-      - f32::from(u8::from(ctx.input.key_down(KeyCode::KeyA)));
+    // The engine's move and jump actions: WASD (and the arrows, the D-pad and
+    // the left stick) and Space (and A)
+    let held = ctx.input.action_held("jump");
+    let steer = f32::from(u8::from(ctx.input.action_held("move/right")))
+      - f32::from(u8::from(ctx.input.action_held("move/left")));
     let mut velocity = ctx
       .world
       .get::<Velocity>(player)

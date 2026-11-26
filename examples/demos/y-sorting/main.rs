@@ -563,16 +563,18 @@ impl DemoPage for YSortingPage {
     let mut dx = 0.0;
     let mut dy = 0.0;
 
-    if ctx.input.key_down(KeyCode::KeyA) {
+    // The engine's move action: WASD (and the arrows, the D-pad and the left
+    // stick)
+    if ctx.input.action_held("move/left") {
       dx -= speed;
     }
-    if ctx.input.key_down(KeyCode::KeyD) {
+    if ctx.input.action_held("move/right") {
       dx += speed;
     }
-    if ctx.input.key_down(KeyCode::KeyW) {
+    if ctx.input.action_held("move/up") {
       dy -= speed;
     }
-    if ctx.input.key_down(KeyCode::KeyS) {
+    if ctx.input.action_held("move/down") {
       dy += speed;
     }
 

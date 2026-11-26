@@ -58,5 +58,6 @@ pub const MULTIBALL_GLOW_SPEED: f32 = 8.0; // Pulse speed for multiball blocks
 pub const HEART_FADE_SPEED: f32 = 2.0; // Fade cycle speed for heart blocks
 pub const PLUS_ONE_DURATION: f32 = 1.5; // Duration of "+1" life animation
 
-/// Input
+/// Input: how far the move action leans before the paddle moves (the stick
+/// past its deadzone; keys and the D-pad read a whole 1)
 pub const GAMEPAD_STICK_DEADZONE: f32 = 0.2;

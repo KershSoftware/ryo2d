@@ -30,6 +30,7 @@ impl PauseScene {
 
 impl Scene for PauseScene {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
+    crate::controls::bind_controls(ctx);
     let modes = DisplayMode::all();
     let current = ctx.settings().display_mode();
     self.selected_display_mode_idx = modes.iter().position(|m| *m == current).unwrap_or(0);
@@ -55,10 +56,8 @@ impl Scene for PauseScene {
 
   fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
     // Start, the pause key on a pad, closes settings or resumes
-    if ctx
-      .input
-      .gamepad_button_pressed_and_consume(GamepadButton::Start)
-    {
+    if ctx.input.action_pressed("start") {
+      ctx.input.consume_action("start");
       if self.settings_open {
         self.settings_open = false;
       } else {

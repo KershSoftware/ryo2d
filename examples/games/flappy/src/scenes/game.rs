@@ -295,8 +295,7 @@ impl GameScene {
     };
 
     // Get bird component and check input
-    let should_flap =
-      ctx.input.key_pressed(KeyCode::Space) || ctx.input.mouse_pressed(MouseButton::Left);
+    let should_flap = ctx.input.action_pressed("flap");
     let (velocity_y, flapped) = {
       let Some(mut bird) = ctx.world.get_mut::<Bird>(bird_entity) else {
         return;
@@ -503,6 +502,14 @@ impl GameScene {
 
 impl Scene for GameScene {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
+    // The game's one control, an action the player can rebind
+    ctx.actions().bind(
+      "flap",
+      [
+        Binding::Key(KeyCode::Space),
+        Binding::Mouse(MouseButton::Left),
+      ],
+    );
     ctx
       .camera()
       .set_position(SCREEN_WIDTH as f32 / 2.0, SCREEN_HEIGHT as f32 / 2.0);
@@ -524,9 +531,7 @@ impl Scene for GameScene {
 
   fn update(&mut self, ctx: &mut SceneContext, dt: f32) -> SceneAction {
     // Start game on first input
-    if !self.game_started
-      && (ctx.input.key_pressed(KeyCode::Space) || ctx.input.mouse_pressed(MouseButton::Left))
-    {
+    if !self.game_started && ctx.input.action_pressed("flap") {
       self.game_started = true;
       if let Some(bird_entity) = self.bird
         && let Some(mut bird) = ctx.world.get_mut::<Bird>(bird_entity)

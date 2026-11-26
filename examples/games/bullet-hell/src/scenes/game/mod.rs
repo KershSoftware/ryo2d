@@ -222,6 +222,7 @@ impl GameScene {
 
 impl Scene for GameScene {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
+    controls::bind_controls(ctx);
     self.best_time = save::load_best_time(ctx);
     self.load_sprites(ctx);
     // Use fixed design resolution for consistent gameplay
@@ -309,11 +310,8 @@ impl Scene for GameScene {
 
   fn update(&mut self, ctx: &mut SceneContext, dt: f32) -> SceneAction {
     // Pause: push overlay scene
-    if ctx.input.key_pressed_and_consume(KeyCode::Escape)
-      || ctx
-        .input
-        .gamepad_button_pressed_and_consume(GamepadButton::Start)
-    {
+    if ctx.input.action_pressed("pause") {
+      ctx.input.consume_action("pause");
       return SceneAction::Push(Box::new(PauseScene::new()));
     }
 

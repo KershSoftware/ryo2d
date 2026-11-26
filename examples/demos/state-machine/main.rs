@@ -221,6 +221,8 @@ impl StateMachineDemoScene {
   }
 
   fn update_character_fsm(&mut self, ctx: &mut SceneContext, dt: f32) {
+    // The engine's move and jump actions: A/D walk and S crouches (as do the
+    // arrows, the D-pad and the left stick), Space jumps (and A)
     let input = &ctx.input;
     let prev_state = *self.character_fsm.current();
 
@@ -231,61 +233,61 @@ impl StateMachineDemoScene {
     match self.character_fsm.current() {
       CharacterState::Idle => {
         // Transition to other states
-        if input.key_pressed(KeyCode::Space) {
+        if input.action_pressed("jump") {
           let _ = self.character_fsm.transition_to(CharacterState::Jumping);
           self.velocity_y = -400.0;
         } else if input.key_pressed(KeyCode::KeyX) {
           let _ = self.character_fsm.transition_to(CharacterState::Attacking);
-        } else if input.key_down(KeyCode::KeyS) {
+        } else if input.action_held("move/down") {
           let _ = self.character_fsm.transition_to(CharacterState::Crouching);
-        } else if input.key_down(KeyCode::KeyA) || input.key_down(KeyCode::KeyD) {
+        } else if input.action_held("move/left") || input.action_held("move/right") {
           if input.key_down(KeyCode::ShiftLeft) {
             let _ = self.character_fsm.transition_to(CharacterState::Running);
           } else {
             let _ = self.character_fsm.transition_to(CharacterState::Walking);
           }
-          self.facing_right = input.key_down(KeyCode::KeyD);
+          self.facing_right = input.action_held("move/right");
         }
       }
 
       CharacterState::Walking => {
         let speed = 100.0;
-        if input.key_down(KeyCode::KeyD) {
+        if input.action_held("move/right") {
           self.character_x += speed * dt;
           self.facing_right = true;
-        } else if input.key_down(KeyCode::KeyA) {
+        } else if input.action_held("move/left") {
           self.character_x -= speed * dt;
           self.facing_right = false;
         }
 
         // Transitions
-        if input.key_pressed(KeyCode::Space) {
+        if input.action_pressed("jump") {
           let _ = self.character_fsm.transition_to(CharacterState::Jumping);
           self.velocity_y = -400.0;
         } else if input.key_down(KeyCode::ShiftLeft) {
           let _ = self.character_fsm.transition_to(CharacterState::Running);
-        } else if !input.key_down(KeyCode::KeyA) && !input.key_down(KeyCode::KeyD) {
+        } else if !input.action_held("move/left") && !input.action_held("move/right") {
           let _ = self.character_fsm.transition_to(CharacterState::Idle);
         }
       }
 
       CharacterState::Running => {
         let speed = 200.0;
-        if input.key_down(KeyCode::KeyD) {
+        if input.action_held("move/right") {
           self.character_x += speed * dt;
           self.facing_right = true;
-        } else if input.key_down(KeyCode::KeyA) {
+        } else if input.action_held("move/left") {
           self.character_x -= speed * dt;
           self.facing_right = false;
         }
 
         // Transitions
-        if input.key_pressed(KeyCode::Space) {
+        if input.action_pressed("jump") {
           let _ = self.character_fsm.transition_to(CharacterState::Jumping);
           self.velocity_y = -500.0; // Higher jump when running
         } else if !input.key_down(KeyCode::ShiftLeft) {
           let _ = self.character_fsm.transition_to(CharacterState::Walking);
-        } else if !input.key_down(KeyCode::KeyA) && !input.key_down(KeyCode::KeyD) {
+        } else if !input.action_held("move/left") && !input.action_held("move/right") {
           let _ = self.character_fsm.transition_to(CharacterState::Idle);
         }
       }
@@ -297,9 +299,9 @@ impl StateMachineDemoScene {
         } else {
           120.0
         };
-        if input.key_down(KeyCode::KeyD) {
+        if input.action_held("move/right") {
           self.character_x += air_speed * dt;
-        } else if input.key_down(KeyCode::KeyA) {
+        } else if input.action_held("move/left") {
           self.character_x -= air_speed * dt;
         }
 
@@ -308,7 +310,7 @@ impl StateMachineDemoScene {
         self.character_y += self.velocity_y * dt;
 
         // Fast-fall / dive (crouch in air)
-        if input.key_down(KeyCode::KeyS) {
+        if input.action_held("move/down") {
           self.velocity_y += 1200.0 * dt; // Extra downward force
         }
 
@@ -325,14 +327,14 @@ impl StateMachineDemoScene {
         } else {
           120.0
         };
-        if input.key_down(KeyCode::KeyD) {
+        if input.action_held("move/right") {
           self.character_x += air_speed * dt;
-        } else if input.key_down(KeyCode::KeyA) {
+        } else if input.action_held("move/left") {
           self.character_x -= air_speed * dt;
         }
 
         // Apply gravity
-        let gravity = if input.key_down(KeyCode::KeyS) {
+        let gravity = if input.action_held("move/down") {
           1600.0
         } else {
           800.0
@@ -349,7 +351,7 @@ impl StateMachineDemoScene {
       }
 
       CharacterState::Crouching => {
-        if !input.key_down(KeyCode::KeyS) {
+        if !input.action_held("move/down") {
           let _ = self.character_fsm.transition_to(CharacterState::Idle);
         }
       }

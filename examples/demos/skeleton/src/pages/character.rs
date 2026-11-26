@@ -118,11 +118,13 @@ impl DemoPage for CharacterPage {
     let Some(hero) = self.hero else {
       return;
     };
+    // The engine's move and jump actions: WASD (and the arrows, the D-pad and
+    // the left stick) and Space (and A)
     let input = &ctx.input;
     let direction =
-      f32::from(input.key_down(KeyCode::KeyD)) - f32::from(input.key_down(KeyCode::KeyA));
+      f32::from(input.action_held("move/right")) - f32::from(input.action_held("move/left"));
     let running = input.key_down(KeyCode::ShiftLeft) || input.key_down(KeyCode::ShiftRight);
-    let jump = input.key_pressed(KeyCode::Space);
+    let jump = input.action_pressed("jump");
     let wanted = match (direction != 0.0, running) {
       (false, _) => Gait::Idle,
       (true, false) => Gait::Walk,

@@ -64,14 +64,13 @@ impl Scene for PauseScene {
 
   fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
     // Start, which paused the game on a pad, resumes it
-    if ctx
-      .input
-      .gamepad_button_pressed_and_consume(GamepadButton::Start)
-    {
+    if ctx.input.action_pressed("resume") {
+      ctx.input.consume_action("resume");
       return SceneAction::Pop;
     }
     // Q is a keyboard shortcut back to the menu
-    if ctx.input.key_pressed_and_consume(KeyCode::KeyQ) {
+    if ctx.input.action_pressed("quit_to_menu") {
+      ctx.input.consume_action("quit_to_menu");
       return self.quit_to_menu(ctx);
     }
     SceneAction::Continue

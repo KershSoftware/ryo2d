@@ -990,8 +990,47 @@ impl GameScene {
   }
 }
 
+/// The game's controls, as actions the player can rebind. The paddle reads
+/// the engine's `move` (WASD, the arrows, the D-pad and the left stick)
+fn bind_controls(ctx: &mut SceneContext) {
+  use Binding::{Key, Mouse, Pad};
+  ctx
+    .actions()
+    .bind(
+      "launch",
+      [
+        Key(KeyCode::Space),
+        Key(KeyCode::Enter),
+        Mouse(MouseButton::Left),
+        Key(KeyCode::KeyW),
+        Key(KeyCode::ArrowUp),
+        Pad(GamepadButton::South),
+      ],
+    )
+    // Back to the menu once the game is lost or won
+    .bind(
+      "continue",
+      [
+        Key(KeyCode::Space),
+        Key(KeyCode::Enter),
+        Mouse(MouseButton::Left),
+        Key(KeyCode::Escape),
+        Pad(GamepadButton::South),
+        Pad(GamepadButton::Start),
+        Pad(GamepadButton::East),
+      ],
+    )
+    .bind("pause", [Key(KeyCode::Escape), Pad(GamepadButton::Start)])
+    // The pause menu: Start resumes (Escape and B are the UI's Back) and Q
+    // goes back to the menu
+    .bind("resume", [Pad(GamepadButton::Start)])
+    .bind("quit_to_menu", [Key(KeyCode::KeyQ)]);
+}
+
 impl Scene for GameScene {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
+    bind_controls(ctx);
+
     // Check for debug mode from workspace config
     if let Ok(workspace) = Workspace::discover() {
       self.debug_mode = workspace.config().env_bool("debug_scene").unwrap_or(false);
@@ -1110,22 +1149,15 @@ impl Scene for GameScene {
       }
     }
 
-    // Track escape/Start key release (needed after resuming from pause)
-    if !self.escape_was_released
-      && !ctx.input.key_down(KeyCode::Escape)
-      && !ctx.input.gamepad_button_down(GamepadButton::Start)
-    {
+    // Track the pause action's release (needed after resuming from pause)
+    if !self.escape_was_released && !ctx.input.action_held("pause") {
       self.escape_was_released = true;
     }
 
-    // Pause (only if escape/Start was released since last pause)
-    // Use consume to prevent input from cascading to the pause overlay
-    if self.escape_was_released
-      && (ctx.input.key_pressed_and_consume(KeyCode::Escape)
-        || ctx
-          .input
-          .gamepad_button_pressed_and_consume(GamepadButton::Start))
-    {
+    // Pause (only if pause was released since last pause)
+    // Consume it so the press does not cascade to the pause overlay
+    if self.escape_was_released && ctx.input.action_pressed("pause") {
+      ctx.input.consume_action("pause");
       self.escape_was_released = false;
       return SceneAction::Push(Box::new(PauseScene::new(self.score, self.high_score)));
     }
@@ -1141,13 +1173,7 @@ impl Scene for GameScene {
         }
       } else {
         // Wait for any input to return to menu
-        let any_input = ctx.input.key_pressed(KeyCode::Space)
-          || ctx.input.key_pressed(KeyCode::Enter)
-          || ctx.input.mouse_pressed(MouseButton::Left)
-          || ctx.input.key_pressed(KeyCode::Escape)
-          || ctx.input.gamepad_button_pressed(GamepadButton::South)
-          || ctx.input.gamepad_button_pressed(GamepadButton::Start)
-          || ctx.input.gamepad_button_pressed(GamepadButton::East);
+        let any_input = ctx.input.action_pressed("continue");
 
         if any_input {
           // The menu's music takes over
@@ -1182,13 +1208,7 @@ impl Scene for GameScene {
 
     // Check for game won state (wait for input to return to menu)
     if self.game_won {
-      let any_input = ctx.input.key_pressed(KeyCode::Space)
-        || ctx.input.key_pressed(KeyCode::Enter)
-        || ctx.input.mouse_pressed(MouseButton::Left)
-        || ctx.input.key_pressed(KeyCode::Escape)
-        || ctx.input.gamepad_button_pressed(GamepadButton::South)
-        || ctx.input.gamepad_button_pressed(GamepadButton::Start)
-        || ctx.input.gamepad_button_pressed(GamepadButton::East);
+      let any_input = ctx.input.action_pressed("continue");
 
       if any_input {
         return SceneAction::SwitchWith(
@@ -1199,34 +1219,16 @@ impl Scene for GameScene {
       return SceneAction::Continue;
     }
 
-    // Launch ball on any key, click, or gamepad button
-    if !self.game_started {
-      let any_input = ctx.input.key_pressed(KeyCode::Space)
-        || ctx.input.key_pressed(KeyCode::Enter)
-        || ctx.input.mouse_pressed(MouseButton::Left)
-        || ctx.input.key_pressed(KeyCode::KeyW)
-        || ctx.input.key_pressed(KeyCode::ArrowUp)
-        || ctx.input.gamepad_button_pressed(GamepadButton::South); // A button
-
-      if any_input {
-        self.launch_ball(ctx);
-      }
+    // Launch the ball
+    if !self.game_started && ctx.input.action_pressed("launch") {
+      self.launch_ball(ctx);
     }
 
-    // Paddle movement with acceleration (keyboard + D-pad + left stick)
-    let stick_x = ctx.input.left_stick_x();
-    let dpad_left = ctx.input.gamepad_button_down(GamepadButton::DPadLeft);
-    let dpad_right = ctx.input.gamepad_button_down(GamepadButton::DPadRight);
-
-    let move_left = ctx.input.key_down(KeyCode::KeyA)
-      || ctx.input.key_down(KeyCode::ArrowLeft)
-      || dpad_left
-      || stick_x < -GAMEPAD_STICK_DEADZONE;
-
-    let move_right = ctx.input.key_down(KeyCode::KeyD)
-      || ctx.input.key_down(KeyCode::ArrowRight)
-      || dpad_right
-      || stick_x > GAMEPAD_STICK_DEADZONE;
+    // Paddle movement with acceleration: the move action's x (keys and the
+    // D-pad read a whole 1, the stick past a small threshold)
+    let move_x = ctx.input.action_vector("move").x;
+    let move_left = move_x < -GAMEPAD_STICK_DEADZONE;
+    let move_right = move_x > GAMEPAD_STICK_DEADZONE;
 
     // Apply acceleration or deceleration
     if move_left && !move_right {

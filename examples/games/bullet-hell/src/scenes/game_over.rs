@@ -1,5 +1,6 @@
 //! Game over scene
 
+use crate::controls::bind_controls;
 use crate::save::load_best_time;
 use ryo2d::prelude::*;
 
@@ -21,14 +22,13 @@ impl GameOverScene {
 
 impl Scene for GameOverScene {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
+    bind_controls(ctx);
     self.best_time = load_best_time(ctx);
   }
 
   fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
     // Restart game: Confirm (Space, Enter, A), or Start on a pad
-    if ctx.input.action_pressed("ui.confirm")
-      || ctx.input.gamepad_button_pressed(GamepadButton::Start)
-    {
+    if ctx.input.action_pressed("ui.confirm") || ctx.input.action_pressed("start") {
       return SceneAction::Switch(Box::new(GameScene::new()));
     }
     // Return to menu: Back (Escape, B)

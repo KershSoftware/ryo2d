@@ -598,12 +598,14 @@ impl Scene for Leaper {
     let Some(mut velocity) = ctx.world.get::<Velocity>(player).map(Velocity::as_vec2) else {
       return SceneAction::Continue;
     };
-    let aim = f32::from(u8::from(ctx.input.key_down(KeyCode::KeyD)))
-      - f32::from(u8::from(ctx.input.key_down(KeyCode::KeyA)));
+    // The engine's move and jump actions: A/D (the arrows, the D-pad, the
+    // stick) aim, and Space (A) charges
+    let aim = f32::from(u8::from(ctx.input.action_held("move/right")))
+      - f32::from(u8::from(ctx.input.action_held("move/left")));
     let mut leapt = false;
     if state.on_floor {
       velocity.x = 0.0;
-      if ctx.input.key_down(KeyCode::Space) {
+      if ctx.input.action_held("jump") {
         self.charge = (self.charge + dt).min(MAX_CHARGE);
       } else if self.charge > 0.0 {
         let power = LEAP * (0.4 + 0.6 * self.charge / MAX_CHARGE);

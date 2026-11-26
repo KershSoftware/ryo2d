@@ -1716,25 +1716,16 @@ impl GameScene {
       }
     }
 
-    // Check for charge button (Space or gamepad South/A button)
+    // The charge button (the jump action)
     // Ignore if input_delay is active (prevents menu selection from triggering charge)
-    let charge_button_down = self.input_delay <= 0.0
-      && (ctx.input.key_down(KeyCode::Space)
-        || ctx.input.gamepad_button_down(GamepadButton::South));
+    let charge_button_down = self.input_delay <= 0.0 && ctx.input.action_held("jump");
 
-    // Check directional inputs (keyboard + DPad only - analog stick handled separately)
-    let key_aim_up = ctx.input.key_down(KeyCode::ArrowUp)
-      || ctx.input.key_down(KeyCode::KeyW)
-      || ctx.input.gamepad_button_down(GamepadButton::DPadUp);
-    let key_aim_down = ctx.input.key_down(KeyCode::ArrowDown)
-      || ctx.input.key_down(KeyCode::KeyS)
-      || ctx.input.gamepad_button_down(GamepadButton::DPadDown);
-    let key_aim_left = ctx.input.key_down(KeyCode::ArrowLeft)
-      || ctx.input.key_down(KeyCode::KeyA)
-      || ctx.input.gamepad_button_down(GamepadButton::DPadLeft);
-    let key_aim_right = ctx.input.key_down(KeyCode::ArrowRight)
-      || ctx.input.key_down(KeyCode::KeyD)
-      || ctx.input.gamepad_button_down(GamepadButton::DPadRight);
+    // Digital aim: the move action's directions. Their stick part only
+    // presses past half a tilt, where the analogue aim below has taken over
+    let key_aim_up = ctx.input.action_held("move/up");
+    let key_aim_down = ctx.input.action_held("move/down");
+    let key_aim_left = ctx.input.action_held("move/left");
+    let key_aim_right = ctx.input.action_held("move/right");
 
     // Analog stick - use vector magnitude for smooth diagonal input
     let stick_x = ctx.input.left_stick_x();
@@ -3177,6 +3168,26 @@ impl GameScene {
   }
 }
 
+/// The game's controls, as actions the player can rebind: `jump` charges
+/// and releases a leap, `move`'s directions aim it (the stick aims through
+/// its analogue value), `pause` opens and closes the leave dialog, and
+/// `respawn` goes back to the last checkpoint
+fn bind_controls(ctx: &mut SceneContext) {
+  use Binding::{Key, Pad};
+  ctx
+    .actions()
+    .bind("jump", [Key(KeyCode::Space), Pad(GamepadButton::South)])
+    .bind_vector(
+      "move",
+      VectorBinding::wasd()
+        .and(VectorBinding::arrows())
+        .and(VectorBinding::dpad())
+        .with_stick(Stick::Left),
+    )
+    .bind("pause", [Key(KeyCode::Escape), Pad(GamepadButton::Start)])
+    .bind("respawn", [Key(KeyCode::KeyR), Pad(GamepadButton::North)]);
+}
+
 impl Scene for GameScene {
   fn name(&self) -> &str {
     "GameScene"
@@ -3189,6 +3200,7 @@ impl Scene for GameScene {
   }
 
   fn on_enter(&mut self, ctx: &mut SceneContext) {
+    bind_controls(ctx);
     self.screen_width = ctx.screen_width();
     self.screen_height = ctx.screen_height();
     self.generator = PlatformGenerator::new(self.seed, self.screen_width);
@@ -3278,9 +3290,7 @@ impl Scene for GameScene {
 
     // Escape or Start opens the leave dialog (Start closes it again); while
     // it is up, the UI answers it
-    if ctx.input.key_pressed(KeyCode::Escape)
-      || ctx.input.gamepad_button_pressed(GamepadButton::Start)
-    {
+    if ctx.input.action_pressed("pause") {
       self.show_quit_dialog = !self.show_quit_dialog;
     }
     if self.show_quit_dialog {
@@ -3288,9 +3298,7 @@ impl Scene for GameScene {
     }
 
     // R or Y/Triangle (North button) to respawn
-    if ctx.input.key_pressed(KeyCode::KeyR)
-      || ctx.input.gamepad_button_pressed(GamepadButton::North)
-    {
+    if ctx.input.action_pressed("respawn") {
       self.execute_respawn(ctx);
     }
 

@@ -1,5 +1,6 @@
 //! Menu scene
 
+use crate::controls::bind_controls;
 use crate::look::use_game_look;
 use crate::save::load_best_time;
 use crate::shared;
@@ -25,6 +26,7 @@ impl MenuScene {
 
 impl Scene for MenuScene {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
+    bind_controls(ctx);
     use_game_look(ctx);
 
     self.best_time = load_best_time(ctx);
@@ -43,13 +45,11 @@ impl Scene for MenuScene {
     shared::add_parallax_time(dt);
 
     // Start game: Confirm (Space, Enter, A), or Start on a pad
-    if ctx.input.action_pressed("ui.confirm")
-      || ctx.input.gamepad_button_pressed(GamepadButton::Start)
-    {
+    if ctx.input.action_pressed("ui.confirm") || ctx.input.action_pressed("start") {
       return SceneAction::Switch(Box::new(GameScene::new()));
     }
     // Quit to desktop
-    if ctx.input.key_pressed(KeyCode::Escape) {
+    if ctx.input.action_pressed("quit") {
       return SceneAction::Quit;
     }
     SceneAction::Continue

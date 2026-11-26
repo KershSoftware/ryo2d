@@ -14,15 +14,6 @@ impl GameScene {
     };
     // Spawn player at center-bottom of screen (positions are sprite centres)
     let spawn_y = self.screen_height - 240.0; // Near bottom
-    // W jumps as well as Space (and the pad's South)
-    ctx.actions().bind(
-      "jump",
-      [
-        Binding::Key(KeyCode::Space),
-        Binding::Key(KeyCode::KeyW),
-        Binding::Pad(GamepadButton::South),
-      ],
-    );
     let player_entity = ctx
       .world
       .spawn((
