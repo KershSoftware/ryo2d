@@ -1031,7 +1031,9 @@ impl Actions {
   /// in the same group that has it loses it, and one of them takes the
   /// binding `slot` held: the first the game bound itself, else the first
   /// engine default (`move/*`, `jump`, `dash`) the game never bound.
-  /// Returns that action's name. A
+  /// Returns that action's name. Another of them left with no binding is
+  /// warned about, naming it. A binding the action already has in another
+  /// slot swaps slots with `slot`'s, so no binding is in two slots. A
   /// vector or 1D action rebinds by its parts (`rebind("move/up", ..)`): the
   /// action itself has no slots, and rebinding it does nothing. A name never
   /// bound does nothing and warns once, naming the closest bound action.
@@ -1088,15 +1090,36 @@ impl Actions {
       entry.current.retain(|b| *b != binding);
       losers.push(other);
     }
-    let current = &mut self.entries[index].current;
-    if slot < current.len() {
-      current[slot] = binding;
-    } else {
-      current.push(binding);
+    // The action itself holds the binding in another slot: the two slots
+    // swap (past the end, nothing is added), so no binding is in two slots
+    let entry = &mut self.entries[index];
+    let fitted_old = old.map(|old| entry.fit(old));
+    let current = &mut entry.current;
+    let twin = current
+      .iter()
+      .enumerate()
+      .position(|(at, b)| at != slot && *b == binding);
+    match (twin, fitted_old) {
+      (Some(twin), Some(old)) => {
+        current[twin] = old;
+        current[slot] = binding;
+      }
+      (Some(_), None) => {}
+      (None, _) if slot < current.len() => current[slot] = binding,
+      (None, _) => current.push(binding),
     }
     self.sync_saved(index);
-    for other in losers {
+    for &other in &losers {
       self.sync_saved(other);
+      if let Some(entry) = self.entries.get(other)
+        && entry.current.is_empty()
+      {
+        log::warn!(
+          "rebind: {name:?} took {} from {:?}, which now has no binding",
+          binding.to_config(),
+          entry.name
+        );
+      }
     }
     self.dirty = true;
     self.release_held();
@@ -1578,6 +1601,63 @@ mod tests {
     assert_eq!(swapped.as_deref(), Some("jump"));
     assert_eq!(actions.bindings("jump"), &[Binding::Key(KeyCode::KeyR)]);
     assert!(actions.bindings("move/up").is_empty());
+  }
+
+  #[test]
+  fn a_rebind_never_puts_one_binding_in_two_slots_of_an_action() {
+    let mut actions = Actions::default();
+    actions.bind(
+      "jump",
+      [
+        Binding::Pad(GamepadButton::South),
+        Binding::Key(KeyCode::Space),
+      ],
+    );
+    // Slot 1 takes South, which slot 0 has: the two slots swap
+    assert_eq!(
+      actions.rebind("jump", 1, Binding::Pad(GamepadButton::South)),
+      None
+    );
+    assert_eq!(
+      actions.bindings("jump"),
+      &[
+        Binding::Key(KeyCode::Space),
+        Binding::Pad(GamepadButton::South)
+      ]
+    );
+    // Past the end, a binding the action has adds nothing
+    actions.rebind("jump", 5, Binding::Key(KeyCode::Space));
+    assert_eq!(
+      actions.bindings("jump"),
+      &[
+        Binding::Key(KeyCode::Space),
+        Binding::Pad(GamepadButton::South)
+      ]
+    );
+  }
+
+  #[test]
+  fn an_action_a_rebind_leaves_with_no_binding_is_warned() {
+    let log = crate::core::testing::capture_log();
+    let mut actions = Actions::default();
+    actions.bind("launch", [Binding::Key(KeyCode::Space)]);
+    actions.bind("continue", [Binding::Key(KeyCode::Space)]);
+    actions.bind("pause", [Binding::Key(KeyCode::KeyP)]);
+    assert_eq!(
+      actions
+        .rebind("pause", 0, Binding::Key(KeyCode::Space))
+        .as_deref(),
+      Some("launch")
+    );
+    // P, the rebound slot's old key, is not lost: launch has it
+    assert_eq!(actions.bindings("launch"), &[Binding::Key(KeyCode::KeyP)]);
+    assert!(actions.bindings("continue").is_empty());
+    assert_eq!(
+      log.containing_all(&["\"continue\"", "no binding"]),
+      1,
+      "{:?}",
+      log.warnings()
+    );
   }
 
   #[test]
