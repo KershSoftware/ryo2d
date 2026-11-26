@@ -50,9 +50,10 @@ impl OneShotFlag {
   }
 
   /// A step starts: the previous step saw what it could; one raised since
-  /// is this step's
-  fn step_starts(&mut self) {
+  /// is this step's. Whether it is still waiting on a step
+  fn step_starts(&mut self) -> bool {
     self.late_visible = std::mem::take(&mut self.late_armed);
+    self.late_visible
   }
 
   /// The steps of a frame ran: they saw the fixed view
@@ -97,13 +98,16 @@ impl Default for ActionState {
 
 impl ActionState {
   /// Release it once for every player holding it (`in_step`: raised while
-  /// a fixed step runs)
-  pub(super) fn release_if_held(&mut self, in_step: bool) {
+  /// a fixed step runs); whether a release was raised in a step
+  pub(super) fn release_if_held(&mut self, in_step: bool) -> bool {
+    let mut late = false;
     for (held, released) in self.held.iter().zip(&mut self.released) {
       if *held {
         released.set(in_step);
+        late |= in_step;
       }
     }
+    late
   }
 
   /// Take this frame's press from every player, as consuming it would: it
@@ -410,14 +414,21 @@ impl Input {
 
   /// A fixed step starts: a release raised in the step before is this
   /// step's
+  /// Nothing to do, and no walk over the actions, unless a release was
+  /// raised in an earlier step
   pub(super) fn actions_step_starts(&mut self) {
+    if !self.actions.late_releases {
+      return;
+    }
+    let mut waiting = false;
     for index in 0..self.actions.len() {
       if let Some(state) = self.actions.state_mut(index) {
         for released in &mut state.released {
-          released.step_starts();
+          waiting |= released.step_starts();
         }
       }
     }
+    self.actions.late_releases = waiting;
   }
 }
 

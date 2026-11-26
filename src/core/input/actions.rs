@@ -716,6 +716,9 @@ pub struct Actions {
   disabled: Vec<String>,
   /// A fixed step is running: a release raised now is for the next step
   in_step: bool,
+  /// A release was raised in a fixed step and a later step has yet to see
+  /// it: `set_fixed_step` walks the actions only then
+  pub(super) late_releases: bool,
   /// Switching the `ui` group off was warned about
   warned_ui_off: bool,
   /// Names `rebind` was given that were never bound, warned once each
@@ -1191,7 +1194,7 @@ impl Actions {
       self.disabled.push(group.to_string());
       for entry in &mut self.entries {
         if Self::group(&entry.name) == group {
-          entry.state.release_if_held(self.in_step);
+          self.late_releases |= entry.state.release_if_held(self.in_step);
           entry.state.forget_presses();
         }
       }
@@ -1256,7 +1259,7 @@ impl Actions {
   fn release_held(&mut self) {
     self.changed();
     for entry in &mut self.entries {
-      entry.state.release_if_held(self.in_step);
+      self.late_releases |= entry.state.release_if_held(self.in_step);
     }
   }
 
