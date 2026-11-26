@@ -154,6 +154,9 @@ pub enum InputEvent {
 /// true for exactly one frame, and the fixed view, true in the first fixed
 /// step after the event even when that step runs in a later frame. Consuming
 /// an input hides it from both for the rest of the frame.
+/// How many warned unbound names `Input` can recognise without a lock
+const UNBOUND_HASHES: usize = 16;
+
 #[derive(Debug, Default, Resource)]
 pub struct Input {
   pending: Vec<InputEvent>,
@@ -245,6 +248,10 @@ pub struct Input {
   clock_paused: bool,
   /// The names read but never bound that were warned about (once each)
   unbound_warned: std::sync::Mutex<Vec<String>>,
+  /// Hashes of the first warned names (0 for a free slot), checked without
+  /// the lock, so a misspelt name read every frame takes no lock after its
+  /// warning
+  unbound_hashes: [std::sync::atomic::AtomicU64; UNBOUND_HASHES],
 
   actions: Actions,
 }

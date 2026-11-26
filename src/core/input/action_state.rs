@@ -196,16 +196,41 @@ impl Input {
   pub(super) fn entry(&self, name: &str) -> Option<usize> {
     let index = self.actions.index(name);
     if index.is_none() {
-      let mut warned = self
-        .unbound_warned
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-      if !warned.iter().any(|known| known == name) {
-        warned.push(name.to_string());
-        log::warn!("{}", self.actions.unbound_message(name));
-      }
+      self.warn_unbound(name);
     }
     index
+  }
+
+  /// Warn once that `name` was never bound. A name already warned is
+  /// found among the hashes without the lock (past the first
+  /// `UNBOUND_HASHES` names, through the lock)
+  fn warn_unbound(&self, name: &str) {
+    use std::hash::{Hash, Hasher};
+    use std::sync::atomic::Ordering::{AcqRel, Acquire, Relaxed};
+    let mut hasher = std::hash::DefaultHasher::new();
+    name.hash(&mut hasher);
+    // 0 marks a free slot
+    let hash = hasher.finish().max(1);
+    if self
+      .unbound_hashes
+      .iter()
+      .any(|slot| slot.load(Acquire) == hash)
+    {
+      return;
+    }
+    let mut warned = self
+      .unbound_warned
+      .lock()
+      .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !warned.iter().any(|known| known == name) {
+      warned.push(name.to_string());
+      log::warn!("{}", self.actions.unbound_message(name));
+      for slot in &self.unbound_hashes {
+        if slot.compare_exchange(0, hash, AcqRel, Relaxed).is_ok() {
+          break;
+        }
+      }
+    }
   }
 
   /// A scene change: forget every buffered press, and keep this frame's
@@ -784,6 +809,28 @@ mod tests {
     );
     let _ = input.action_vector("mvoe");
     assert_eq!(log.containing_all(&["\"mvoe\"", "\"move\""]), 1);
+  }
+
+  #[test]
+  fn a_warned_unbound_name_is_read_without_taking_the_lock() {
+    let _log = capture_log();
+    let input = Input::new();
+    assert!(!input.action_pressed("jmup"), "warned, once");
+    let guard = input
+      .unbound_warned
+      .lock()
+      .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let finished = std::thread::scope(|scope| {
+      let reader = scope.spawn(|| input.action_pressed("jmup"));
+      let start = std::time::Instant::now();
+      while !reader.is_finished() && start.elapsed() < std::time::Duration::from_secs(2) {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+      }
+      let finished = reader.is_finished();
+      drop(guard);
+      finished
+    });
+    assert!(finished, "the read waited for the lock");
   }
 
   #[test]
