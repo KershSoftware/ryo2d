@@ -632,6 +632,39 @@ mod tests {
   }
 
   #[test]
+  fn consuming_an_action_and_its_bindings_hides_the_press_from_every_action() {
+    let mut input = two_players();
+    input
+      .actions_mut()
+      .bind(
+        "pause",
+        [
+          Binding::Key(KeyCode::Escape),
+          Binding::Pad(GamepadButton::Start),
+        ],
+      )
+      .bind("menu", [Binding::Key(KeyCode::Escape)]);
+    frame(&mut input, vec![key(KeyCode::Escape, true)]);
+    assert!(input.action_pressed("pause") && input.ui_action_pressed("ui.back"));
+    input.consume_action_and_bindings("pause");
+    assert!(!input.action_pressed("pause"));
+    assert!(!input.ui_action_pressed("ui.back"), "the pause menu's back");
+    assert!(!input.action_pressed("menu"), "another game action");
+    assert!(!input.action_pressed_within("menu", 1.0));
+    input.set_fixed_step(0);
+    assert!(!input.action_pressed("menu"), "nor in the fixed step");
+    input.end_fixed_steps(true);
+    // A binding not pressed is left alone: jump's Space stays held
+    frame(
+      &mut input,
+      vec![key(KeyCode::Escape, false), key(KeyCode::Space, true)],
+    );
+    frame(&mut input, vec![key(KeyCode::Escape, true)]);
+    input.consume_action_and_bindings("pause");
+    assert!(input.action_held("jump"));
+  }
+
+  #[test]
   fn a_buffered_press_reads_nothing_while_input_is_blocked() {
     let mut input = two_players();
     frame_at(&mut input, 10.0, vec![key(KeyCode::Space, true)]);

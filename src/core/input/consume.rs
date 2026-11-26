@@ -1,3 +1,5 @@
+use super::oneshot::OneShots;
+use super::pads::Group;
 use super::*;
 
 impl Input {
@@ -69,6 +71,35 @@ impl Input {
           self.consumed_pulls.insert(trigger);
         }
       }
+    }
+  }
+
+  /// Take the action's press from player 0, as `consume_action` does, and
+  /// hide each of its bindings pressed this frame from every query for the
+  /// rest of the frame (as `consume_key` and the others do), so no other
+  /// action sharing the key or button sees the press: a pause key pushing a
+  /// menu whose `ui.back` is the same key. Bindings not pressed (a key held
+  /// from earlier) are left alone. Nothing while `block_all` is on.
+  pub fn consume_action_and_bindings(&mut self, name: &str) {
+    if self.keys_blocked() {
+      return;
+    }
+    let Some(index) = self.entry(name) else {
+      return;
+    };
+    let mut pressed = Vec::new();
+    self.actions.any_binding_at(index, |binding| {
+      let group = Group::Player(0);
+      if self.binding_pressed_in(binding, group, OneShots::Frame)
+        || self.binding_pressed_in(binding, group, OneShots::Fixed)
+      {
+        pressed.push(*binding);
+      }
+      false
+    });
+    self.consume_action(name);
+    for binding in &pressed {
+      self.consume_binding(binding);
     }
   }
 
