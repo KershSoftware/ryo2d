@@ -7,26 +7,58 @@ use super::oneshot::OneShots;
 use super::pads::Group;
 use super::*;
 
-/// A flag read through the one-shot rule: seen by per-frame code until the
-/// next frame, and by the first fixed step that runs
+/// A flag read through the one-shot rule, seen once by per-frame code and
+/// once by fixed-step code. Raised outside the fixed steps: the frame view
+/// until the next frame, and the first fixed step that runs. Raised inside a
+/// step (after that step's readers may have run): the next step, in this
+/// frame or the next, and the next frame's frame view.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct OneShotFlag {
   frame: bool,
   fixed: bool,
+  /// Raised in a step: the frame view's next frame
+  late_frame: bool,
+  /// Raised in a step: waiting for the next step to start
+  late_armed: bool,
+  /// Raised in an earlier step: seen by this step
+  late_visible: bool,
 }
 
 impl OneShotFlag {
-  fn set(&mut self) {
-    self.frame = true;
-    self.fixed = true;
+  fn set(&mut self, in_step: bool) {
+    if in_step {
+      self.late_frame = true;
+      self.late_armed = true;
+    } else {
+      self.frame = true;
+      self.fixed = true;
+    }
   }
 
   fn visible(self, view: OneShots) -> bool {
     match view {
       OneShots::Frame => self.frame,
-      OneShots::Fixed => self.fixed,
-      OneShots::Suppressed => false,
+      OneShots::Fixed => self.fixed || self.late_visible,
+      OneShots::Suppressed => self.late_visible,
     }
+  }
+
+  /// A new frame: the frame view's flag is the one raised in last frame's
+  /// steps
+  fn next_frame(&mut self) {
+    self.frame = std::mem::take(&mut self.late_frame);
+  }
+
+  /// A step starts: the previous step saw what it could; one raised since
+  /// is this step's
+  fn step_starts(&mut self) {
+    self.late_visible = std::mem::take(&mut self.late_armed);
+  }
+
+  /// The steps of a frame ran: they saw the fixed view
+  fn seen_by_the_steps(&mut self) {
+    self.fixed = false;
+    self.late_visible = false;
   }
 }
 
@@ -36,8 +68,10 @@ pub(crate) struct ActionState {
   /// When each player last pressed it, by the game clock, in an earlier
   /// frame; `NEG_INFINITY` when never, or since it was consumed
   last_press: [f64; PLAYERS as usize],
-  /// Consumed this frame: its presses and holds read as nothing
-  consumed: [bool; PLAYERS as usize],
+  /// Consumed this frame: its presses read as nothing (its hold stays)
+  press_taken: [bool; PLAYERS as usize],
+  /// A scene change this frame: this frame's press is not buffered
+  unbuffered: [bool; PLAYERS as usize],
   /// Consumed before a fixed step saw its press: the fixed view's press
   /// stays hidden until a step runs or a new press comes
   taken_fixed: [bool; PLAYERS as usize],
@@ -52,7 +86,8 @@ impl Default for ActionState {
   fn default() -> Self {
     ActionState {
       last_press: [f64::NEG_INFINITY; PLAYERS as usize],
-      consumed: [false; PLAYERS as usize],
+      press_taken: [false; PLAYERS as usize],
+      unbuffered: [false; PLAYERS as usize],
       taken_fixed: [false; PLAYERS as usize],
       held: [false; PLAYERS as usize],
       released: [OneShotFlag::default(); PLAYERS as usize],
@@ -61,11 +96,12 @@ impl Default for ActionState {
 }
 
 impl ActionState {
-  /// Release it once for every player holding it
-  pub(super) fn release_if_held(&mut self) {
+  /// Release it once for every player holding it (`in_step`: raised while
+  /// a fixed step runs)
+  pub(super) fn release_if_held(&mut self, in_step: bool) {
     for (held, released) in self.held.iter().zip(&mut self.released) {
       if *held {
-        released.set();
+        released.set(in_step);
       }
     }
   }
@@ -122,9 +158,10 @@ impl Input {
   }
 
   /// Take the action's press from player 0 (`player_mut` takes another
-  /// player's): it reads as neither pressed nor held for the rest of the
-  /// frame (nor pressed in the fixed step that would carry it), and its
-  /// buffered press is gone. A vector or 1D action's parts are consumed
+  /// player's): it reads as not pressed for the rest of the frame (nor in
+  /// the fixed step that would carry it), and its buffered press is gone.
+  /// Its hold stays: `action_held` reads the binding while it is down, so a
+  /// buffered jump consumed in one fixed step is still held in the next. A vector or 1D action's parts are consumed
   /// with it. Other players, other actions sharing its bindings, its
   /// analogue reads and the raw key and button reads are left alone. Like
   /// the other consuming calls it does nothing while `block_all` is on.
@@ -139,13 +176,33 @@ impl Input {
   }
 
   /// The entry of the action `name`; none (warned once per name, naming
-  /// the closest bound action) for a name never bound
+  /// the closest bound action) for a name never bound. A name already
+  /// warned about costs a look through the warned names, no allocation.
   pub(super) fn entry(&self, name: &str) -> Option<usize> {
     let index = self.actions.index(name);
     if index.is_none() {
-      self.actions.warn_unbound(name);
+      let mut warned = self
+        .unbound_warned
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+      if !warned.iter().any(|known| known == name) {
+        warned.push(name.to_string());
+        log::warn!("{}", self.actions.unbound_message(name));
+      }
     }
     index
+  }
+
+  /// A scene change: forget every buffered press, and keep this frame's
+  /// presses out of the buffer, so a press on one scene never acts as a
+  /// buffered press on the next
+  pub(crate) fn forget_buffered_presses(&mut self) {
+    for index in 0..self.actions.len() {
+      if let Some(state) = self.actions.state_mut(index) {
+        state.forget_presses();
+        state.unbuffered = [true; PLAYERS as usize];
+      }
+    }
   }
 
   /// Whether entry `index` was just pressed on the group's devices, in the
@@ -156,7 +213,7 @@ impl Input {
       return false;
     }
     if let (Some(player), Some(state)) = (player_of(group), self.actions.state(index))
-      && (state.consumed[player] || (view == OneShots::Fixed && state.taken_fixed[player]))
+      && (state.press_taken[player] || (view == OneShots::Fixed && state.taken_fixed[player]))
     {
       return false;
     }
@@ -167,11 +224,6 @@ impl Input {
 
   pub(super) fn action_held_at(&self, index: usize, group: Group) -> bool {
     if !self.actions.enabled_at(index) {
-      return false;
-    }
-    if let (Some(player), Some(state)) = (player_of(group), self.actions.state(index))
-      && state.consumed[player]
-    {
       return false;
     }
     self
@@ -200,10 +252,10 @@ impl Input {
     let (Some(player), Some(state)) = (player_of(group), self.actions.state(index)) else {
       return false;
     };
-    if !self.actions.enabled_at(index) || state.consumed[player] {
+    if !self.actions.enabled_at(index) || state.press_taken[player] {
       return false;
     }
-    self.action_pressed_at(index, group, OneShots::Frame)
+    (!state.unbuffered[player] && self.action_pressed_at(index, group, OneShots::Frame))
       || self.clock - state.last_press[player] <= f64::from(seconds)
   }
 
@@ -218,7 +270,7 @@ impl Input {
     let parts = self.actions.part_indices(index);
     for index in std::iter::once(index).chain(parts.into_iter().flatten()) {
       if let Some(state) = self.actions.state_mut(index) {
-        state.consumed[player] = true;
+        state.press_taken[player] = true;
         state.taken_fixed[player] = true;
         state.last_press[player] = f64::NEG_INFINITY;
       }
@@ -247,6 +299,10 @@ impl Input {
       if any_press && !self.clock_paused {
         for (player, pressed) in pressed.iter_mut().enumerate() {
           *pressed = self.player_active(player)
+            && self
+              .actions
+              .state(index)
+              .is_some_and(|state| !state.unbuffered[player])
             && self.action_pressed_at(index, Group::Player(player as u8), OneShots::Frame);
         }
       }
@@ -255,8 +311,9 @@ impl Input {
           if pressed {
             state.last_press[player] = clock;
           }
-          state.consumed[player] = false;
-          state.released[player].frame = false;
+          state.press_taken[player] = false;
+          state.unbuffered[player] = false;
+          state.released[player].next_frame();
         }
       }
     }
@@ -296,13 +353,26 @@ impl Input {
     }
   }
 
-  /// A fixed step saw the fixed view: its releases and taken presses end
+  /// The frame's fixed steps saw the fixed view: its releases and taken
+  /// presses end
   pub(super) fn actions_seen_by_a_step(&mut self) {
     for index in 0..self.actions.len() {
       if let Some(state) = self.actions.state_mut(index) {
         state.taken_fixed = [false; PLAYERS as usize];
         for released in &mut state.released {
-          released.fixed = false;
+          released.seen_by_the_steps();
+        }
+      }
+    }
+  }
+
+  /// A fixed step starts: a release raised in the step before is this
+  /// step's
+  pub(super) fn actions_step_starts(&mut self) {
+    for index in 0..self.actions.len() {
+      if let Some(state) = self.actions.state_mut(index) {
+        for released in &mut state.released {
+          released.step_starts();
         }
       }
     }
@@ -514,13 +584,13 @@ mod tests {
     assert!(!input.action_pressed_within("jump", 0.1));
     frame_at(&mut input, 12.0, vec![key(KeyCode::Space, true)]);
     input.consume_action("jump");
-    assert!(!input.action_pressed("jump") && !input.action_held("jump"));
+    assert!(!input.action_pressed("jump") && input.action_held("jump"));
     assert!(!input.action_pressed_within("jump", 0.1));
     assert!(input.key_pressed(KeyCode::Space), "the raw read stays");
     input.end_fixed_steps(false);
     frame_at(&mut input, 12.01, vec![]);
     assert!(!input.action_pressed_within("jump", 0.1));
-    assert!(input.action_held("jump"), "held again from the next frame");
+    assert!(input.action_held("jump"), "still held the next frame");
     input.set_fixed_step(0);
     assert!(
       !input.action_pressed("jump"),
@@ -592,5 +662,169 @@ mod tests {
     );
     let _ = input.action_vector("mvoe");
     assert_eq!(log.containing_all(&["\"mvoe\"", "\"move\""]), 1);
+  }
+
+  #[test]
+  fn consuming_keeps_the_hold_in_later_fixed_steps() {
+    let mut input = two_players();
+    frame_at(&mut input, 1.0, vec![key(KeyCode::Space, true)]);
+    input.set_fixed_step(0);
+    assert!(input.action_pressed_within("jump", 0.1));
+    input.consume_action("jump");
+    assert!(!input.action_pressed("jump") && !input.action_pressed_within("jump", 0.1));
+    assert!(input.action_held("jump"), "the hold stays in the step");
+    for step in 1..3 {
+      input.set_fixed_step(step);
+      assert!(input.action_held("jump"), "step {step}");
+      assert!(!input.action_pressed_within("jump", 0.1), "step {step}");
+    }
+    input.end_fixed_steps(true);
+    assert!(input.action_held("jump"), "and in the frame view");
+  }
+
+  /// `action_released("jump")` in steps 0 to 3 of a frame, then in the
+  /// frame view after them
+  fn released_in_steps(
+    input: &mut Input,
+    toggle_at: Option<u32>,
+    toggle: impl Fn(&mut Input),
+  ) -> Vec<bool> {
+    let mut seen = Vec::new();
+    for step in 0..4 {
+      input.set_fixed_step(step);
+      if toggle_at == Some(step) {
+        toggle(input);
+      }
+      seen.push(input.action_released("jump"));
+    }
+    input.end_fixed_steps(true);
+    seen.push(input.action_released("jump"));
+    seen
+  }
+
+  #[test]
+  fn a_release_raised_in_a_fixed_step_reaches_a_fixed_step_reader_once() {
+    let off = |input: &mut Input| input.actions_mut().set_group_enabled("game", false);
+    let mut input = two_players();
+    frame(&mut input, vec![key(KeyCode::Space, true)]);
+    frame(&mut input, vec![]);
+    // Off in step 1: step 2 sees it, once; the frame view next frame, once
+    let seen = released_in_steps(&mut input, Some(1), off);
+    assert_eq!(seen, [false, false, true, false, false]);
+    frame(&mut input, vec![]);
+    assert!(input.action_released("jump"), "the frame view, a frame on");
+    assert_eq!(
+      released_in_steps(&mut input, None, off),
+      [false, false, false, false, true],
+      "the steps saw it; the frame view all this frame"
+    );
+    frame(&mut input, vec![]);
+    assert!(!input.action_released("jump"), "once");
+
+    // Off in the last step: the next frame's first step sees it
+    input.actions_mut().set_group_enabled("game", true);
+    frame(&mut input, vec![]);
+    let seen = released_in_steps(&mut input, Some(3), off);
+    assert_eq!(seen, [false; 5]);
+    frame(&mut input, vec![]);
+    assert!(input.action_released("jump"));
+    assert_eq!(
+      released_in_steps(&mut input, None, off),
+      [true, false, false, false, true],
+      "step 0 once; the frame view all frame"
+    );
+
+    // A rebind in step 0 after a reader there: step 1 sees it
+    input.actions_mut().set_group_enabled("game", true);
+    frame(&mut input, vec![]);
+    frame(&mut input, vec![]);
+    let rebind = |input: &mut Input| {
+      input
+        .actions_mut()
+        .rebind("jump", 0, Binding::Key(KeyCode::KeyJ));
+    };
+    input.set_fixed_step(0);
+    assert!(!input.action_released("jump"));
+    rebind(&mut input);
+    input.set_fixed_step(1);
+    assert!(input.action_released("jump"), "the next step");
+    input.set_fixed_step(2);
+    assert!(!input.action_released("jump"));
+    input.end_fixed_steps(true);
+  }
+
+  #[test]
+  fn a_vector_s_parts_are_consumed_with_it_and_a_new_press_reaches_the_fixed_step() {
+    let mut input = Input::new();
+    input
+      .actions_mut()
+      .bind_vector("move", VectorBinding::wasd());
+    frame_at(&mut input, 1.0, vec![key(KeyCode::KeyW, true)]);
+    input.consume_action("move");
+    assert!(!input.action_pressed("move/up") && !input.action_pressed("move"));
+    assert!(!input.action_pressed_within("move/up", 0.1));
+    assert_eq!(
+      input.action_vector("move"),
+      Vec2::new(0.0, 1.0),
+      "its analogue reads are not consumed"
+    );
+    // Taken from the fixed view, but a new press there comes through
+    input.end_fixed_steps(false);
+    frame_at(&mut input, 1.01, vec![key(KeyCode::KeyW, false)]);
+    frame_at(&mut input, 1.02, vec![key(KeyCode::KeyW, true)]);
+    input.set_fixed_step(0);
+    assert!(input.action_pressed("move/up"), "a new press");
+    input.end_fixed_steps(true);
+  }
+
+  #[test]
+  fn every_change_to_bindings_releases_a_held_action_once() {
+    type Change = (&'static str, fn(&mut Actions));
+    let changes: [Change; 5] = [
+      ("set_bindings", |a| {
+        a.set_bindings("jump", vec![Binding::Key(KeyCode::KeyJ)])
+      }),
+      ("reset_defaults", |a| {
+        a.rebind("jump", 0, Binding::Key(KeyCode::KeyJ));
+        a.reset_defaults();
+      }),
+      ("load_saved", |a| {
+        let saved = [("jump".to_string(), vec!["Key:KeyJ".to_string()])];
+        a.load_saved(&saved.into_iter().collect());
+      }),
+      ("a swap", |a| {
+        a.rebind("dash", 0, Binding::Key(KeyCode::Space));
+      }),
+      ("bind", |a| {
+        a.bind("jump", [Binding::Key(KeyCode::KeyJ)]);
+      }),
+    ];
+    for (what, change) in changes {
+      let mut input = Input::new();
+      input
+        .actions_mut()
+        .bind("jump", [Binding::Key(KeyCode::Space)])
+        .bind("dash", [Binding::Key(KeyCode::ShiftLeft)]);
+      let held = if what == "reset_defaults" {
+        KeyCode::KeyJ
+      } else {
+        KeyCode::Space
+      };
+      if what == "reset_defaults" {
+        input
+          .actions_mut()
+          .rebind("jump", 0, Binding::Key(KeyCode::KeyJ));
+      }
+      frame(&mut input, vec![key(held, true)]);
+      frame(&mut input, vec![]);
+      change(input.actions_mut());
+      assert!(
+        input.action_released("jump") && !input.action_held("jump"),
+        "{what}"
+      );
+      if what == "a swap" {
+        assert!(input.action_held("dash") && !input.action_released("dash"));
+      }
+    }
   }
 }

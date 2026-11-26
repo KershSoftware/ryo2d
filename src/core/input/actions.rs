@@ -711,7 +711,17 @@ pub struct Actions {
   dirty: bool,
   /// The groups switched off
   disabled: Vec<String>,
+  /// A fixed step is running: a release raised now is for the next step
+  in_step: bool,
+  /// Switching the `ui` group off was warned about
+  warned_ui_off: bool,
+  /// Moves with every change to the actions or their bindings (unique
+  /// across every `Actions`; 0 for one never changed)
+  revision: u64,
 }
+
+/// The next `Actions::revision`
+static REVISIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl Actions {
   /// Bind `name` to `bindings` as its defaults, replacing earlier defaults.
@@ -724,10 +734,21 @@ impl Actions {
 
   /// `bind`, returning the action's entry index
   fn bind_index(&mut self, name: &str, defaults: Vec<Binding>) -> usize {
+    self.changed();
     let index = match self.entries.iter().position(|entry| entry.name == name) {
       Some(index) => {
+        // A vector or 1D action bound plainly: its old parts are on their own
+        if let Shape::Vector { parts, .. } = self.entries[index].shape {
+          for part in parts {
+            if let Some(part) = self.entries.get_mut(part) {
+              part.sense = None;
+            }
+          }
+        }
         let entry = &mut self.entries[index];
         entry.shape = Shape::Plain;
+        let mut defaults = defaults;
+        entry.fit_all(&mut defaults);
         // Bindings changed this session (rebound, set or loaded) stay
         if entry.current == entry.defaults {
           let current = self
@@ -735,6 +756,8 @@ impl Actions {
             .get(name)
             .cloned()
             .unwrap_or_else(|| defaults.clone());
+          let mut current = current;
+          entry.fit_all(&mut current);
           if current != entry.current {
             entry.current = current;
             self.release_held();
@@ -840,6 +863,7 @@ impl Actions {
 
   /// The entry of a composite action (its own bindings none); its index
   fn composite(&mut self, name: &str) -> usize {
+    self.changed();
     match self.entries.iter().position(|entry| entry.name == name) {
       Some(index) => {
         let entry = &mut self.entries[index];
@@ -983,7 +1007,7 @@ impl Actions {
       }
       if let Some(at) = entry.current.iter().position(|b| *b == binding) {
         match old {
-          Some(old) => entry.current[at] = old,
+          Some(old) => entry.current[at] = entry.fit(old),
           None => {
             entry.current.remove(at);
           }
@@ -1071,11 +1095,10 @@ impl Actions {
   /// in it later follow.
   pub fn set_group_enabled(&mut self, group: &str, enabled: bool) {
     if group == "ui" {
-      if !enabled {
-        crate::core::ui::theme::warn_once("ui group off".to_string(), || {
+      if !enabled && !std::mem::replace(&mut self.warned_ui_off, true) {
+        log::warn!(
           "the \"ui\" group stays on: the menus read it; Input::block_all hides input from them instead"
-            .to_string()
-        });
+        );
       }
       return;
     }
@@ -1087,7 +1110,7 @@ impl Actions {
       self.disabled.push(group.to_string());
       for entry in &mut self.entries {
         if Self::group(&entry.name) == group {
-          entry.state.release_if_held();
+          entry.state.release_if_held(self.in_step);
           entry.state.forget_presses();
         }
       }
@@ -1150,23 +1173,38 @@ impl Actions {
   /// Bindings changed: every action held when the frame began reads
   /// released once while it is no longer held
   fn release_held(&mut self) {
+    self.changed();
     for entry in &mut self.entries {
-      entry.state.release_if_held();
+      entry.state.release_if_held(self.in_step);
     }
   }
 
-  /// Warn, once per name, that `name` was read but never bound, naming the
-  /// closest bound action
-  pub(crate) fn warn_unbound(&self, name: &str) {
-    crate::core::ui::theme::warn_once(format!("unbound action:{name}"), || {
-      let names = self.entries.iter().map(|entry| entry.name.as_str());
-      match closest(name, names) {
-        Some(closest) => format!(
-          "the action {name:?} was never bound, so it reads as nothing; the closest bound action is {closest:?}"
-        ),
-        None => format!("the action {name:?} was never bound, so it reads as nothing"),
-      }
-    });
+  /// The actions or their bindings changed
+  fn changed(&mut self) {
+    self.revision = REVISIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+  }
+
+  /// A number that moves with every change to the actions or their
+  /// bindings, so a reader can tell it has seen them all
+  pub(crate) fn revision(&self) -> u64 {
+    self.revision
+  }
+
+  /// Whether a fixed step runs (`Input` keeps it), for the releases raised
+  pub(crate) fn set_in_step(&mut self, in_step: bool) {
+    self.in_step = in_step;
+  }
+
+  /// The warning for a read of `name`, never bound, naming the closest
+  /// bound action
+  pub(crate) fn unbound_message(&self, name: &str) -> String {
+    let names = self.entries.iter().map(|entry| entry.name.as_str());
+    match closest(name, names) {
+      Some(closest) => format!(
+        "the action {name:?} was never bound, so it reads as nothing; the closest bound action is {closest:?}"
+      ),
+      None => format!("the action {name:?} was never bound, so it reads as nothing"),
+    }
   }
 
   /// An `Actions` with the UI's navigation actions bound
@@ -1740,5 +1778,33 @@ mod tests {
     let binding = Binding::Mouse(MouseButton::Other(7));
     assert!(binding.is_saveable());
     assert_eq!(binding.to_config(), "Mouse:Other7");
+  }
+
+  #[test]
+  fn a_whole_axis_swapped_into_a_direction_takes_its_half() {
+    let mut actions = Actions::default();
+    actions
+      .bind("aim_x", [Binding::axis(PadAxis::LeftX)])
+      .bind_vector("move", VectorBinding::wasd());
+    actions.rebind("aim_x", 0, Binding::Key(KeyCode::KeyA));
+    assert_eq!(
+      actions.bindings("move/left"),
+      &[Binding::Axis {
+        axis: PadAxis::LeftX,
+        sign: AxisSign::Negative,
+      }]
+    );
+  }
+
+  #[test]
+  fn a_part_left_by_its_vector_keeps_a_whole_axis() {
+    let mut actions = Actions::default();
+    actions.bind_vector("move", VectorBinding::wasd());
+    actions.bind("move", [Binding::Key(KeyCode::KeyM)]);
+    actions.bind("move/left", [Binding::axis(PadAxis::LeftX)]);
+    assert_eq!(
+      actions.bindings("move/left"),
+      &[Binding::axis(PadAxis::LeftX)]
+    );
   }
 }

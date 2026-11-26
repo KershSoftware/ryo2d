@@ -86,6 +86,8 @@ fn frame(input: &mut Input, n: u32) -> usize {
         seen += usize::from(player.action_value(action) != 0.0);
         seen += usize::from(player.action_vector(action) != Vec2::ZERO);
       }
+      // A misspelt name, warned on its first read, costs nothing after
+      seen += usize::from(player.action_held("jmup"));
       seen += usize::from(player.button_down(GamepadButton::South));
       seen += usize::from(player.stick(Stick::Left).x != 0.0);
     }

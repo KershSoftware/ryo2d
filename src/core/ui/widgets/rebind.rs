@@ -112,11 +112,13 @@ impl Rebind<'_, '_> {
     let now = ui.memory.interact.now;
     // An action the game never bound has nothing to rebind, and a vector
     // or 1D action's bindings are its parts'
-    let parts = ui.prompts().parts.get(&self.action).cloned();
-    let known = ui.prompts().bindings.contains_key(&self.action) && parts.is_none();
-    if let Some(parts) = &parts {
+    let composite = ui.prompts().parts.contains_key(&self.action);
+    let known = ui.prompts().bindings.contains_key(&self.action) && !composite;
+    if composite {
       let action = &self.action;
+      let prompts = ui.prompts();
       warn_once(format!("rebind:{action}"), || {
+        let parts = prompts.parts.get(action).map_or(&[][..], Vec::as_slice);
         format!(
           "{action:?} has no bindings of its own: rebind its parts ({}), one row each; its row captures nothing",
           parts.join(", ")
@@ -251,7 +253,7 @@ impl Rebind<'_, '_> {
         disabled,
         ..WidgetOpts::default()
       };
-      if parts.is_some() {
+      if composite {
         // A vector or 1D action: one chip of its parts' bindings
         let bindings = prompt_bindings(ui.prompts(), &self.action);
         let id = ui.memory.scopes.make(site, None);
@@ -269,7 +271,7 @@ impl Rebind<'_, '_> {
         }
         for binding in bindings {
           let id = ui.memory.scopes.make(site, None);
-          ui.prompt_chip(id, &chip, &[binding]);
+          ui.prompt_chip(id, &chip, &[Some(binding)]);
         }
       }
     }

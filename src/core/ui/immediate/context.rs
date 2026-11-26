@@ -94,6 +94,8 @@ pub(crate) struct PromptContext {
   pub(crate) bindings: BTreeMap<String, Vec<Binding>>,
   /// Each vector or 1D action's parts, in the order its prompt shows them
   pub(crate) parts: BTreeMap<String, Vec<String>>,
+  /// The `Actions::revision` the bindings and parts were taken at
+  pub(crate) revision: Option<u64>,
   pub(crate) icons: TextIcons,
   /// Moves whenever the device, family, bindings or icons change
   pub(crate) generation: u64,
@@ -109,15 +111,17 @@ impl PromptContext {
       self.family = family;
       changed = true;
     }
-    let same = self.bindings.len() == actions.names().count()
-      && actions.names().all(|name| {
-        let parts = self.parts.get(name).map_or(&[][..], Vec::as_slice);
-        self
-          .bindings
-          .get(name)
-          .is_some_and(|bindings| bindings.as_slice() == actions.bindings(name))
-          && parts.iter().map(String::as_str).eq(actions.parts(name))
-      });
+    // Unchanged actions are not compared again
+    let same = self.revision == Some(actions.revision())
+      || self.bindings.len() == actions.names().count()
+        && actions.names().all(|name| {
+          let parts = self.parts.get(name).map_or(&[][..], Vec::as_slice);
+          self
+            .bindings
+            .get(name)
+            .is_some_and(|bindings| bindings.as_slice() == actions.bindings(name))
+            && parts.iter().map(String::as_str).eq(actions.parts(name))
+        });
     if !same {
       self.bindings = actions
         .names()
@@ -133,6 +137,7 @@ impl PromptContext {
         .collect();
       changed = true;
     }
+    self.revision = Some(actions.revision());
     if changed {
       self.generation += 1;
     }

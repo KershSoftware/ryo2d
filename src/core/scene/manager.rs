@@ -7,6 +7,7 @@ use crate::core::audio;
 use crate::core::ecs::World;
 use crate::core::ecs::kernel::CheckChangeTicks;
 use crate::core::graphics::GpuRenderContext;
+use crate::core::input::Input;
 use crate::core::messages::SceneMessages;
 use crate::core::particles;
 use crate::core::schedule::SceneSchedules;
@@ -156,6 +157,13 @@ fn release_scope(world: &mut World, scope_id: u64) {
   skeleton::release_scene(world, scope_id);
 }
 
+/// A scene change: a press buffered on one scene never acts on the next
+fn forget_buffered_presses(world: &mut World) {
+  if let Some(mut input) = world.get_resource_mut::<Input>() {
+    input.forget_buffered_presses();
+  }
+}
+
 /// Run `f` as scene `scope`'s code: the voices it plays and the particle
 /// emitters and skeletons it adds are that scene's (`audio::in_scene`,
 /// `particles::in_scene`, `skeleton::in_scene`)
@@ -218,6 +226,7 @@ impl SceneManager {
   }
 
   fn enter_top(&mut self, world: &mut World) {
+    forget_buffered_presses(world);
     self.sync_audio_holds(world);
     let Some(top) = self.scenes.last_mut() else {
       return;
@@ -307,6 +316,7 @@ impl SceneManager {
     release_scope(world, slot.scope_id);
     self.exited.push(slot.scope_id);
     // The scenes below update again, and are heard as the new top resumes
+    forget_buffered_presses(world);
     self.sync_audio_holds(world);
     if let Some(top) = self.scenes.last_mut() {
       top.call(world, |scene, ctx| scene.on_resume(ctx, returned));
@@ -1239,6 +1249,51 @@ mod tests {
     assert!(
       !m.is_physics_paused(),
       "a top scene that updates below does not pause physics"
+    );
+  }
+
+  #[test]
+  fn a_scene_change_forgets_buffered_presses() {
+    use crate::core::input::{Binding, Input, InputEvent};
+    use winit::keyboard::KeyCode;
+    let log: Shared = Arc::default();
+    let mut world = world();
+    let mut m = SceneManager::with_scene(rec(&log, "menu"));
+    m.enter_initial(&mut world);
+    let within = |world: &World| world.resource::<Input>().action_pressed_within("jump", 1.0);
+    {
+      let mut input = world.resource_mut::<Input>();
+      input
+        .actions_mut()
+        .bind("jump", [Binding::Key(KeyCode::Space)]);
+      input.queue(InputEvent::Key {
+        key: KeyCode::Space,
+        pressed: true,
+      });
+      input.begin_frame();
+      input.queue(InputEvent::Key {
+        key: KeyCode::Space,
+        pressed: false,
+      });
+      input.begin_frame();
+    }
+    assert!(within(&world), "buffered on the menu");
+    m.handle_action(SceneAction::Switch(rec(&log, "level")), &mut world);
+    assert!(!within(&world), "not in the next scene");
+
+    // A press in the frame that changes scene is not kept either
+    world.resource_mut::<Input>().queue(InputEvent::Key {
+      key: KeyCode::Space,
+      pressed: true,
+    });
+    world.resource_mut::<Input>().begin_frame();
+    m.handle_action(SceneAction::Push(rec(&log, "pause")), &mut world);
+    assert!(!within(&world));
+    world.resource_mut::<Input>().begin_frame();
+    assert!(!within(&world), "nor buffered at the frame's end");
+    assert!(
+      world.resource::<Input>().action_held("jump"),
+      "the hold stays"
     );
   }
 

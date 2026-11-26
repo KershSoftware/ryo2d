@@ -28,6 +28,12 @@ pub(super) struct Edges<T> {
   pub(super) released: HashSet<T>,
   pub(super) pressed_fixed: HashSet<T>,
   pub(super) released_fixed: HashSet<T>,
+  /// Released while a fixed step ran (`assign_pad` in a step): for the
+  /// next frame's frame view, and for the next step once it starts
+  released_late: HashSet<T>,
+  released_late_armed: HashSet<T>,
+  /// Released in an earlier step: seen by this step
+  released_late_visible: HashSet<T>,
 }
 
 impl<T> Default for Edges<T> {
@@ -38,6 +44,9 @@ impl<T> Default for Edges<T> {
       released: HashSet::new(),
       pressed_fixed: HashSet::new(),
       released_fixed: HashSet::new(),
+      released_late: HashSet::new(),
+      released_late_armed: HashSet::new(),
+      released_late_visible: HashSet::new(),
     }
   }
 }
@@ -57,14 +66,42 @@ impl<T: Copy + Eq + std::hash::Hash> Edges<T> {
     self.released_fixed.insert(value);
   }
 
+  /// Release `value` while a fixed step runs: the steps' readers may have
+  /// run, so the release waits for the next step and the next frame
+  fn release_late(&mut self, value: T) {
+    self.down.remove(&value);
+    self.released_late.insert(value);
+    self.released_late_armed.insert(value);
+  }
+
+  /// Whether `value` was just released, in the one-shot view `view`
+  pub(super) fn released_in(&self, view: OneShots, value: &T) -> bool {
+    match view {
+      OneShots::Frame => self.released.contains(value),
+      OneShots::Fixed => {
+        self.released_fixed.contains(value) || self.released_late_visible.contains(value)
+      }
+      OneShots::Suppressed => self.released_late_visible.contains(value),
+    }
+  }
+
   fn end_frame(&mut self) {
     self.pressed.clear();
     self.released.clear();
+    self.released.extend(self.released_late.drain());
   }
 
   fn end_fixed(&mut self) {
     self.pressed_fixed.clear();
     self.released_fixed.clear();
+    self.released_late_visible.clear();
+  }
+
+  fn step_starts(&mut self) {
+    self.released_late_visible.clear();
+    self
+      .released_late_visible
+      .extend(self.released_late_armed.drain());
   }
 
   /// Take back a press from both views (consuming it)
@@ -149,6 +186,12 @@ impl Combined {
     self.pulls.end_fixed();
   }
 
+  fn step_starts(&mut self) {
+    self.buttons.step_starts();
+    self.dirs.step_starts();
+    self.pulls.step_starts();
+  }
+
   /// Stop following a pad that left the group
   fn forget(&mut self, id: PadId) {
     for chosen in [
@@ -174,6 +217,8 @@ pub(super) struct Pads {
   pub(super) players: [Combined; PLAYERS as usize],
   /// The deadzones every pad's sticks and triggers are read with
   pub(super) deadzones: Deadzones,
+  /// A fixed step is running: releases `assign` makes wait for the next
+  pub(super) in_step: bool,
 }
 
 impl Pads {
@@ -380,19 +425,35 @@ impl Pads {
   /// Release in a group what a pad no longer holds there, unless another of
   /// its pads holds it
   fn release_in(&mut self, group: Group, held: &Held) {
+    let late = self.in_step;
     for &button in &held.buttons {
       if !self.button_held(group, button) {
-        self.combined_mut(group).buttons.release(button);
+        let buttons = &mut self.combined_mut(group).buttons;
+        if late {
+          buttons.release_late(button);
+        } else {
+          buttons.release(button);
+        }
       }
     }
     for &dir in &held.dirs {
       if !self.dir_held(group, dir) {
-        self.combined_mut(group).dirs.release(dir);
+        let dirs = &mut self.combined_mut(group).dirs;
+        if late {
+          dirs.release_late(dir);
+        } else {
+          dirs.release(dir);
+        }
       }
     }
     for &pull in &held.pulls {
       if !self.pull_held(group, pull) {
-        self.combined_mut(group).pulls.release(pull);
+        let pulls = &mut self.combined_mut(group).pulls;
+        if late {
+          pulls.release_late(pull);
+        } else {
+          pulls.release(pull);
+        }
       }
     }
   }
@@ -649,6 +710,14 @@ impl Pads {
       pad.buttons.end_frame();
       pad.dirs.end_frame();
       pad.pulls.end_frame();
+    }
+  }
+
+  /// A fixed step starts: releases made in the step before are this step's
+  pub(super) fn step_starts(&mut self) {
+    self.in_step = true;
+    for combined in self.all_combined_mut() {
+      combined.step_starts();
     }
   }
 

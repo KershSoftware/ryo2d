@@ -273,7 +273,7 @@ impl Input {
 
   pub(super) fn pad_button_released_in(&self, group: Group, button: GamepadButton) -> bool {
     let buttons = &self.pads.combined(group).buttons;
-    self.one_shot(&buttons.released, &buttons.released_fixed, &button)
+    buttons.released_in(self.oneshots(), &button)
   }
 
   pub(super) fn stick_direction_down_in(&self, group: Group, direction: StickDirection) -> bool {
@@ -305,7 +305,7 @@ impl Input {
     direction: StickDirection,
   ) -> bool {
     let dirs = &self.pads.combined(group).dirs;
-    self.one_shot(&dirs.released, &dirs.released_fixed, &direction)
+    dirs.released_in(self.oneshots(), &direction)
   }
 
   /// A stick of the group's pad whose stick was last used (else its primary
@@ -450,7 +450,7 @@ impl Input {
 
   pub(super) fn trigger_pull_released_in(&self, group: Group, trigger: Trigger) -> bool {
     let pulls = &self.pads.combined(group).pulls;
-    self.one_shot(&pulls.released, &pulls.released_fixed, &trigger)
+    pulls.released_in(self.oneshots(), &trigger)
   }
 }
 

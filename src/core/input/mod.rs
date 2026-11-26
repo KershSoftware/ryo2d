@@ -237,6 +237,8 @@ pub struct Input {
   /// set it this frame (`action_pressed_within` measures by it)
   clock: f64,
   clock_paused: bool,
+  /// The names read but never bound that were warned about (once each)
+  unbound_warned: std::sync::Mutex<Vec<String>>,
 
   actions: Actions,
 }
@@ -259,6 +261,8 @@ impl Input {
   pub fn begin_frame(&mut self) {
     // Last frame's presses, as gameplay saw them, are buffered first
     self.fixed_step = None;
+    self.actions.set_in_step(false);
+    self.pads.in_step = false;
     self.end_actions_frame();
     self.keys_pressed.clear();
     self.keys_released.clear();

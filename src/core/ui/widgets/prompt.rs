@@ -46,31 +46,36 @@ pub(crate) fn binding_for_device(bindings: &[Binding], device: InputDevice) -> O
 
 /// The bindings `action`'s prompt shows on the player's device: its one
 /// binding, or for a vector or 1D action one for each part (up, left, down,
-/// right; negative, positive); empty (warned once per action) when it has
-/// none
-pub(crate) fn prompt_bindings(prompts: &PromptContext, action: &str) -> Vec<Binding> {
+/// right; negative, positive), `None` for a part with none; empty (warned
+/// once per action) when it has none at all
+pub(crate) fn prompt_bindings(prompts: &PromptContext, action: &str) -> Vec<Option<Binding>> {
   let of = |name: &str| {
     let bindings = prompts.bindings.get(name).map_or(&[][..], Vec::as_slice);
     binding_for_device(bindings, prompts.device).copied()
   };
-  let shown: Vec<Binding> = match prompts.parts.get(action) {
-    Some(parts) => parts.iter().filter_map(|part| of(part)).collect(),
-    None => of(action).into_iter().collect(),
+  let shown: Vec<Option<Binding>> = match prompts.parts.get(action) {
+    Some(parts) => parts.iter().map(|part| of(part)).collect(),
+    None => of(action).into_iter().map(Some).collect(),
   };
-  if shown.is_empty() {
+  if shown.iter().all(Option::is_none) {
     warn_once(format!("prompt:{action}"), || {
       format!("the action {action:?} has no binding; its prompt shows \"?\"")
     });
+    return Vec::new();
   }
   shown
 }
 
-/// What a prompt's label says: the bindings' labels joined by "/", or "?"
-fn label_of(bindings: &[Binding], family: PadFamily) -> String {
+/// What a prompt's label says: the bindings' labels joined by "/" ("?" for
+/// a part with none), or "?"
+fn label_of(bindings: &[Option<Binding>], family: PadFamily) -> String {
   if bindings.is_empty() {
     return "?".to_string();
   }
-  let labels: Vec<String> = bindings.iter().map(|b| b.label(family)).collect();
+  let labels: Vec<String> = bindings
+    .iter()
+    .map(|b| b.map_or_else(|| "?".to_string(), |b| b.label(family)))
+    .collect();
   labels.join("/")
 }
 
@@ -94,12 +99,15 @@ pub(crate) fn resolve_prompts<'t>(
   for mark in marks {
     let at = mark.at + moved;
     let bindings = prompt_bindings(prompts, &mark.action);
-    let glyphs: Vec<String> = bindings
+    let glyphs: Option<Vec<String>> = bindings
       .iter()
-      .map(|binding| binding.glyph_name(prompts.family))
+      .map(|binding| binding.map(|b| b.glyph_name(prompts.family)))
       .collect();
     // Glyphs only when every binding shown has one
-    if !glyphs.is_empty() && glyphs.iter().all(|name| prompts.icons.get(name).is_some()) {
+    if let Some(glyphs) = glyphs
+      && !glyphs.is_empty()
+      && glyphs.iter().all(|name| prompts.icons.get(name).is_some())
+    {
       for name in glyphs {
         out.insert_icon(at, Icon::Named { name, size: None });
       }
@@ -155,9 +163,14 @@ impl<'a> UiContext<'a> {
   /// `opts`' layout and look options: one binding's registered glyph, else
   /// the labels joined by "/" in the caption role on the prompt look. Its
   /// rect.
-  pub(crate) fn prompt_chip(&mut self, id: UiId, opts: &WidgetOpts, bindings: &[Binding]) -> Rect {
+  pub(crate) fn prompt_chip(
+    &mut self,
+    id: UiId,
+    opts: &WidgetOpts,
+    bindings: &[Option<Binding>],
+  ) -> Rect {
     let binding = match bindings {
-      [one] => Some(*one),
+      [one] => *one,
       _ => None,
     };
     let theme = self.theme_arc();
@@ -579,5 +592,23 @@ mod tests {
     assert_eq!(resolved.as_str(), " to move");
     assert_eq!(resolved.icons.len(), 4);
     assert!(log.warnings().is_empty(), "{:?}", log.warnings());
+  }
+
+  #[test]
+  fn a_vector_part_with_no_binding_shows_a_question_mark() {
+    use crate::core::input::{Actions, PadFamily, VectorBinding};
+    let mut actions = Actions::default();
+    actions.bind_vector(
+      "fly",
+      VectorBinding {
+        up: vec![Binding::Key(KeyCode::KeyW)],
+        ..VectorBinding::new()
+      },
+    );
+    let mut context = PromptContext::default();
+    context.sync_input(InputDevice::Keyboard, PadFamily::Xbox, &actions);
+    let text = RichText::markup("[prompt=fly]");
+    let resolved = resolve_prompts(&text, &context, Color::YELLOW);
+    assert_eq!(resolved.as_str(), "[W/?/?/?]");
   }
 }

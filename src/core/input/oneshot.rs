@@ -36,12 +36,17 @@ impl Input {
   /// (from the fixed view) and are suppressed in later steps.
   pub fn set_fixed_step(&mut self, index: u32) {
     self.fixed_step = Some(index);
+    self.actions.set_in_step(true);
+    self.actions_step_starts();
+    self.pads.step_starts();
   }
 
   /// The fixed loop is over. If a step ran, the fixed view's one-shots were
   /// seen and are cleared; otherwise they wait for the next frame's first step.
   pub fn end_fixed_steps(&mut self, ran_any: bool) {
     self.fixed_step = None;
+    self.actions.set_in_step(false);
+    self.pads.in_step = false;
     if ran_any {
       self.actions_seen_by_a_step();
       self.keys_pressed_fixed.clear();

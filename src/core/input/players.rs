@@ -479,6 +479,44 @@ mod tests {
     assert!(input.action_released("jump"));
   }
 
+  #[test]
+  fn a_pad_assigned_in_a_fixed_step_releases_for_the_next_step_once() {
+    let mut input = bound();
+    frame(
+      &mut input,
+      vec![
+        InputEvent::VirtualPadConnected(0),
+        InputEvent::VirtualPadConnected(1),
+      ],
+    );
+    let pads: Vec<PadId> = input.pads().collect();
+    frame(&mut input, vec![button(1, GamepadButton::South, true)]);
+    frame(&mut input, vec![]);
+    let mut seen = Vec::new();
+    for step in 0..3 {
+      input.set_fixed_step(step);
+      if step == 1 {
+        input.assign_pad(pads[1], PlayerId::TWO);
+      }
+      seen.push((
+        input.action_released("jump"),
+        input.gamepad_button_released(GamepadButton::South),
+      ));
+    }
+    input.end_fixed_steps(true);
+    assert_eq!(seen, [(false, false), (false, false), (true, true)]);
+    assert!(!input.action_released("jump"), "the frame view: next frame");
+    frame(&mut input, vec![]);
+    assert!(input.action_released("jump"));
+    assert!(input.gamepad_button_released(GamepadButton::South));
+    input.set_fixed_step(0);
+    assert!(!input.action_released("jump"), "step 2 saw it");
+    input.end_fixed_steps(true);
+    frame(&mut input, vec![]);
+    assert!(!input.action_released("jump"), "once");
+    assert!(input.player(PlayerId::TWO).action_held("jump"));
+  }
+
   #[derive(ScheduleLabel, Debug, Clone, Copy, PartialEq, Eq, Hash)]
   struct First;
 
