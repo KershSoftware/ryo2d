@@ -256,10 +256,13 @@ fn parse_entry(token: &str) -> Option<Entry> {
   };
   // A trigger takes one value; everything else a point
   let trigger_named = |name: &str| {
-    [("LeftTrigger", Trigger::Left), ("RightTrigger", Trigger::Right)]
-      .into_iter()
-      .find(|(n, _)| name.eq_ignore_ascii_case(n))
-      .map(|(_, trigger)| trigger)
+    [
+      ("LeftTrigger", Trigger::Left),
+      ("RightTrigger", Trigger::Right),
+    ]
+    .into_iter()
+    .find(|(n, _)| name.eq_ignore_ascii_case(n))
+    .map(|(_, trigger)| trigger)
   };
   // `padN:` addresses a numbered pad, and only a pad button or stick follows
   let (pad, name) = match numbered_pad(name) {
@@ -723,12 +726,22 @@ mod tests {
     let Some(one) = input.virtual_pad(1) else {
       panic!("pad1: addresses pad 1");
     };
-    assert!(input.pad(one).is_some_and(|p| p.trigger(Trigger::Left) == 1.0));
+    assert!(
+      input
+        .pad(one)
+        .is_some_and(|p| p.trigger(Trigger::Left) == 1.0)
+    );
     finish(&mut s, &mut input, true);
     start(&mut s, &mut input, 3);
-    assert!(input.pad(zero).is_some_and(|p| p.trigger(Trigger::Right) == 0.0));
     assert!(
-      input.pad(one).is_some_and(|p| p.trigger(Trigger::Left) == 0.0),
+      input
+        .pad(zero)
+        .is_some_and(|p| p.trigger(Trigger::Right) == 0.0)
+    );
+    assert!(
+      input
+        .pad(one)
+        .is_some_and(|p| p.trigger(Trigger::Left) == 0.0),
       "a tap lets go after an update"
     );
     for bad in [

@@ -737,7 +737,10 @@ mod tests {
     input.set_fixed_step(0);
     assert!(input.action_held("right"));
     input.set_stick_deadzone(0.5);
-    assert!(input.left_stick().0 < 0.25, "the analogue read moves at once");
+    assert!(
+      input.left_stick().0 < 0.25,
+      "the analogue read moves at once"
+    );
     input.set_fixed_step(1);
     input.end_fixed_steps(true);
     frame(&mut input, vec![]);
