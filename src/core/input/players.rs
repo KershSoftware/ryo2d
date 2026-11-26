@@ -203,8 +203,10 @@ impl PlayerInputMut<'_> {
     self.input.consume_action_of(name, self.id.index());
   }
 
-  /// Rumble every connected pad this player owns (player 0's: its own and
-  /// every unassigned pad), as `Input::rumble` rumbles one
+  /// Rumble every connected pad assigned to this player, as
+  /// `Input::rumble` rumbles one. Player 0 with no pad assigned rumbles its
+  /// last used pad (else its first), not every unassigned pad, so a second
+  /// pad lying on the desk in a one-player game stays still
   pub fn rumble(&mut self, rumble: Rumble) {
     if self.id.0 < PLAYERS {
       self.input.rumble_group(Group::Player(self.id.0), rumble);

@@ -166,13 +166,25 @@ impl Input {
     }
   }
 
-  /// Rumble every connected pad of `group` (a player's pads)
+  /// Rumble a player's pads: every connected pad assigned to it; player 0
+  /// with no pad assigned (connected or gone), its last used pad (else its
+  /// first), not every unassigned pad, so a pad lying on the desk stays
+  /// still
   pub(super) fn rumble_group(&mut self, group: Group, rumble: Rumble) {
+    let Group::Player(player) = group else {
+      return;
+    };
     for index in 0..self.pads.list.len() {
       let pad = PadId(index);
-      if self.pads.is_connected(pad) && self.pads.in_group(pad, group) {
+      if self.pads.is_connected(pad) && self.pads.owner(pad) == Some(player) {
         self.rumble(pad, rumble);
       }
+    }
+    if player == 0
+      && !self.pads.has_owner(0)
+      && let Some(pad) = self.pads.primary(group)
+    {
+      self.rumble(pad, rumble);
     }
   }
 
@@ -311,6 +323,28 @@ mod tests {
     input.player_mut(PlayerId(2)).rumble(rumble);
     input.player_mut(PlayerId(7)).rumble(rumble);
     assert_eq!(input.rumble_log().len(), 3);
+  }
+
+  #[test]
+  fn player_zero_rumbles_its_last_used_pad_not_every_unassigned_one() {
+    // A one-player game with a second pad lying on the desk
+    let (mut input, pads) = with_pads(2);
+    frame(
+      &mut input,
+      vec![InputEvent::VirtualPadButton {
+        pad: 1,
+        button: GamepadButton::South,
+        pressed: true,
+      }],
+    );
+    let rumble = Rumble::new(1.0, 1.0, 0.5);
+    input.player_mut(PlayerId(0)).rumble(rumble);
+    assert_eq!(input.rumble_log(), &[(pads[1], rumble)]);
+    // A pad assigned to player 0 (it joined) is player 0's, and the
+    // unassigned ones are not
+    input.assign_pad(pads[0], PlayerId(0));
+    input.player_mut(PlayerId(0)).rumble(rumble);
+    assert_eq!(input.rumble_log()[1..], [(pads[0], rumble)]);
   }
 
   #[test]

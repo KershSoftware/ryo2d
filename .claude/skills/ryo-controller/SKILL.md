@@ -288,7 +288,7 @@ fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
 
 ### Rumble
 
-`ctx.input.rumble(pad, Rumble::new(strong, weak, seconds))` runs a pad's two motors: `strong` the heavy low-frequency one, `weak` the light high-frequency one, each 0 to 1, for `seconds`. `ctx.input.player_mut(p).rumble(..)` rumbles every connected pad that player owns (player 0's: its own and every unassigned pad), and `ctx.input.stop_rumble(pad)` stops one.
+`ctx.input.rumble(pad, Rumble::new(strong, weak, seconds))` runs a pad's two motors: `strong` the heavy low-frequency one, `weak` the light high-frequency one, each 0 to 1, for `seconds`. `ctx.input.player_mut(p).rumble(..)` rumbles every connected pad assigned to that player; player 0 with no pad assigned rumbles its last used pad, so a second pad lying on the desk in a one-player game stays still; and `ctx.input.stop_rumble(pad)` stops one.
 
 - Strengths are clamped to 0..=1 and seconds to 0..=`MAX_RUMBLE_SECONDS` (10): ask again to keep a pad rumbling longer. A value that is not finite (NaN, infinity) makes the request do nothing (warned once). A new request replaces the one playing on the pad. A strength under 0.05 is not felt (gilrs drops it).
 - Rumble is for moments: a hit, a landing, an engine starting. Ask once with a duration rather than every frame; for a held rumble (standing in lava), ask for a second or two and again as it runs out, or when the strength changes. Asking every frame stays bounded (each pad's motors are made once and reused, and only a pad's last request in a frame plays), but it restarts the rumble every frame.
