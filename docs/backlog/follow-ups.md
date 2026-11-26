@@ -4,6 +4,14 @@ Small issues found while building each sub-project and left for later: deferred 
 
 Items from 4f on were copied from their execution records. Items from earlier sub-projects come from notes kept at the time, and some may have been fixed since: check before working on one.
 
+## Input
+
+- Keyboard-layout-aware prompt labels: an AZERTY player sees the physical key's QWERTY name (`Binding::label`), because bindings are physical `KeyCode`s.
+- Per-player binding maps: one map serves every player, so players differ by device only; a player cannot rebind for themselves.
+- Split-screen UI focus per player: the UI follows every device as one focus, so any player drives a menu and two cannot hold separate focus.
+- Rumble is unconfirmed on a real Windows or Linux pad: the engine's side is tested with scripted requests and the request log, but gilrs' force feedback has only been read, not felt, there (macOS and the web do nothing).
+- Touch, motion sensors, steering wheels and other devices beyond gilrs gamepads, keyboard and mouse.
+
 ## The ryo2d command
 
 - Owner decisions (2026-11-18): the CLI, input and the engine's structure were asked for as the audit's remaining smaller items, in that order; the owner said "skip questions", so the design follows a professional engine's tool, and design and plan were approved together, subagent-driven. The first commit staged only two lines of `src/core/logging/mod.rs` (its `cargo fmt` reordering stays out), at the owner's word after the permission checker refused the agent's partial staging. The owner approved deleting `target/debug` as needed until the merge. Hand-play: "happy, merge".
