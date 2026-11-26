@@ -208,7 +208,7 @@ pub struct Input {
   pads: Pads,
   /// `Some(players)` while pads join the first `players` players on their
   /// first press (`join_on_press`)
-  joining: Option<u8>,
+  joining: Option<players::Joining>,
   /// Joins and lost pads, for the engine to send as messages
   player_events: Vec<PlayerEvent>,
   /// Pad buttons and stick directions consumed this frame, on every pad
@@ -271,6 +271,18 @@ impl Input {
   }
 
   fn apply(&mut self, event: InputEvent) {
+    match event {
+      InputEvent::Key { pressed: true, .. } | InputEvent::MouseButton { pressed: true, .. }
+        if self.joining.is_some() =>
+      {
+        self.keyboard_used();
+        self.apply_now(event);
+      }
+      event => self.apply_now(event),
+    }
+  }
+
+  fn apply_now(&mut self, event: InputEvent) {
     match event {
       InputEvent::Key { key, pressed } => self.handle_keyboard(
         key,

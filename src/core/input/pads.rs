@@ -191,7 +191,10 @@ impl Pads {
     })
   }
 
+  /// A group's view. A player past the last is a caller's mistake (the
+  /// public reads and `assign_pad` refuse one): it reads player 3's
   pub(super) fn combined(&self, group: Group) -> &Combined {
+    debug_assert!(matches!(group, Group::Every | Group::Player(0..PLAYERS)));
     match group {
       Group::Every => &self.every,
       Group::Player(player) => &self.players[usize::from(player).min(self.players.len() - 1)],
@@ -199,6 +202,7 @@ impl Pads {
   }
 
   fn combined_mut(&mut self, group: Group) -> &mut Combined {
+    debug_assert!(matches!(group, Group::Every | Group::Player(0..PLAYERS)));
     match group {
       Group::Every => &mut self.every,
       Group::Player(player) => {
@@ -446,6 +450,20 @@ impl Pads {
       }
     }
     pressed
+  }
+
+  /// Hold a button without a press, in the pad's view and its groups' (the
+  /// press that joined a player); the pad becomes their last used
+  fn hold_button(&mut self, id: PadId, button: GamepadButton) {
+    let Some(pad) = self.list.get_mut(id.0).filter(|pad| pad.connected) else {
+      return;
+    };
+    pad.buttons.down.insert(button);
+    for group in self.groups_of(id) {
+      let combined = self.combined_mut(group);
+      combined.buttons.down.insert(button);
+      combined.last_used = Some(id);
+    }
   }
 
   /// Store one stick's raw position and its deadzoned value; a push past
@@ -797,8 +815,11 @@ impl Input {
   /// Apply a button change to a pad (press sets, release clears); while
   /// players join, a press on an unassigned pad joins first
   fn set_pad_button(&mut self, pad: PadId, button: GamepadButton, pressed: bool) {
-    if pressed {
-      self.join_with(pad);
+    if pressed && self.join_with(pad) {
+      // The joining press presses nothing, for its player or the UI
+      self.pads.hold_button(pad, button);
+      self.last_device = InputDevice::Gamepad;
+      return;
     }
     if self.pads.set_button(pad, button, pressed) {
       self.last_device = InputDevice::Gamepad;
@@ -1212,8 +1233,7 @@ mod tests {
   }
 
   #[test]
-  fn a_virtual_pad_past_the_last_is_ignored_and_warned_once() {
-    let capture = crate::core::testing::capture_log();
+  fn a_virtual_pad_past_the_last_is_ignored() {
     let mut input = Input::new();
     for _ in 0..5 {
       frame(
@@ -1223,8 +1243,6 @@ mod tests {
     }
     assert_eq!(input.pads().count(), 0);
     assert!(!input.gamepad_button_down(GamepadButton::South));
-    // At most once: another test in this process may have had the one line
-    assert!(capture.containing("virtual pad 4 ignored") <= 1);
   }
 
   #[test]

@@ -44,6 +44,18 @@ pub struct PlayerPadLost {
   pub pad: PadId,
 }
 
+/// `join_on_press` while it is on
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Joining {
+  /// The first player a pad can join
+  first: u8,
+  /// Pads join players `first..players`
+  players: u8,
+  /// A key or mouse button was pressed while joining: player 0 is the
+  /// keyboard's
+  keyboard: bool,
+}
+
 /// A player change for the engine to send as a message
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PlayerEvent {
@@ -176,16 +188,32 @@ impl Input {
     PlayerId(self.pads.player_of(pad))
   }
 
-  /// Let players join: from now on the first button press on an unassigned
-  /// pad assigns it to the next free player of the first `players` (a
-  /// player with no pad assigned, player 0 included, so the first pad
-  /// pressed joins as player 0 beside the keyboard) and sends
-  /// `PlayerJoined`; the press is that player's. Once every one of them has
-  /// a pad (a full lobby), another pad's press joins no one and the pad
-  /// stays unassigned, so player 0's, with no message. Sticks and triggers
-  /// never join. `players` is clamped to 1..=4.
+  /// Let players join: from now on the first button press on an
+  /// unassigned pad assigns it to the next free player of the first
+  /// `players` and sends `PlayerJoined`. A free player is one with no pad
+  /// assigned; player 0 is free too until a key or mouse button is pressed
+  /// while joining, which keeps player 0 for the keyboard and mouse. So with
+  /// pads alone the first pad pressed is player 0's, and after a key press
+  /// pads join from player 1. The joining press presses nothing: it reads as
+  /// held, without a press, for the new player and for the UI. Once every
+  /// player is taken (a full lobby), another pad's press joins no one and the
+  /// pad stays unassigned, so player 0's, with no message. Sticks and
+  /// triggers never join. `players` is clamped to 1..=4.
   pub fn join_on_press(&mut self, players: u8) {
-    self.joining = Some(players.clamp(1, PLAYERS));
+    self.join_on_press_from(PlayerId::ONE, players);
+  }
+
+  /// `join_on_press` with joining starting at `first` (a game that keeps
+  /// player 0 for the keyboard joins pads from `PlayerId(1)`): pads join
+  /// players `first` up to `players - 1`. Calling it again while joining
+  /// keeps whether the keyboard has claimed player 0.
+  pub fn join_on_press_from(&mut self, first: PlayerId, players: u8) {
+    let keyboard = self.joining.is_some_and(|joining| joining.keyboard);
+    self.joining = Some(Joining {
+      first: first.0,
+      players: players.clamp(1, PLAYERS),
+      keyboard,
+    });
   }
 
   /// Stop assigning pads on their first press
@@ -198,23 +226,32 @@ impl Input {
     self.joining.is_some()
   }
 
+  /// A key or mouse press while joining keeps player 0 for the keyboard
+  pub(super) fn keyboard_used(&mut self) {
+    if let Some(joining) = &mut self.joining {
+      joining.keyboard = true;
+    }
+  }
+
   /// A press on `pad`: while joining, an unassigned pad joins the next free
-  /// player first
-  pub(super) fn join_with(&mut self, pad: PadId) {
-    let Some(players) = self.joining else {
-      return;
+  /// player; true when it joined (the press is then held, not pressed)
+  pub(super) fn join_with(&mut self, pad: PadId) -> bool {
+    let Some(joining) = self.joining else {
+      return false;
     };
     if self.pads.owner(pad).is_some() || !self.pads.is_connected(pad) {
-      return;
+      return false;
     }
-    let Some(player) = (0..players).find(|&player| !self.pads.has_owner(player)) else {
-      return;
+    let free = |player: u8| !self.pads.has_owner(player) && !(player == 0 && joining.keyboard);
+    let Some(player) = (joining.first..joining.players).find(|&player| free(player)) else {
+      return false;
     };
     self.pads.assign(pad, Some(player));
     self.player_events.push(PlayerEvent::Joined(PlayerJoined {
       player: PlayerId(player),
       pad,
     }));
+    true
   }
 
   /// A pad went: its player hears of it
@@ -444,10 +481,14 @@ mod tests {
       }]
     );
     let input = world.resource::<Input>();
-    assert_eq!(input.player_of(pads[2]), PlayerId::ONE);
+    assert_eq!(
+      input.player_of(pads[2]),
+      PlayerId::ONE,
+      "pads alone: the first pad is player 0's"
+    );
     assert!(
-      input.action_pressed("jump"),
-      "the joining press is the player's"
+      !input.action_pressed("jump") && input.action_held("jump"),
+      "the joining press is held, not pressed"
     );
 
     step(
@@ -486,7 +527,8 @@ mod tests {
       ]
     );
     let input = world.resource::<Input>();
-    assert!(input.player(PlayerId::THREE).action_pressed("jump"));
+    assert!(input.player(PlayerId::THREE).action_held("jump"));
+    assert!(!input.player(PlayerId::THREE).action_pressed("jump"));
     assert!(!input.action_pressed("jump"), "player 0 did not press");
 
     // A full lobby: the fourth pad joins no one and stays player 0's
@@ -511,6 +553,87 @@ mod tests {
     );
     assert!(joined(&mut world).is_empty());
     assert_eq!(world.resource::<Input>().player_of(pads[3]), PlayerId::ONE);
+  }
+
+  #[test]
+  fn while_joining_a_key_press_keeps_player_zero_for_the_keyboard() {
+    let mut input = bound();
+    input.join_on_press(2);
+    frame(
+      &mut input,
+      vec![
+        InputEvent::VirtualPadConnected(0),
+        key(KeyCode::Space, true),
+      ],
+    );
+    assert!(input.action_pressed("jump"), "the keyboard player jumps");
+    frame(&mut input, vec![key(KeyCode::Space, false)]);
+    let pads: Vec<PadId> = input.pads().collect();
+    frame(&mut input, vec![button(0, GamepadButton::South, true)]);
+    assert_eq!(input.player_of(pads[0]), PlayerId::TWO);
+    assert!(
+      !input.action_pressed("jump") && !input.action_held("jump"),
+      "the keyboard player never sees the pad's press"
+    );
+    assert!(input.player(PlayerId::TWO).action_held("jump"));
+    assert_eq!(
+      input.drain_player_events().collect::<Vec<_>>(),
+      [PlayerEvent::Joined(PlayerJoined {
+        player: PlayerId::TWO,
+        pad: pads[0],
+      })]
+    );
+  }
+
+  #[test]
+  fn join_on_press_from_starts_at_its_first_player() {
+    let mut input = bound();
+    input.join_on_press_from(PlayerId::TWO, 3);
+    frame(&mut input, vec![button(0, GamepadButton::South, true)]);
+    frame(&mut input, vec![button(1, GamepadButton::South, true)]);
+    frame(&mut input, vec![button(2, GamepadButton::South, true)]);
+    let pads: Vec<PadId> = input.pads().collect();
+    assert_eq!(
+      pads
+        .iter()
+        .map(|&pad| input.player_of(pad))
+        .collect::<Vec<_>>(),
+      [PlayerId::TWO, PlayerId::THREE, PlayerId::ONE],
+      "players 1 and 2 join; the lobby is full, so the third pad stays player 0's"
+    );
+    assert_eq!(
+      input.player(PlayerId::ONE).pads().collect::<Vec<_>>(),
+      [pads[2]]
+    );
+  }
+
+  #[test]
+  fn a_joining_press_neither_acts_nor_confirms() {
+    let mut input = bound();
+    input.join_on_press(2);
+    frame(&mut input, vec![button(0, GamepadButton::South, true)]);
+    let pads: Vec<PadId> = input.pads().collect();
+    assert_eq!(input.player_of(pads[0]), PlayerId::ONE);
+    let one = input.player(PlayerId::ONE);
+    assert!(!one.action_pressed("jump") && one.action_held("jump"));
+    assert!(!one.button_pressed(GamepadButton::South));
+    assert!(
+      !input.ui_action_pressed("ui.confirm"),
+      "the UI sees no press"
+    );
+    assert!(input.pad(pads[0]).is_some_and(
+      |pad| !pad.button_pressed(GamepadButton::South) && pad.button_down(GamepadButton::South)
+    ));
+    input.set_fixed_step(0);
+    assert!(!input.action_pressed("jump"), "nor the fixed view");
+    input.end_fixed_steps(true);
+    frame(&mut input, vec![button(0, GamepadButton::South, false)]);
+    assert!(
+      input.action_released("jump"),
+      "its release is a plain release"
+    );
+    frame(&mut input, vec![button(0, GamepadButton::South, true)]);
+    assert!(input.action_pressed("jump") && input.ui_action_pressed("ui.confirm"));
   }
 
   #[test]

@@ -179,10 +179,10 @@ for id in ctx.input.pads() {
 
 ### Players
 
-Up to four local players (`PlayerId::ONE` to `FOUR`, which are `PlayerId(0)` to `PlayerId(3)`), each reading the one binding map from its own devices. Player 0 has the keyboard, the mouse and every pad not assigned to another player, so a one-player game needs no setup: `ctx.input.action_pressed("jump")` is player 0's.
+Up to four local players, player 0 to player 3 (`PlayerId(0)` to `PlayerId(3)`; the constants `PlayerId::ONE` to `FOUR` are the same four, `ONE` being player 0), each reading the one binding map from its own devices. Player 0 has the keyboard, the mouse and every pad not assigned to another player, so a one-player game needs no setup: `ctx.input.action_pressed("jump")` is player 0's.
 
 - `ctx.input.assign_pad(pad, player)` gives a pad to a player, `unassign_pad(pad)` gives it back to player 0, and `player_of(pad)` says whose it is. A pad assigned to players 1 to 3 is left out of player 0's reads (`action_*` and `gamepad_*`).
-- `ctx.input.join_on_press(n)` lets players join: the first button press on an unassigned pad gives it to the next free player of the first `n` (one with no pad: player 0 too, so the first pad pressed is player 0's beside the keyboard) and sends `PlayerJoined { player, pad }`; the press is that player's. Once each of the `n` has a pad, another pad's press joins no one and the pad stays player 0's, with no message. Sticks and triggers never join. `stop_joining()` ends it.
+- `ctx.input.join_on_press(n)` lets players join: the first button press on an unassigned pad gives it to the next free player of the first `n` and sends `PlayerJoined { player, pad }`. A free player has no pad; player 0 is free until a key or mouse button is pressed while joining, so with pads alone the first pad pressed is player 0's, and once the keyboard has been used pads join from player 1. `join_on_press_from(PlayerId(1), n)` keeps player 0 for the keyboard from the start. The joining press presses nothing: the new player's actions and the UI see it held, never pressed, so joining neither jumps nor clicks a focused button. Once each player is taken, another pad's press joins no one and the pad stays player 0's, with no message. Sticks and triggers never join. `stop_joining()` ends it.
 - A pad that disconnects sends `PlayerPadLost { player, pad }` and releases what it held once for its player; the same pad reconnecting goes back to that player.
 - `ctx.input.player(p)` reads one player: `action_pressed/held/released`, `pads()`, `button_down/pressed/released`, `stick(Stick)`, `trigger(Trigger)`, with the same one-shot rule per player.
 - The UI reads every device, whoever has it, and hides a binding it used from every player until it is released.
@@ -190,11 +190,11 @@ Up to four local players (`PlayerId::ONE` to `FOUR`, which are `PlayerId(0)` to 
 ```rust
 fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
     for joined in ctx.messages::<PlayerJoined>() {
-        println!("player {} joined with pad {}", joined.player.index() + 1, joined.pad.index());
+        println!("player {} joined with pad {}", joined.player.index(), joined.pad.index());
     }
     for player in [PlayerId::ONE, PlayerId::TWO, PlayerId::THREE, PlayerId::FOUR] {
         if ctx.input.player(player).action_pressed("jump") {
-            println!("player {} jumps", player.index() + 1);
+            println!("player {} jumps", player.index());
         }
     }
     SceneAction::Continue

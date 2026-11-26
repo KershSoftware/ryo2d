@@ -306,3 +306,71 @@ fn a_binding_the_ui_used_is_hidden_from_every_player() {
   let [zero, one] = counts(&held);
   assert!(zero > 0 && one > 0, "released, South is gameplay's again");
 }
+
+/// A lobby whose Start button has the focus while pads join; gameplay
+/// counts the frames player 0 (`PlayerId::ONE`) presses "jump" (South)
+struct Lobby {
+  started: Arc<Mutex<u32>>,
+  jumps: Arc<Mutex<u32>>,
+}
+
+impl Scene for Lobby {
+  fn on_enter(&mut self, ctx: &mut SceneContext) {
+    ctx
+      .actions()
+      .bind("jump", [Binding::Pad(GamepadButton::South)]);
+    ctx.input.join_on_press(2);
+  }
+
+  fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
+    if ctx.input.action_pressed("jump")
+      && let Ok(mut jumps) = self.jumps.lock()
+    {
+      *jumps += 1;
+    }
+    SceneAction::Continue
+  }
+
+  fn ui(&mut self, ui: &mut UiContext, _ctx: &mut SceneContext) -> SceneAction {
+    ui.column().focus_scope().anchor(Anchor::Center).show(|ui| {
+      if ui.button("Start").default_focus().show().clicked()
+        && let Ok(mut started) = self.started.lock()
+      {
+        *started += 1;
+      }
+    });
+    SceneAction::Continue
+  }
+}
+
+#[test]
+fn a_joining_press_neither_jumps_nor_confirms_a_focused_button() {
+  let started = Arc::new(Mutex::new(0));
+  let jumps = Arc::new(Mutex::new(0));
+  let scene = Lobby {
+    started: Arc::clone(&started),
+    jumps: Arc::clone(&jumps),
+  };
+  let Some(mut engine) =
+    HeadlessEngine::new_or_skip(EngineBuilder::new().resolution(800, 600).start_scene(scene))
+  else {
+    return;
+  };
+  engine.step_frames(3).unwrap();
+  engine.press_pad_n(0, GamepadButton::South);
+  engine.step_frames(3).unwrap();
+  let pads: Vec<PadId> = engine.world().resource::<Input>().pads().collect();
+  assert_eq!(
+    engine.world().resource::<Input>().player_of(pads[0]),
+    PlayerId::ONE,
+    "the pad joined"
+  );
+  assert_eq!(*started.lock().unwrap(), 0, "joining confirms nothing");
+  assert_eq!(*jumps.lock().unwrap(), 0, "joining jumps nothing");
+
+  engine.release_pad_n(0, GamepadButton::South);
+  engine.step_frames(1).unwrap();
+  engine.press_pad_n(0, GamepadButton::South);
+  engine.step_frames(3).unwrap();
+  assert_eq!(*started.lock().unwrap(), 1, "pressed again, it confirms");
+}

@@ -17,6 +17,7 @@ use crate::core::console::Console;
 use crate::core::diagnostics as overlays;
 use crate::core::diagnostics::FrameCost;
 use crate::core::diagnostics::OverlayMode;
+use crate::core::ecs::kernel::Messages;
 use crate::core::ecs::kernel::{CheckChangeTicks, DetectChanges};
 use crate::core::ecs::{On, Res, ResMut, Resource, World};
 use crate::core::input::{Binding, Input, InputEvent, PlayerEvent, PlayerJoined, PlayerPadLost};
@@ -1078,8 +1079,8 @@ pub(crate) fn advance_clock_system(mut time: ResMut<Time>, pending: Option<Res<P
 /// players' joins and lost pads it brought as messages.
 pub(crate) fn publish_input_system(
   mut input: ResMut<Input>,
-  mut joined: Option<ResMut<crate::core::ecs::kernel::Messages<PlayerJoined>>>,
-  mut lost: Option<ResMut<crate::core::ecs::kernel::Messages<PlayerPadLost>>>,
+  mut joined: Option<ResMut<Messages<PlayerJoined>>>,
+  mut lost: Option<ResMut<Messages<PlayerPadLost>>>,
 ) {
   input.begin_frame();
   for event in input.drain_player_events() {
