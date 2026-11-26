@@ -17,6 +17,7 @@ mod mouse;
 mod oneshot;
 mod pads;
 mod players;
+mod rumble;
 mod scroll;
 mod text;
 
@@ -31,6 +32,8 @@ use pads::Pads;
 pub use pads::{PadId, PadView, VIRTUAL_PADS};
 pub(crate) use players::PlayerEvent;
 pub use players::{PLAYERS, PlayerId, PlayerInput, PlayerInputMut, PlayerJoined, PlayerPadLost};
+pub(crate) use rumble::RumbleRequest;
+pub use rumble::{MAX_RUMBLE_SECONDS, Rumble};
 
 pub use actions::{
   Actions, AxisBinding, AxisSign, Binding, Direction, PadAxis, StickDirection, VectorBinding,
@@ -84,11 +87,12 @@ pub enum InputEvent {
   },
   ImeCommit(String),
   /// A gilrs pad connected; its UUID finds its old `PadId` when gilrs gives
-  /// a reconnect a new id
+  /// a reconnect a new id. `force_feedback` is gilrs' `is_ff_supported`
   GamepadConnected {
     id: gilrs::GamepadId,
     name: String,
     uuid: [u8; 16],
+    force_feedback: bool,
   },
   GamepadDisconnected(gilrs::GamepadId),
   GamepadButton {
@@ -219,6 +223,8 @@ pub struct Input {
   joining: Option<players::Joining>,
   /// Joins and lost pads, for the engine to send as messages
   player_events: Vec<PlayerEvent>,
+  /// Rumble requests for the engine, and the log headless engines keep
+  rumbles: rumble::Rumbles,
   /// Pad buttons and stick directions consumed this frame, on every pad
   consumed_gamepad: HashSet<GamepadButton>,
   consumed_stick_dirs: HashSet<StickDirection>,
@@ -334,9 +340,12 @@ impl Input {
       InputEvent::ImeDisabled => self.handle_ime_disabled(),
       InputEvent::ImePreedit { text, cursor } => self.handle_ime_preedit(text, cursor),
       InputEvent::ImeCommit(text) => self.handle_ime_commit(text),
-      InputEvent::GamepadConnected { id, name, uuid } => {
-        self.handle_gamepad_connected(id, name, uuid)
-      }
+      InputEvent::GamepadConnected {
+        id,
+        name,
+        uuid,
+        force_feedback,
+      } => self.handle_gamepad_connected(id, name, uuid, force_feedback),
       InputEvent::GamepadDisconnected(id) => self.handle_gamepad_disconnected(id),
       InputEvent::GamepadButton {
         id,

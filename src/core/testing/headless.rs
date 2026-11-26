@@ -17,7 +17,7 @@ use crate::core::ecs::kernel::{IntoSystem, Messages, ScheduleSystem};
 use crate::core::ecs::{Entity, World};
 use crate::core::engine::{Engine, EngineBuilder, FrameOutcome};
 use crate::core::graphics::{ScreenMapping, WgpuRenderer};
-use crate::core::input::{GamepadButton, InputEvent, Stick, Trigger};
+use crate::core::input::{GamepadButton, InputEvent, PadId, Rumble, Stick, Trigger};
 use crate::core::particles::StepState;
 use crate::core::render::UiRenderStats;
 use crate::core::saves::MemorySaves;
@@ -604,6 +604,17 @@ impl HeadlessEngine {
     page: crate::core::graphics::GlyphPage,
   ) -> Option<u64> {
     self.engine.sprite_gpu.as_ref()?.glyph_page_generation(page)
+  }
+
+  /// Every rumble request made, oldest first, as clamped, with a stop
+  /// (`stop_rumble`, a pause, a focus loss, a scene change, a pad going) as
+  /// `Rumble::STOP`: what a pad would feel (no headless engine has gilrs)
+  pub fn rumble_log(&self) -> &[(PadId, Rumble)] {
+    self
+      .engine
+      .world()
+      .get_resource::<crate::core::input::Input>()
+      .map_or(&[], |input| input.rumble_log())
   }
 
   /// The audio log: each voice's start, stop and changes, oldest first (the

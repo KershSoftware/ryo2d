@@ -681,6 +681,7 @@ impl Engine {
       self.drop_hidden_slow_frame();
       // Cmd+Tab or Alt+Tab press a modifier here and release it elsewhere
       self.world.resource_mut::<Input>().forget_held_keys();
+      self.stop_every_rumble();
     }
   }
 
@@ -1070,6 +1071,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
     // after this without returning from `run_app`, so the settings and queued
     // saves are written and captures flushed here. The settings go first, so
     // the saves' flush waits for them too.
+    self.stop_every_rumble();
     self.flush_settings();
     self.flush_saves();
     let reports = self.capture.finish();

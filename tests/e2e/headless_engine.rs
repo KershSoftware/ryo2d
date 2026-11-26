@@ -1154,3 +1154,49 @@ fn a_physical_pixel_delta_reads_as_logical_pixels_at_the_windows_scale_factor() 
   let input = engine.world().resource::<Input>();
   assert_eq!(input.scroll_pixels(), (5.0, -10.0));
 }
+
+#[test]
+fn a_headless_engine_records_rumble() {
+  /// Rumbles player 1's pads on its second update
+  #[derive(Default)]
+  struct Rumbles {
+    updates: u32,
+  }
+  impl Scene for Rumbles {
+    fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
+      self.updates += 1;
+      if self.updates == 2 {
+        ctx
+          .input
+          .player_mut(PlayerId(1))
+          .rumble(Rumble::new(0.7, 0.2, 0.3));
+      }
+      SceneAction::Continue
+    }
+  }
+  let Some(mut engine) = HeadlessEngine::new_or_skip(
+    EngineBuilder::new()
+      .resolution(64, 64)
+      .start_scene(Rumbles::default()),
+  ) else {
+    return;
+  };
+  engine.connect_pad_n(0);
+  engine.connect_pad_n(1);
+  engine.step().unwrap();
+  let pads: Vec<PadId> = engine.world().resource::<Input>().pads().collect();
+  engine
+    .world_mut()
+    .resource_mut::<Input>()
+    .assign_pad(pads[1], PlayerId(1));
+  engine.step_frames(3).unwrap();
+  assert_eq!(
+    engine.rumble_log(),
+    &[(pads[1], Rumble::new(0.7, 0.2, 0.3))],
+    "player 1's pad only"
+  );
+  assert!(
+    !engine.world().resource::<Input>().can_rumble(pads[1]),
+    "a virtual pad"
+  );
+}

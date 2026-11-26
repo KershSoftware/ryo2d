@@ -10,7 +10,7 @@ pub const VIRTUAL_PADS: u8 = 4;
 /// A gamepad, numbered from 0 in the order pads connect. The same pad
 /// coming back after a disconnect gets its old id again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct PadId(usize);
+pub struct PadId(pub(super) usize);
 
 impl PadId {
   /// The pad's number: 0 for the first pad that connected
@@ -114,7 +114,7 @@ impl<T: Copy + Eq + std::hash::Hash> Edges<T> {
 /// Where a pad's events come from: gilrs' id for it and its UUID, or a
 /// virtual pad's number
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PadSource {
+pub(super) enum PadSource {
   Gilrs { id: usize, uuid: [u8; 16] },
   Virtual(u8),
 }
@@ -122,7 +122,7 @@ enum PadSource {
 /// One pad's state
 #[derive(Debug)]
 pub(super) struct Pad {
-  source: PadSource,
+  pub(super) source: PadSource,
   connected: bool,
   /// The player it is assigned to; unassigned pads are player 0's
   owner: Option<u8>,
@@ -137,6 +137,8 @@ pub(super) struct Pad {
   pub(super) sticks: [(f32, f32); 2],
   pub(super) raw_triggers: [f32; 2],
   pub(super) triggers: [f32; 2],
+  /// gilrs says it has force feedback (never a virtual pad)
+  pub(super) force_feedback: bool,
 }
 
 impl Pad {
@@ -383,6 +385,7 @@ impl Pads {
           sticks: [(0.0, 0.0); 2],
           raw_triggers: [0.0; 2],
           triggers: [0.0; 2],
+          force_feedback: false,
         });
         (PadId(self.list.len() - 1), true)
       }
@@ -950,12 +953,20 @@ impl Input {
     id: gilrs::GamepadId,
     name: String,
     uuid: [u8; 16],
+    force_feedback: bool,
   ) {
-    self.gilrs_connected(usize::from(id), uuid, name);
+    self.gilrs_connected(usize::from(id), uuid, name, force_feedback);
   }
 
-  pub(super) fn gilrs_connected(&mut self, id: usize, uuid: [u8; 16], name: String) {
+  pub(super) fn gilrs_connected(
+    &mut self,
+    id: usize,
+    uuid: [u8; 16],
+    name: String,
+    force_feedback: bool,
+  ) {
     let (pad, new) = self.pads.connect(PadSource::Gilrs { id, uuid }, || name);
+    self.pads.list[pad.0].force_feedback = force_feedback;
     if new {
       log::info!("Connected: {} (pad {})", self.pads.list[pad.0].name, pad.0);
     }
@@ -982,9 +993,10 @@ impl Input {
     }
   }
 
-  /// A connected pad went: its player hears of it, and what it held is
-  /// released
+  /// A connected pad went: its rumble stops, its player hears of it, and
+  /// what it held is released
   fn disconnect_pad(&mut self, pad: PadId) {
+    self.stop_rumble(pad);
     self.pad_lost(pad);
     self.pads.disconnect(pad);
   }
@@ -1475,8 +1487,8 @@ mod tests {
   fn a_pad_that_reconnects_keeps_its_id() {
     let mut input = Input::new();
     let (first, second, third) = ([1; 16], [2; 16], [3; 16]);
-    input.gilrs_connected(3, first, "Pad A".into());
-    input.gilrs_connected(4, second, "Pad B".into());
+    input.gilrs_connected(3, first, "Pad A".into(), false);
+    input.gilrs_connected(4, second, "Pad B".into(), false);
     let pads: Vec<PadId> = input.pads().collect();
     assert_eq!(pads.iter().map(|p| p.index()).collect::<Vec<_>>(), [0, 1]);
     input.gilrs_button(3, gilrs::Button::South, true);
@@ -1484,7 +1496,7 @@ mod tests {
     assert_eq!(input.pads().collect::<Vec<_>>(), [pads[1]]);
 
     // The same gilrs id back (Windows and Linux keep it)
-    input.gilrs_connected(3, first, "Pad A".into());
+    input.gilrs_connected(3, first, "Pad A".into(), false);
     assert_eq!(input.pads().collect::<Vec<_>>(), pads);
     assert!(
       input
@@ -1494,7 +1506,7 @@ mod tests {
 
     // A new gilrs id with the same UUID (macOS numbers a reconnect anew)
     input.gilrs_disconnected(3);
-    input.gilrs_connected(7, first, "Pad A".into());
+    input.gilrs_connected(7, first, "Pad A".into(), false);
     assert_eq!(input.pads().collect::<Vec<_>>(), pads);
     input.gilrs_button(7, gilrs::Button::East, true);
     assert!(
@@ -1504,7 +1516,7 @@ mod tests {
     );
 
     // Another pad gets the next id
-    input.gilrs_connected(8, third, "Pad C".into());
+    input.gilrs_connected(8, third, "Pad C".into(), false);
     assert_eq!(
       input.pads().map(PadId::index).collect::<Vec<_>>(),
       [0, 1, 2]

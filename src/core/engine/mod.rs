@@ -357,6 +357,10 @@ pub struct Engine {
   pending_toggle_borderless: bool,
   // Window and input plumbing
   gilrs: Option<Gilrs>,
+  /// The rumbles playing on gilrs pads, one a pad
+  rumbles: Vec<frame::PlayingRumble>,
+  /// The game clock was paused at the last rumble pass (a pause stops rumble)
+  rumble_paused: bool,
   custom_cursor_cache: HashMap<String, winit::window::CustomCursor>,
   cursor_locked: bool,
   /// The game window is hidden (covered, on another space, minimised):
@@ -786,6 +790,10 @@ impl Engine {
     let vsync = settings.vsync();
     let applied_settings = AppliedSettings::new(*settings.values());
     init_world_resources(&mut world, &config, registry, audio_engine, particle_seed);
+    // Headless engines have no gilrs: tests read the requests they log
+    if headless {
+      world.resource_mut::<Input>().record_rumble(true);
+    }
     #[cfg(dev_tools)]
     {
       world.insert_resource(console_commands);
@@ -914,6 +922,8 @@ impl Engine {
       #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
       logger_window: None,
       game_window_focused: true,
+      rumbles: Vec::new(),
+      rumble_paused: false,
       #[cfg(all(feature = "profiler", not(target_arch = "wasm32")))]
       profiler_window_focused: false,
       #[cfg(all(dev_tools, not(target_arch = "wasm32")))]

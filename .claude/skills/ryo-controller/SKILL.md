@@ -286,6 +286,25 @@ fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
 }
 ```
 
+### Rumble
+
+`ctx.input.rumble(pad, Rumble::new(strong, weak, seconds))` runs a pad's two motors: `strong` the heavy low-frequency one, `weak` the light high-frequency one, each 0 to 1, for `seconds`. `ctx.input.player_mut(p).rumble(..)` rumbles every connected pad that player owns (player 0's: its own and every unassigned pad), and `ctx.input.stop_rumble(pad)` stops one.
+
+- Strengths are clamped to 0..=1 and seconds to 0..=`MAX_RUMBLE_SECONDS` (10): ask again to keep a pad rumbling longer. A value that is not finite (NaN, infinity) makes the request do nothing (warned once). A new request replaces the one playing on the pad.
+- It goes through gilrs' force feedback on Windows and Linux. macOS (gilrs has none) and the web do nothing: `ctx.input.can_rumble(pad)` is false there, for a pad whose driver has no force feedback, and for a virtual pad. Request it anyway; a game need not check first.
+- The engine stops every pad's rumble when the game pauses (`ctx.time.game.pause()`), when the window loses focus, on a scene change (entering a scene, or popping back to the one below) and on exit, and a pad's when it disconnects. Nothing new plays while the window is unfocused.
+- Headless engines record every request: `HeadlessEngine::rumble_log()` lists `(PadId, Rumble)` in order, each as clamped, with a stop as `Rumble::STOP`, virtual pads included (Testing and Scripting Pad Input, below). Scripted runs log each request at debug level (`RYO_LOG=debug`).
+
+```rust
+// A heavy hit: both motors, a quarter of a second, on every pad of player 1
+ctx.input.player_mut(PlayerId(1)).rumble(Rumble::new(0.9, 0.4, 0.25));
+
+// A light tick on the pad last used
+if let Some(pad) = ctx.input.primary_pad() {
+    ctx.input.rumble(pad, Rumble::new(0.0, 0.3, 0.05));
+}
+```
+
 ### Raw Stick Values (Debug)
 
 For visualization/debugging, get raw values without deadzone:
@@ -383,6 +402,8 @@ engine.step().unwrap();
 engine.disconnect_pad_n(1);                 // what pad 1 held is released
 engine.step().unwrap();
 ```
+
+- `rumble_log()` is every rumble request the game made, `(PadId, Rumble)` in order (a stop is `Rumble::STOP`), so a test can check that a hit rumbled player 1's pad and that a pause stopped it.
 
 - `ui_focusables()` lists what the D-pad can reach now and `focus_ui(id)` moves the focus, so a test can walk every widget of a menu with the pad (`ryo-ui`, Testing UI).
 - `RYO_INPUT` scripts the pad in dev runs (`ryo-cli`): `N:PadSouth` taps a button (`Pad` + a `GamepadButton` name), `A-B:PadDPadDown` holds one, `A-B:LeftStick@0x-1` / `A-B:RightStick@XxY` hold a stick and centre it before frame B. `padN:` in front addresses virtual pad N (`60:pad1:South`, `60-90:pad2:LeftStick@1x0`); without it, pad 0.

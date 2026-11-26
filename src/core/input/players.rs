@@ -209,6 +209,14 @@ impl PlayerInputMut<'_> {
   pub fn consume_action(&mut self, name: &str) {
     self.input.consume_action_of(name, self.id.index());
   }
+
+  /// Rumble every connected pad this player owns (player 0's: its own and
+  /// every unassigned pad), as `Input::rumble` rumbles one
+  pub fn rumble(&mut self, rumble: Rumble) {
+    if self.id.0 < PLAYERS {
+      self.input.rumble_group(Group::Player(self.id.0), rumble);
+    }
+  }
 }
 
 impl Input {

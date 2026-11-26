@@ -157,10 +157,12 @@ fn release_scope(world: &mut World, scope_id: u64) {
   skeleton::release_scene(world, scope_id);
 }
 
-/// A scene change: a press buffered on one scene never acts on the next
-fn forget_buffered_presses(world: &mut World) {
+/// A scene change: a press buffered on one scene never acts on the next,
+/// and no pad rumbles on into it
+fn input_scene_changed(world: &mut World) {
   if let Some(mut input) = world.get_resource_mut::<Input>() {
     input.forget_buffered_presses();
+    input.stop_all_rumble();
   }
 }
 
@@ -226,7 +228,7 @@ impl SceneManager {
   }
 
   fn enter_top(&mut self, world: &mut World) {
-    forget_buffered_presses(world);
+    input_scene_changed(world);
     self.sync_audio_holds(world);
     let Some(top) = self.scenes.last_mut() else {
       return;
@@ -316,7 +318,7 @@ impl SceneManager {
     release_scope(world, slot.scope_id);
     self.exited.push(slot.scope_id);
     // The scenes below update again, and are heard as the new top resumes
-    forget_buffered_presses(world);
+    input_scene_changed(world);
     self.sync_audio_holds(world);
     if let Some(top) = self.scenes.last_mut() {
       top.call(world, |scene, ctx| scene.on_resume(ctx, returned));

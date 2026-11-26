@@ -3275,3 +3275,72 @@ fn a_saved_rebind_moves_the_character() {
   engine.step_frames(2).unwrap();
   assert!(rise(&mut engine) > 1.0, "K does, from the saved settings");
 }
+
+/// Pushes an empty scene on the update after `PushNext` is inserted
+struct PushesOnAsk;
+
+#[derive(Resource)]
+struct PushNext;
+
+impl Scene for PushesOnAsk {
+  fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
+    if ctx.world.remove_resource::<PushNext>().is_some() {
+      SceneAction::Push(Box::new(EmptyScene))
+    } else {
+      SceneAction::Continue
+    }
+  }
+}
+
+#[test]
+fn rumble_stops_on_pause_focus_loss_scene_change_and_exit() {
+  use crate::core::input::{InputEvent, Rumble};
+  use std::time::Duration;
+  let mut e = EngineBuilder::new()
+    .resolution(64, 64)
+    .start_scene(PushesOnAsk)
+    .build_headless();
+  let step = |e: &mut Engine| {
+    e.frame(Some(Duration::from_micros(16_667)));
+  };
+  e.world
+    .resource_mut::<Input>()
+    .queue(InputEvent::VirtualPadConnected(0));
+  step(&mut e);
+  let pad = e.world.resource::<Input>().pads().next().expect("a pad");
+  let rumble = Rumble::new(1.0, 0.5, 2.0);
+  let start = |e: &mut Engine| {
+    e.world.resource_mut::<Input>().rumble(pad, rumble);
+    step(e);
+  };
+  let stops = |e: &Engine| {
+    let log = e.world.resource::<Input>().rumble_log();
+    assert!(log.iter().all(|&(at, _)| at == pad));
+    log.iter().filter(|(_, r)| *r == Rumble::STOP).count()
+  };
+
+  start(&mut e);
+  step(&mut e);
+  assert_eq!(stops(&e), 0, "it plays on");
+  e.world.resource_mut::<Time>().game.pause();
+  step(&mut e);
+  assert_eq!(stops(&e), 1, "a pause stops it");
+  step(&mut e);
+  assert_eq!(stops(&e), 1, "once");
+  e.world.resource_mut::<Time>().game.resume();
+
+  start(&mut e);
+  e.game_focus_changed(false);
+  assert_eq!(stops(&e), 2, "a focus loss stops it");
+  e.game_focus_changed(true);
+
+  start(&mut e);
+  e.world.insert_resource(PushNext);
+  step(&mut e);
+  assert_eq!(stops(&e), 3, "a scene change stops it");
+
+  start(&mut e);
+  e.stop_every_rumble();
+  assert_eq!(stops(&e), 4, "exit stops it");
+  assert_eq!(e.world.resource::<Input>().rumble_log().len(), 8);
+}
