@@ -8,6 +8,7 @@ use glam::Vec2;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
+use super::rumble::GilrsBackend;
 use super::{Engine, FrameOutcome, PresentOutcome, QuitRequested, SceneHost};
 use crate::core::asset::AssetsView;
 use crate::core::audio::AudioEngine;
@@ -20,10 +21,7 @@ use crate::core::diagnostics::OverlayMode;
 use crate::core::ecs::kernel::Messages;
 use crate::core::ecs::kernel::{CheckChangeTicks, DetectChanges};
 use crate::core::ecs::{On, Res, ResMut, Resource, World};
-use crate::core::input::{
-  Binding, Input, InputEvent, PadId, PlayerEvent, PlayerJoined, PlayerPadLost, Rumble,
-  RumbleRequest,
-};
+use crate::core::input::{Binding, Input, InputEvent, PlayerEvent, PlayerJoined, PlayerPadLost};
 use crate::core::messages::update_messages;
 use crate::core::scene::SceneAction;
 use crate::core::schedule::Phase;
@@ -56,57 +54,6 @@ pub(crate) struct UiPassLog {
   pub(crate) consumed: UiInput,
   pub(crate) rebinds: Vec<crate::core::ui::immediate::PendingRebind>,
   pub(crate) used: Vec<&'static str>,
-}
-
-/// A rumble playing on a gilrs pad, dropped (and so stopped) when it ends,
-/// when another replaces it, or when rumble stops
-pub(crate) struct PlayingRumble {
-  pad: PadId,
-  until: Instant,
-  _effect: gilrs::ff::Effect,
-}
-
-/// Start a rumble on gilrs pad `id`: a strong and a weak base effect played
-/// together for its seconds. `None` if there is nothing to feel or gilrs
-/// refuses (warned once)
-fn start_rumble(gilrs: &mut gilrs::Gilrs, id: usize, rumble: Rumble) -> Option<gilrs::ff::Effect> {
-  use gilrs::ff::{BaseEffect, BaseEffectType, EffectBuilder, Repeat, Replay, Ticks};
-  let millis = (rumble.seconds * 1000.0).round() as u32;
-  if millis == 0 || (rumble.strong <= 0.0 && rumble.weak <= 0.0) {
-    return None;
-  }
-  let (gamepad, _) = gilrs
-    .gamepads()
-    .find(|(gamepad, _)| usize::from(*gamepad) == id)?;
-  let ticks = Ticks::from_ms(millis);
-  let scheduling = Replay {
-    play_for: ticks,
-    ..Default::default()
-  };
-  let motor = |kind| BaseEffect {
-    kind,
-    scheduling,
-    envelope: Default::default(),
-  };
-  let magnitude = |strength: f32| (strength * f32::from(u16::MAX)).round() as u16;
-  let effect = EffectBuilder::new()
-    .add_effect(motor(BaseEffectType::Strong {
-      magnitude: magnitude(rumble.strong),
-    }))
-    .add_effect(motor(BaseEffectType::Weak {
-      magnitude: magnitude(rumble.weak),
-    }))
-    .repeat(Repeat::For(ticks))
-    .gamepads(&[gamepad])
-    .finish(gilrs)
-    .and_then(|effect| effect.play().map(|()| effect));
-  match effect {
-    Ok(effect) => Some(effect),
-    Err(error) => {
-      crate::warn_once!("Rumble on pad {id} failed: {error}");
-      None
-    }
-  }
 }
 
 /// The real delta the loop chose for this frame: `Some` for headless runs
@@ -322,51 +269,42 @@ impl Engine {
     });
   }
 
-  /// Stop every pad's rumble now (focus loss and exit, which may run no
-  /// further frame)
-  pub(crate) fn stop_every_rumble(&mut self) {
-    self.world.resource_mut::<Input>().stop_all_rumble();
-    self.apply_rumble();
+  /// Whether a rumble asked for now would play: not while the game clock
+  /// is paused or the window unfocused
+  pub(crate) fn rumble_may_play(&self) -> bool {
+    self.game_window_focused && !self.world.resource::<Time>().game.is_paused()
   }
 
-  /// Play and stop the rumble asked for since the last pass on the gilrs
-  /// pads, after stopping every rumble if the game clock has just paused.
-  /// Nothing new plays while the game window is unfocused. A frame with no
-  /// request and no rumble playing does no work.
+  /// Stop every pad's rumble now (focus loss and exit, which may run no
+  /// further frame). True if a motor was running.
+  pub(crate) fn stop_every_rumble(&mut self) -> bool {
+    let playing = self.rumble.playing();
+    self.world.resource_mut::<Input>().stop_all_rumble();
+    self.apply_rumble();
+    playing
+  }
+
+  /// Play and stop each pad's last rumble request on the gilrs pads, after
+  /// stopping every rumble if the game clock has just paused. While the
+  /// clock is paused or the window unfocused a request plays nothing. A
+  /// frame with no request reads the clock and checks the pads' ends.
   fn apply_rumble(&mut self) {
     let paused = self.world.resource::<Time>().game.is_paused();
+    let may_play = self.rumble_may_play();
     let mut input = self.world.resource_mut::<Input>();
     if paused && !self.rumble_paused {
       input.stop_all_rumble();
     }
     self.rumble_paused = paused;
-    let focused = self.game_window_focused;
-    for request in input.take_rumble_requests() {
-      let pad = match request {
-        RumbleRequest::Play { pad, .. } | RumbleRequest::Stop(pad) => pad,
-      };
-      // Dropping an effect stops it
-      self.rumbles.retain(|playing| playing.pad != pad);
-      if let RumbleRequest::Play {
-        gilrs: Some(id),
-        rumble,
-        ..
-      } = request
-        && focused
-        && let Some(gilrs) = self.gilrs.as_mut()
-        && let Some(effect) = start_rumble(gilrs, id, rumble)
-      {
-        self.rumbles.push(PlayingRumble {
-          pad,
-          until: Instant::now() + Duration::from_secs_f32(rumble.seconds),
-          _effect: effect,
-        });
-      }
+    if let Some(gilrs) = self.gilrs.as_mut() {
+      self.rumble.apply(
+        &mut GilrsBackend(gilrs),
+        input.rumble_requests(),
+        may_play,
+        Instant::now(),
+      );
     }
-    if !self.rumbles.is_empty() {
-      let now = Instant::now();
-      self.rumbles.retain(|playing| playing.until > now);
-    }
+    input.clear_rumble_requests();
   }
 
   /// Queue every gamepad's connection, buttons, triggers and sticks from gilrs.

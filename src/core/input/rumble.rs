@@ -59,6 +59,9 @@ pub(crate) enum RumbleRequest {
   Stop(PadId),
 }
 
+/// How many of the newest requests the rumble log keeps (at least)
+pub(crate) const RUMBLE_LOG_LIMIT: usize = 4096;
+
 /// The requests waiting for the engine, the pads rumbling since their last
 /// stop, and the log of requests that headless engines keep
 #[derive(Debug, Default)]
@@ -68,17 +71,38 @@ pub(super) struct Rumbles {
   log: Option<Vec<(PadId, Rumble)>>,
 }
 
+impl RumbleRequest {
+  pub(crate) fn pad(self) -> PadId {
+    match self {
+      RumbleRequest::Play { pad, .. } | RumbleRequest::Stop(pad) => pad,
+    }
+  }
+}
+
 impl Rumbles {
+  /// Keep the newest `RUMBLE_LOG_LIMIT` entries: held up to twice that and
+  /// halved at once, so a push stays cheap
   fn record(&mut self, pad: PadId, rumble: Rumble) {
     if let Some(log) = self.log.as_mut() {
+      if log.len() >= 2 * RUMBLE_LOG_LIMIT {
+        log.drain(..RUMBLE_LOG_LIMIT);
+      }
       log.push((pad, rumble));
     }
+  }
+
+  /// Queue a request in place of any the pad already has this frame: only
+  /// its last reaches the engine, so the queue holds one a pad at most
+  fn queue(&mut self, request: RumbleRequest) {
+    let pad = request.pad();
+    self.requests.retain(|queued| queued.pad() != pad);
+    self.requests.push(request);
   }
 
   fn stop(&mut self, pad: PadId) {
     if let Some(at) = self.active.iter().position(|&active| active == pad) {
       self.active.swap_remove(at);
-      self.requests.push(RumbleRequest::Stop(pad));
+      self.queue(RumbleRequest::Stop(pad));
       self.record(pad, Rumble::STOP);
     }
   }
@@ -111,9 +135,7 @@ impl Input {
     if !rumbles.active.contains(&pad) {
       rumbles.active.push(pad);
     }
-    rumbles
-      .requests
-      .push(RumbleRequest::Play { pad, gilrs, rumble });
+    rumbles.queue(RumbleRequest::Play { pad, gilrs, rumble });
     rumbles.record(pad, rumble);
   }
 
@@ -161,9 +183,13 @@ impl Input {
     }
   }
 
-  /// The requests made since the engine last took them, oldest first
-  pub(crate) fn take_rumble_requests(&mut self) -> std::vec::Drain<'_, RumbleRequest> {
-    self.rumbles.requests.drain(..)
+  /// Each pad's last request since the engine last took them (one a pad)
+  pub(crate) fn rumble_requests(&self) -> &[RumbleRequest] {
+    &self.rumbles.requests
+  }
+
+  pub(crate) fn clear_rumble_requests(&mut self) {
+    self.rumbles.requests.clear();
   }
 
   /// Keep a log of rumble requests (headless engines do)
@@ -175,8 +201,8 @@ impl Input {
     }
   }
 
-  /// The rumble requests made while recording, in order, each as clamped;
-  /// a stop is `Rumble::STOP`
+  /// The rumble requests made while recording, in order, each as clamped
+  /// (the newest `RUMBLE_LOG_LIMIT` at least); a stop is `Rumble::STOP`
   #[cfg(any(test, not(target_arch = "wasm32")))]
   pub(crate) fn rumble_log(&self) -> &[(PadId, Rumble)] {
     self.rumbles.log.as_deref().unwrap_or(&[])
@@ -187,6 +213,43 @@ impl Input {
 mod tests {
   use super::*;
   use crate::core::input::tests::frame;
+
+  #[test]
+  fn requests_keep_each_pad_s_last_until_the_engine_takes_them() {
+    let (mut input, pads) = with_pads(2);
+    for strong in [0.1, 0.2, 0.3] {
+      input.rumble(pads[0], Rumble::new(strong, 0.0, 1.0));
+    }
+    input.rumble(pads[1], Rumble::new(1.0, 0.0, 1.0));
+    input.stop_rumble(pads[1]);
+    assert_eq!(
+      input.rumble_requests(),
+      &[
+        RumbleRequest::Play {
+          pad: pads[0],
+          gilrs: None,
+          rumble: Rumble::new(0.3, 0.0, 1.0),
+        },
+        RumbleRequest::Stop(pads[1]),
+      ]
+    );
+    assert_eq!(input.rumble_log().len(), 5, "the log keeps every request");
+    input.clear_rumble_requests();
+    assert!(input.rumble_requests().is_empty());
+  }
+
+  #[test]
+  fn the_rumble_log_keeps_the_newest_entries() {
+    let (mut input, pads) = with_pads(1);
+    let total = RUMBLE_LOG_LIMIT * 3 + 7;
+    for n in 0..total {
+      input.rumble(pads[0], Rumble::new(0.0, 0.0, n as f32 / total as f32));
+    }
+    let log = input.rumble_log();
+    assert!(log.len() >= RUMBLE_LOG_LIMIT && log.len() < 2 * RUMBLE_LOG_LIMIT);
+    let newest = log.last().map(|(_, rumble)| rumble.seconds);
+    assert_eq!(newest, Some((total - 1) as f32 / total as f32));
+  }
 
   fn with_pads(count: u8) -> (Input, Vec<PadId>) {
     let mut input = Input::new();

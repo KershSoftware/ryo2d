@@ -1071,7 +1071,12 @@ impl ApplicationHandler<EngineEvent> for Engine {
     // after this without returning from `run_app`, so the settings and queued
     // saves are written and captures flushed here. The settings go first, so
     // the saves' flush waits for them too.
-    self.stop_every_rumble();
+    // gilrs' force feedback thread sets the motors on its 50 ms tick: wait
+    // two ticks so the stop reaches a running motor before the process ends
+    // (the web has no force feedback, and no thread to wait for)
+    if self.stop_every_rumble() && cfg!(not(target_arch = "wasm32")) {
+      std::thread::sleep(std::time::Duration::from_millis(110));
+    }
     self.flush_settings();
     self.flush_saves();
     let reports = self.capture.finish();

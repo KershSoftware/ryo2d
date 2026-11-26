@@ -3276,16 +3276,22 @@ fn a_saved_rebind_moves_the_character() {
   assert!(rise(&mut engine) > 1.0, "K does, from the saved settings");
 }
 
-/// Pushes an empty scene on the update after `PushNext` is inserted
+/// Pushes another of itself on the update after `PushNext` is inserted
 struct PushesOnAsk;
 
 #[derive(Resource)]
 struct PushNext;
 
+/// Pops the top scene on the update after `PopNext` is inserted
+#[derive(Resource)]
+struct PopNext;
+
 impl Scene for PushesOnAsk {
   fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
     if ctx.world.remove_resource::<PushNext>().is_some() {
-      SceneAction::Push(Box::new(EmptyScene))
+      SceneAction::Push(Box::new(PushesOnAsk))
+    } else if ctx.world.remove_resource::<PopNext>().is_some() {
+      SceneAction::Pop
     } else {
       SceneAction::Continue
     }
@@ -3340,7 +3346,20 @@ fn rumble_stops_on_pause_focus_loss_scene_change_and_exit() {
   assert_eq!(stops(&e), 3, "a scene change stops it");
 
   start(&mut e);
+  e.world.insert_resource(PopNext);
+  step(&mut e);
+  assert_eq!(stops(&e), 4, "returning to the scene below stops it");
+
+  start(&mut e);
   e.stop_every_rumble();
-  assert_eq!(stops(&e), 4, "exit stops it");
-  assert_eq!(e.world.resource::<Input>().rumble_log().len(), 8);
+  assert_eq!(stops(&e), 5, "exit stops it");
+  assert_eq!(e.world.resource::<Input>().rumble_log().len(), 10);
+
+  // While paused or unfocused a request plays nothing
+  assert!(e.rumble_may_play());
+  e.world.resource_mut::<Time>().game.pause();
+  assert!(!e.rumble_may_play(), "paused");
+  e.world.resource_mut::<Time>().game.resume();
+  e.game_focus_changed(false);
+  assert!(!e.rumble_may_play(), "unfocused");
 }

@@ -606,9 +606,10 @@ impl HeadlessEngine {
     self.engine.sprite_gpu.as_ref()?.glyph_page_generation(page)
   }
 
-  /// Every rumble request made, oldest first, as clamped, with a stop
-  /// (`stop_rumble`, a pause, a focus loss, a scene change, a pad going) as
-  /// `Rumble::STOP`: what a pad would feel (no headless engine has gilrs)
+  /// Every rumble request made, oldest first (the newest 4096 at least),
+  /// as clamped, with a stop (`stop_rumble`, a pause, a focus loss, a scene
+  /// change, a pad going) as `Rumble::STOP`: what the game asked of each
+  /// pad (no headless engine has gilrs)
   pub fn rumble_log(&self) -> &[(PadId, Rumble)] {
     self
       .engine

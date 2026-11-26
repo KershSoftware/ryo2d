@@ -7,6 +7,7 @@
 
 mod extract;
 mod frame;
+mod rumble;
 mod slow_frame;
 mod window;
 
@@ -357,8 +358,8 @@ pub struct Engine {
   pending_toggle_borderless: bool,
   // Window and input plumbing
   gilrs: Option<Gilrs>,
-  /// The rumbles playing on gilrs pads, one a pad
-  rumbles: Vec<frame::PlayingRumble>,
+  /// Each gilrs pad's motors, made once and reused
+  rumble: rumble::RumblePlayer<rumble::GilrsMotors>,
   /// The game clock was paused at the last rumble pass (a pause stops rumble)
   rumble_paused: bool,
   custom_cursor_cache: HashMap<String, winit::window::CustomCursor>,
@@ -922,7 +923,7 @@ impl Engine {
       #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
       logger_window: None,
       game_window_focused: true,
-      rumbles: Vec::new(),
+      rumble: Default::default(),
       rumble_paused: false,
       #[cfg(all(feature = "profiler", not(target_arch = "wasm32")))]
       profiler_window_focused: false,
