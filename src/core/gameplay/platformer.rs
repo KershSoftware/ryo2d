@@ -307,11 +307,12 @@ type Mover = (
 /// the respawn's clock, and is before it
 const RESPAWN_EPSILON: f32 = 1e-4;
 
-/// The entities `platformer_movement` already warned about, per warning
-/// (one warning does not silence another), and the jump presses its step
-/// used, consumed once every character has read them
+/// What `platformer_movement` keeps between runs: the entities it already
+/// warned about, per warning (one warning does not silence another), and
+/// the jump presses its step used, consumed once every character has read
+/// them
 #[derive(Default)]
-pub struct Warned {
+pub struct PlatformerMemory {
   mode: EntityHashSet,
   velocity: EntityHashSet,
   used: Vec<(PlayerId, Cow<'static, str>)>,
@@ -327,7 +328,7 @@ pub fn platformer_movement(
   mut input: Option<ResMut<Input>>,
   mut movers: Query<Mover>,
   mut events: MessageWriter<MovementEvent>,
-  mut warned: Local<Warned>,
+  mut warned: Local<PlatformerMemory>,
 ) {
   let dt = time.fixed.timestep();
   for (
@@ -600,12 +601,16 @@ pub fn platformer_movement(
     intent.dash_pressed = false;
     velocity.set_if_neq(Velocity::from_vec2(v));
   }
-  if let Some(input) = input.as_deref_mut() {
-    for (player, jump) in warned.used.drain(..) {
-      input.player_mut(player).consume_action(&jump);
+  // Only a step that used a press writes `Input`, so the others leave it
+  // unchanged
+  if !warned.used.is_empty() {
+    if let Some(input) = input.as_deref_mut() {
+      for (player, jump) in &warned.used {
+        input.player_mut(*player).consume_action(jump);
+      }
     }
+    warned.used.clear();
   }
-  warned.used.clear();
 }
 
 #[cfg(test)]

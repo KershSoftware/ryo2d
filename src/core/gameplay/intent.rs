@@ -449,6 +449,21 @@ mod tests {
   }
 
   #[test]
+  fn a_step_with_no_jump_leaves_input_unchanged() {
+    let mut play = Play::new();
+    play.character(0.0, MoveBindings::default());
+    play.frames(30);
+    use crate::core::ecs::DetectChanges;
+    let input = play.world.resource_ref::<Input>().last_changed();
+    crate::core::gameplay::test_util::run(&mut play.world, &mut play.schedules, 1);
+    assert_eq!(
+      play.world.resource_ref::<Input>().last_changed(),
+      input,
+      "nothing to consume: the movement systems only read Input"
+    );
+  }
+
+  #[test]
   fn a_bound_character_buffers_its_jump_in_the_action_and_consumes_it() {
     let mut play = Play::new();
     let e = play.character(0.0, MoveBindings::default());
