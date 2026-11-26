@@ -295,6 +295,12 @@ impl Input {
     self.pads.refresh_digital_if_stale();
     // The queue keeps its capacity: a steady stream of events allocates nothing
     let mut pending = std::mem::take(&mut self.pending);
+    // While joining, a key or mouse press anywhere in the frame's events
+    // keeps player 0 for the keyboard before any pad press is applied, so
+    // the order the events came in does not matter
+    if self.joining.is_some() && pending.iter().any(|event| self.claims_keyboard(event)) {
+      self.keyboard_used();
+    }
     for event in pending.drain(..) {
       self.apply(event);
     }
@@ -303,14 +309,19 @@ impl Input {
   }
 
   fn apply(&mut self, event: InputEvent) {
-    match event {
-      InputEvent::Key { pressed: true, .. } | InputEvent::MouseButton { pressed: true, .. }
-        if self.joining.is_some() =>
-      {
-        self.keyboard_used();
-        self.apply_now(event);
-      }
-      event => self.apply_now(event),
+    if self.joining.is_some() && self.claims_keyboard(&event) {
+      self.keyboard_used();
+    }
+    self.apply_now(event);
+  }
+
+  /// A fresh key or mouse press (not a held key's auto-repeat), which
+  /// keeps player 0 for the keyboard while joining
+  fn claims_keyboard(&self, event: &InputEvent) -> bool {
+    match *event {
+      InputEvent::Key { key, pressed: true } => !self.keys_down.contains(&key),
+      InputEvent::MouseButton { pressed: true, .. } => true,
+      _ => false,
     }
   }
 

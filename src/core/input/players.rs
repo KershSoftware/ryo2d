@@ -780,6 +780,52 @@ mod tests {
   }
 
   #[test]
+  fn the_keyboard_s_claim_does_not_hang_on_event_order_or_a_held_key() {
+    // A pad press before a key press in one frame's events: the keyboard
+    // still keeps player 0
+    let mut input = bound();
+    frame(&mut input, vec![InputEvent::VirtualPadConnected(0)]);
+    input.join_on_press(2);
+    frame(
+      &mut input,
+      vec![
+        button(0, GamepadButton::South, true),
+        key(KeyCode::Space, true),
+      ],
+    );
+    let pads: Vec<PadId> = input.pads().collect();
+    assert_eq!(input.player_of(pads[0]), PlayerId(1));
+
+    // A key held from before joining began repeats: no claim, so the
+    // first pad is player 0's
+    let mut input = bound();
+    frame(&mut input, vec![key(KeyCode::KeyW, true)]);
+    input.join_on_press(2);
+    frame(&mut input, vec![key(KeyCode::KeyW, true)]);
+    frame(&mut input, vec![button(0, GamepadButton::South, true)]);
+    let pads: Vec<PadId> = input.pads().collect();
+    assert_eq!(input.player_of(pads[0]), PlayerId(0));
+  }
+
+  #[test]
+  fn stop_joining_forgets_the_keyboard_s_claim_and_joining_again_keeps_it() {
+    let mut input = bound();
+    input.join_on_press(3);
+    frame(&mut input, vec![key(KeyCode::Space, true)]);
+    // A game calling join_on_press every frame keeps the claim
+    input.join_on_press(3);
+    frame(&mut input, vec![button(0, GamepadButton::South, true)]);
+    let pads: Vec<PadId> = input.pads().collect();
+    assert_eq!(input.player_of(pads[0]), PlayerId(1));
+    // Stopped and started again: the claim is gone, and player 0 is free
+    input.stop_joining();
+    input.join_on_press(3);
+    frame(&mut input, vec![button(1, GamepadButton::South, true)]);
+    let pads: Vec<PadId> = input.pads().collect();
+    assert_eq!(input.player_of(pads[1]), PlayerId(0));
+  }
+
+  #[test]
   fn join_on_press_from_starts_at_its_first_player() {
     let mut input = bound();
     input.join_on_press_from(PlayerId(1), 3);
