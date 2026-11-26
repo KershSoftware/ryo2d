@@ -122,7 +122,7 @@ Collider::rect(8.0, 96.0).one_way_towards(Vec2::NEG_X);  // stops what comes fro
 
 | Field | Default | Set with |
 |---|---|---|
-| `player: PlayerId` | `PlayerId::ONE` (player 0: the keyboard, the mouse and every unassigned pad) | `MoveBindings::for_player(PlayerId::TWO)` |
+| `player: PlayerId` | `PlayerId(0)` (player 0: the keyboard, the mouse and every unassigned pad) | `MoveBindings::for_player(PlayerId(1))` |
 | `move_action` | `"move"` (a vector action: each axis read on its own, so two keys make a full diagonal and the presets clamp it) | `with_actions(move, jump, dash)` |
 | `jump` | `"jump"` | `with_actions` |
 | `dash` | `"dash"` | `with_actions` |
@@ -148,7 +148,28 @@ ctx.world.spawn((
 ));
 ```
 
-**Local players:** each character reads its own player's devices: `MoveBindings::for_player(PlayerId::TWO)` reads the pad assigned to player 1 (`ctx.input.assign_pad`, or `join_on_press`; `ryo-controller`), with the same action names. Player 0 keeps the keyboard. Two players on one keyboard bind their own actions (`p1.move`, `p2.move`, …) and give each character `with_actions`.
+**Local players:** each character reads its own player's devices: `MoveBindings::for_player(PlayerId(1))` reads the pad assigned to player 1 (`ctx.input.assign_pad`, or `join_on_press`; `ryo-controller`), with the same action names. Player 0 keeps the keyboard. Two players on one keyboard are both player 0, so each gets actions of its own, named with a suffix and no `.` (`move_p1`, `jump_p1`; `move_p2`, `jump_p2`), and its character `with_actions`. A `.` would make a group (`p1.move` is in group `p1`): a rebind swaps only inside a group, so player 1 rebinding jump onto player 2's key would leave both on it, and switching the game group off would leave both players moving. With the suffix all of them sit in the game group with the rest.
+
+```rust
+ctx.actions()
+  .bind_vector("move_p1", VectorBinding::wasd())
+  .bind("jump_p1", [Binding::Key(KeyCode::Space)])
+  .bind("dash_p1", [Binding::Key(KeyCode::ShiftLeft)])
+  .bind_vector("move_p2", VectorBinding::arrows())
+  .bind("jump_p2", [Binding::Key(KeyCode::Enter)])
+  .bind("dash_p2", [Binding::Key(KeyCode::ShiftRight)]);
+for (x, (move_action, jump, dash)) in [
+  (100.0, ("move_p1", "jump_p1", "dash_p1")),
+  (200.0, ("move_p2", "jump_p2", "dash_p2")),
+] {
+  ctx.world.spawn((
+    Transform::from_xy(x, 200.0),
+    Collider::rect(14.0, 26.0),
+    PlatformerMovement::default(),
+    MoveBindings::default().with_actions(move_action, jump, dash),
+  ));
+}
+```
 
 **The platformer's jump buffer** for a bound character is the player's action: it jumps on `action_pressed_within(jump, jump_buffer)` and consumes the action when it jumps or drops (`consume_action`), so game code reading the press after the jump sees it taken. Its hold stays (`jump_held` reads `action_held` every step), so a buffered jump is never cut by the consumption. Two characters on one player both jump on one press (the press is consumed after both read it), and a kill zone's respawn consumes it, so a press made falling into a pit does not jump on arrival. A character whose intent is written directly buffers `jump_pressed` itself.
 
