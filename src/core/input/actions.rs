@@ -742,16 +742,9 @@ impl Actions {
   /// `bind`, returning the action's entry index
   fn bind_index(&mut self, name: &str, defaults: Vec<Binding>) -> usize {
     self.changed();
+    self.drop_parts(name);
     let index = match self.entries.iter().position(|entry| entry.name == name) {
       Some(index) => {
-        // A vector or 1D action bound plainly: its old parts are on their own
-        if let Shape::Vector { parts, .. } = self.entries[index].shape {
-          for part in parts {
-            if let Some(part) = self.entries.get_mut(part) {
-              part.sense = None;
-            }
-          }
-        }
         let entry = &mut self.entries[index];
         entry.shape = Shape::Plain;
         entry.engine = self.binding_engine;
@@ -795,6 +788,38 @@ impl Actions {
     self.fit_entry(index);
     self.sync_saved(index);
     index
+  }
+
+  /// A vector or 1D action about to be bound plainly: its parts go, so no
+  /// `move/*` rows are left over and nothing collides with them. Their
+  /// saved overrides stay, for the vector bound again.
+  fn drop_parts(&mut self, name: &str) {
+    let Some(index) = self.index(name) else {
+      return;
+    };
+    let mut parts = self.part_indices(index);
+    parts.sort_unstable_by(|a, b| b.cmp(a));
+    for part in parts.into_iter().flatten() {
+      if part >= self.entries.len() {
+        continue;
+      }
+      self.entries.remove(part);
+      let shift = |at: &mut usize| {
+        if *at > part {
+          *at -= 1;
+        }
+      };
+      for entry in &mut self.entries {
+        match &mut entry.shape {
+          Shape::Plain => {}
+          Shape::Vector { parts, .. } => parts.iter_mut().for_each(shift),
+          Shape::Axis { parts, .. } => parts.iter_mut().for_each(shift),
+        }
+      }
+    }
+    if let Some(index) = self.index(name) {
+      self.entries[index].shape = Shape::Plain;
+    }
   }
 
   /// Fit entry `index`'s defaults and current bindings to its sense
@@ -1985,6 +2010,37 @@ mod tests {
         sign: AxisSign::Negative,
       }]
     );
+  }
+
+  #[test]
+  fn binding_a_vector_action_plainly_drops_its_parts() {
+    let mut actions = Actions::with_engine_defaults();
+    actions.bind_vector("aim", VectorBinding::arrows());
+    actions.bind("move", [Binding::Key(KeyCode::KeyM)]);
+    assert!(
+      !actions.names().any(|name| name.starts_with("move/")),
+      "no move/* rows are left for a settings screen"
+    );
+    assert!(!actions.is_composite("move"));
+    assert_eq!(actions.bindings("move"), &[Binding::Key(KeyCode::KeyM)]);
+    // Another vector bound before keeps its parts, by name and in its reads
+    assert_eq!(
+      actions.parts("aim").collect::<Vec<_>>(),
+      ["aim/up", "aim/left", "aim/down", "aim/right"]
+    );
+    let Some(Analogue::Vector { up, .. }) =
+      actions.index("aim").and_then(|i| actions.analogue_at(i))
+    else {
+      panic!("aim is a vector");
+    };
+    assert_eq!(up, &[Binding::Key(KeyCode::ArrowUp)]);
+    // A 1D action bound plainly drops its sides too
+    actions.bind_axis("zoom", AxisBinding::keys(KeyCode::Minus, KeyCode::Equal));
+    actions.bind("zoom", [Binding::Key(KeyCode::KeyZ)]);
+    assert!(!actions.names().any(|name| name.starts_with("zoom/")));
+    // A vector again makes them again
+    actions.bind_vector("move", VectorBinding::wasd());
+    assert_eq!(actions.bindings("move/up"), &[Binding::Key(KeyCode::KeyW)]);
   }
 
   #[test]
