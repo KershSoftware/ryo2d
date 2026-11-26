@@ -178,8 +178,9 @@ impl InfinitePage {
         Runner,
       ))
       .id();
+    // `move` is bound once; the bindings come and go with the auto-run
+    let bindings = bindings(ctx);
     if !self.auto {
-      let bindings = bindings(ctx);
       ctx.world.entity_mut(runner).insert(bindings);
     }
     if let Some(image) = hero(ctx, RUNNER_SPRITE) {
@@ -212,8 +213,7 @@ impl InfinitePage {
     if self.auto && bound {
       ctx.world.entity_mut(runner).remove::<MoveBindings>();
     } else if !self.auto && !bound {
-      let bindings = bindings(ctx);
-      ctx.world.entity_mut(runner).insert(bindings);
+      ctx.world.entity_mut(runner).insert(MoveBindings::default());
     }
 
     let Some(at) = ctx.world.get::<Transform>(runner).map(|t| t.translation) else {

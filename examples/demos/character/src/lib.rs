@@ -21,7 +21,7 @@ pub fn demo() -> Demo {
     .page(CustomPage::default)
 }
 
-/// WASD moves (the arrows belong to the panel), Space jumps, Shift dashes,
+/// WASD moves (the arrows belong to the panel), Space jumps, either Shift dashes,
 /// and a pad's left stick or D-pad, South and West: the movement actions,
 /// with `move` bound to WASD in place of the arrows.
 fn bindings(ctx: &mut SceneContext) -> MoveBindings {
@@ -421,7 +421,7 @@ impl DemoPage for PlatformerPage {
         "Move",
       ),
       Control::key(KeyCode::Space, "Jump (S + Space drops through a shelf)"),
-      Control::key(KeyCode::ShiftLeft, "Dash"),
+      Control::keys("Shift", &[KeyCode::ShiftLeft, KeyCode::ShiftRight], "Dash"),
     ]
   }
   fn enter(&mut self, ctx: &mut SceneContext) {
@@ -633,7 +633,7 @@ impl DemoPage for TopDownPage {
         &[KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD],
         "Move",
       ),
-      Control::key(KeyCode::ShiftLeft, "Dash"),
+      Control::keys("Shift", &[KeyCode::ShiftLeft, KeyCode::ShiftRight], "Dash"),
     ]
   }
   fn enter(&mut self, ctx: &mut SceneContext) {

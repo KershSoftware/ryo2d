@@ -536,4 +536,33 @@ mod tests {
     let gentle = (0.65 - 0.1) / 0.9;
     close(input.action_vector("aim"), Vec2::new(gentle, 0.0));
   }
+
+  #[test]
+  fn a_vector_read_by_axes_keeps_two_keys_full_and_takes_the_stronger_source() {
+    let mut input = Input::new();
+    input
+      .actions_mut()
+      .bind_vector("walk", VectorBinding::wasd().with_stick(Stick::Left));
+    frame(
+      &mut input,
+      vec![key(KeyCode::KeyD, true), key(KeyCode::KeyW, true)],
+    );
+    let axes = |input: &Input| input.action_axes_in("walk", Group::Player(0));
+    assert_eq!(axes(&input), Vec2::new(1.0, 1.0), "two keys stay full");
+    close(input.action_vector("walk"), Vec2::new(1.0, 1.0).normalize());
+    // D against a gentle stick right: the key; the stick's hard push down
+    // against no key: the stick
+    frame(
+      &mut input,
+      vec![key(KeyCode::KeyW, false), left_stick(0, 0.3, -0.9)],
+    );
+    let read = axes(&input);
+    assert_eq!(read.x, 1.0);
+    assert!(read.y < -0.5 && read.y >= -1.0, "{read}");
+    // A plain action reads as its value on x
+    input
+      .actions_mut()
+      .bind("walk", [Binding::Key(KeyCode::KeyD)]);
+    assert_eq!(axes(&input), Vec2::new(1.0, 0.0));
+  }
 }

@@ -715,6 +715,8 @@ pub struct Actions {
   in_step: bool,
   /// Switching the `ui` group off was warned about
   warned_ui_off: bool,
+  /// Names `rebind` was given that were never bound, warned once each
+  warned_rebind: Vec<String>,
   /// Moves with every change to the actions or their bindings (unique
   /// across every `Actions`; 0 for one never changed)
   revision: u64,
@@ -991,12 +993,28 @@ impl Actions {
   /// Bind `binding` in `slot` (appending past the end). If another action in
   /// the same group has it, the two swap; returns that action's name. A
   /// vector or 1D action rebinds by its parts (`rebind("move/up", ..)`): the
-  /// action itself has no slots, and rebinding it does nothing.
+  /// action itself has no slots, and rebinding it does nothing. A name never
+  /// bound does nothing and warns once, naming the closest bound action.
   pub fn rebind(&mut self, name: &str, slot: usize, binding: Binding) -> Option<String> {
-    let index = self
-      .entries
-      .iter()
-      .position(|entry| entry.name == name && entry.shape == Shape::Plain)?;
+    let Some(index) = self.index(name) else {
+      // A rebind row for an action not bound yet would lose the player's key
+      if !self.warned_rebind.iter().any(|warned| warned == name) {
+        self.warned_rebind.push(name.to_string());
+        let names = self.entries.iter().map(|entry| entry.name.as_str());
+        match closest(name, names) {
+          Some(closest) => log::warn!(
+            "rebind: the action {name:?} was never bound, so its new binding is dropped; the closest bound action is {closest:?}"
+          ),
+          None => {
+            log::warn!("rebind: the action {name:?} was never bound, so its new binding is dropped")
+          }
+        }
+      }
+      return None;
+    };
+    if self.entries[index].shape != Shape::Plain {
+      return None;
+    }
     let binding = self.entries[index].fit(binding);
     let group = Self::group(name);
     let old = self.entries[index].current.get(slot).copied();
@@ -1205,6 +1223,40 @@ impl Actions {
       ),
       None => format!("the action {name:?} was never bound, so it reads as nothing"),
     }
+  }
+
+  /// The engine's defaults, which `Input::new` starts with: the UI's
+  /// navigation actions and the movement presets' `move` (WASD, the
+  /// arrows, the D-pad and the left stick), `jump` (Space, South) and
+  /// `dash` (either Shift, West). A game binding one of these names
+  /// replaces its defaults (`bind`'s rule: a player's change or saved
+  /// override stays)
+  pub(crate) fn with_engine_defaults() -> Actions {
+    let mut actions = Actions::with_ui_defaults();
+    actions
+      .bind_vector(
+        "move",
+        VectorBinding::wasd()
+          .and(VectorBinding::arrows())
+          .and(VectorBinding::dpad())
+          .with_stick(Stick::Left),
+      )
+      .bind(
+        "jump",
+        [
+          Binding::Key(KeyCode::Space),
+          Binding::Pad(GamepadButton::South),
+        ],
+      )
+      .bind(
+        "dash",
+        [
+          Binding::Key(KeyCode::ShiftLeft),
+          Binding::Key(KeyCode::ShiftRight),
+          Binding::Pad(GamepadButton::West),
+        ],
+      );
+    actions
   }
 
   /// An `Actions` with the UI's navigation actions bound
@@ -1423,6 +1475,28 @@ mod tests {
     actions.reset_defaults();
     assert_eq!(actions.bindings("jump"), &[Binding::Key(KeyCode::Space)]);
     assert!(actions.saved_map().is_empty(), "defaults are not saved");
+  }
+
+  #[test]
+  fn rebinding_an_unbound_action_warns_once() {
+    let log = crate::core::testing::capture_log();
+    let mut actions = Actions::with_ui_defaults();
+    actions.bind("fire", [Binding::Key(KeyCode::KeyF)]);
+    for _ in 0..2 {
+      assert_eq!(actions.rebind("fier", 0, Binding::Key(KeyCode::KeyG)), None);
+    }
+    let warned: Vec<_> = log
+      .records()
+      .into_iter()
+      .filter(|r| r.message.contains("fier"))
+      .collect();
+    assert_eq!(warned.len(), 1, "{warned:?}");
+    assert!(
+      warned[0].message.contains("\"fire\""),
+      "{}",
+      warned[0].message
+    );
+    assert_eq!(actions.bindings("fire"), [Binding::Key(KeyCode::KeyF)]);
   }
 
   #[test]

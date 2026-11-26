@@ -3,13 +3,11 @@
 
 use std::borrow::Cow;
 
-use winit::keyboard::KeyCode;
+use crate::core::ecs::{Component, DetectChangesMut, Query, Res, Vec2};
+use crate::core::input::{Input, PlayerId};
 
-use crate::core::ecs::{Component, DetectChangesMut, Query, ResMut, Vec2};
-use crate::core::input::{Actions, Binding, GamepadButton, Input, PlayerId, Stick, VectorBinding};
-
-/// The action names `MoveBindings` reads by default, which the engine binds
-/// when the game has not
+/// The action names `MoveBindings` reads by default, bound by the engine
+/// (`Input::new`)
 const MOVE: &str = "move";
 const JUMP: &str = "jump";
 const DASH: &str = "dash";
@@ -63,13 +61,14 @@ impl MoveIntent {
 /// and dash (`dash`). Reading actions, the character follows the game's
 /// bindings, the player's rebinds and their saved overrides.
 ///
-/// The engine binds `move`, `jump` and `dash` in the game group the first
-/// time a character reads one the game has not bound (see
-/// [`bind_default_actions`](Self::bind_default_actions)); a game binding
-/// them, before or after, replaces those defaults, and a player's saved
-/// override of one applies either way. A press is seen in the first fixed
-/// step after it, once, even in a frame that runs no fixed step (`Input`'s
-/// fixed view); the hold is read in every step.
+/// The engine binds `move` (WASD, the arrows, the D-pad and the left
+/// stick), `jump` (Space, South) and `dash` (either Shift, West) in the game
+/// group from the start, beside the UI's actions, so a settings screen lists
+/// and rebinds them before any character exists. A game binding them
+/// replaces those defaults, and a player's saved override of one applies
+/// either way. A press is seen in the first fixed step after it, once, even
+/// in a frame that runs no fixed step (`Input`'s fixed view); the hold is
+/// read in every step.
 #[derive(Component, Debug, Clone, PartialEq)]
 #[non_exhaustive]
 #[require(MoveIntent)]
@@ -103,8 +102,8 @@ impl MoveBindings {
   }
 
   /// Read other actions: `move_action` a 2D action, `jump` and `dash`
-  /// plain ones. The game binds them (the engine binds only the default
-  /// names).
+  /// plain ones, which the game binds (the engine binds only `move`,
+  /// `jump` and `dash`).
   pub fn with_actions(
     mut self,
     move_action: impl Into<Cow<'static, str>>,
@@ -116,69 +115,11 @@ impl MoveBindings {
     self.dash = dash.into();
     self
   }
-
-  /// Bind the engine's defaults for `move`, `jump` and `dash`, each only if
-  /// it is not bound yet: `move` to WASD, the arrows, the D-pad and the
-  /// left stick, `jump` to Space and the pad's South, `dash` to left Shift
-  /// and West. The engine calls it when a character first reads them; a
-  /// game calls it to list them on a settings screen before any character
-  /// exists.
-  pub fn bind_default_actions(actions: &mut Actions) {
-    if actions.index(MOVE).is_none() {
-      actions.bind_vector(
-        MOVE,
-        VectorBinding::wasd()
-          .and(VectorBinding::arrows())
-          .and(VectorBinding::dpad())
-          .with_stick(Stick::Left),
-      );
-    }
-    if actions.index(JUMP).is_none() {
-      actions.bind(
-        JUMP,
-        [
-          Binding::Key(KeyCode::Space),
-          Binding::Pad(GamepadButton::South),
-        ],
-      );
-    }
-    if actions.index(DASH).is_none() {
-      actions.bind(
-        DASH,
-        [
-          Binding::Key(KeyCode::ShiftLeft),
-          Binding::Pad(GamepadButton::West),
-        ],
-      );
-    }
-  }
-
-  /// Whether it reads one of the default names in `missing`
-  fn reads_any(&self, missing: &[Option<&str>]) -> bool {
-    [&self.move_action, &self.jump, &self.dash]
-      .into_iter()
-      .any(|name| missing.contains(&Some(name.as_ref())))
-  }
 }
 
 /// `FixedSet::Movement`: fill every bound `MoveIntent` from this step's
-/// input, first binding the engine's defaults where a character reads one
-/// the game has not bound.
-pub fn read_move_bindings(
-  mut input: ResMut<Input>,
-  mut bound: Query<(&MoveBindings, &mut MoveIntent)>,
-) {
-  // Only a missing default changes the actions (and marks `Input` changed)
-  let missing =
-    [MOVE, JUMP, DASH].map(|name| input.actions().index(name).is_none().then_some(name));
-  let missing = missing.as_slice();
-  if missing.iter().any(Option::is_some)
-    && bound
-      .iter()
-      .any(|(bindings, _)| bindings.reads_any(missing))
-  {
-    MoveBindings::bind_default_actions(input.actions_mut());
-  }
+/// input.
+pub fn read_move_bindings(input: Res<Input>, mut bound: Query<(&MoveBindings, &mut MoveIntent)>) {
   for (bindings, mut intent) in &mut bound {
     let player = input.player(bindings.player);
     // Actions report +Y up; the world is +Y down
@@ -198,6 +139,7 @@ mod tests {
   use crate::core::ecs::World;
   use crate::core::input::{Binding, InputEvent};
   use crate::core::systems::test_util::run;
+  use winit::keyboard::KeyCode;
 
   fn bound(world: &mut World) -> crate::core::ecs::Entity {
     world.spawn(MoveBindings::default()).id()
@@ -410,6 +352,92 @@ mod tests {
     play.input().actions_mut().bind_vector("move", ijkl());
     assert!(!runs_right(&mut play, e, KeyCode::KeyD), "replaced");
     assert!(runs_right(&mut play, e, KeyCode::KeyL));
+  }
+
+  #[test]
+  fn a_title_screen_can_rebind_jump_before_any_character_exists() {
+    let mut play = Play::new();
+    let names: Vec<String> = play.input().actions().names().map(str::to_string).collect();
+    for name in [
+      "move",
+      "move/up",
+      "move/down",
+      "move/left",
+      "move/right",
+      "jump",
+      "dash",
+    ] {
+      assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
+    }
+    play
+      .input()
+      .actions_mut()
+      .rebind("jump", 0, Binding::Key(KeyCode::KeyK));
+    let e = play.character(0.0, MoveBindings::default());
+    play.frames(30);
+    play.frame([key(KeyCode::Space, true)]);
+    play.frame([]);
+    assert!(!play.rising(e), "Space no longer jumps");
+    play.frame([key(KeyCode::Space, false)]);
+    play.frames(30);
+    play.frame([key(KeyCode::KeyK, true)]);
+    play.frame([]);
+    assert!(play.rising(e), "the title screen's rebind does");
+  }
+
+  #[test]
+  fn two_characters_on_one_player_both_jump_on_one_press() {
+    let mut play = Play::new();
+    let one = play.character(-60.0, MoveBindings::default());
+    let two = play.character(60.0, MoveBindings::default());
+    play.frames(30);
+    play.frame([key(KeyCode::Space, true)]);
+    play.frame([key(KeyCode::Space, false)]);
+    assert!(play.rising(one) && play.rising(two));
+    assert!(
+      !play.input().action_pressed_within("jump", 10.0),
+      "the jump took the press, once"
+    );
+  }
+
+  #[test]
+  fn a_respawn_forgets_a_buffered_jump() {
+    use crate::core::ecs::Transform;
+    use crate::core::gameplay::{KillZone, Respawn};
+    use crate::core::physics::Collider;
+    let mut play = Play::new();
+    // A pit right of the floor; falling into it puts the character back
+    // on the floor
+    play.world.spawn((
+      Transform::from_xy(300.0, 200.0),
+      Collider::rect(100.0, 20.0).as_trigger(),
+      KillZone::new(),
+    ));
+    let e = play.character(300.0, MoveBindings::default());
+    play
+      .world
+      .entity_mut(e)
+      .insert(Respawn::at(Vec2::new(0.0, 79.0)));
+    let y = |play: &Play| {
+      crate::core::gameplay::test_util::at(&play.world, e)
+        .translation
+        .y
+    };
+    // Jump pressed in the air just before the pit: buffered, never used
+    while y(&play) < 150.0 {
+      play.frame([]);
+    }
+    play.frame([key(KeyCode::Space, true)]);
+    play.frame([key(KeyCode::Space, false)]);
+    let respawned = (0..10).any(|_| {
+      play.frame([]);
+      y(&play) < 100.0
+    });
+    assert!(respawned, "the pit put it back on the floor");
+    for _ in 0..10 {
+      play.frame([]);
+      assert!(!play.rising(e), "the press before the pit does not jump");
+    }
   }
 
   #[test]

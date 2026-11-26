@@ -1611,14 +1611,12 @@ fn keeping_all(store: &MemorySaves) -> Engine {
     .build_headless()
 }
 
-/// Rebinds `jump` (bound to Space) in slot 0
+/// Rebinds `jump` (the game's, bound to Space) in slot 0
 fn rebind_jump(engine: &mut Engine, key: KeyCode) {
   use crate::core::input::Binding;
   let mut input = engine.world.resource_mut::<Input>();
   let actions = input.actions_mut();
-  if actions.bindings("jump").is_empty() {
-    actions.bind("jump", [Binding::Key(KeyCode::Space)]);
-  }
+  actions.bind("jump", [Binding::Key(KeyCode::Space)]);
   actions.rebind("jump", 0, Binding::Key(key));
 }
 
@@ -3237,20 +3235,17 @@ fn rise(engine: &mut crate::core::testing::HeadlessEngine) -> f32 {
 
 #[test]
 fn a_saved_rebind_moves_the_character() {
-  use crate::core::gameplay::MoveBindings;
   use crate::core::input::Binding;
   use crate::core::testing::HeadlessEngine;
-  // The player rebinds jump on a settings screen, which binds the
-  // movement actions before any character exists, and it is saved
+  // The player rebinds jump on a settings screen, before any character
+  // exists, and it is saved
   let store = MemorySaves::new();
   let mut engine = keeping_all(&store);
-  {
-    let mut input = engine.world.resource_mut::<Input>();
-    MoveBindings::bind_default_actions(input.actions_mut());
-    input
-      .actions_mut()
-      .rebind("jump", 0, Binding::Key(KeyCode::KeyK));
-  }
+  engine
+    .world
+    .resource_mut::<Input>()
+    .actions_mut()
+    .rebind("jump", 0, Binding::Key(KeyCode::KeyK));
   let now = Instant::now();
   engine.save_settings(now);
   engine.save_settings(now + DEBOUNCE);

@@ -3,12 +3,14 @@
 //! jumps, wall slide and wall jump, and dash.
 
 use super::events::{MovementEvent, MovementEventKind};
+use std::borrow::Cow;
+
 use super::intent::{MoveBindings, MoveIntent};
 use crate::core::ecs::{
   Component, DetectChangesMut, Entity, EntityHashSet, Knockback, Local, MessageWriter, Query, Res,
   ResMut, Vec2, Velocity,
 };
-use crate::core::input::Input;
+use crate::core::input::{Input, PlayerId};
 use crate::core::physics::{CharacterController, CharacterMode, CharacterState};
 use crate::core::time::Time;
 
@@ -298,11 +300,13 @@ type Mover = (
 );
 
 /// The entities `platformer_movement` already warned about, per warning
-/// (one warning does not silence another).
+/// (one warning does not silence another), and the jump presses its step
+/// used, consumed once every character has read them
 #[derive(Default)]
 pub struct Warned {
   mode: EntityHashSet,
   velocity: EntityHashSet,
+  used: Vec<(PlayerId, Cow<'static, str>)>,
 }
 
 /// `FixedSet::Movement`: every platformer character's `Velocity` from its
@@ -532,12 +536,17 @@ pub fn platformer_movement(
       used_jump = false;
     }
 
-    // A press used (a jump or a drop) is taken from the player's action, so
-    // its buffer cannot jump again
-    if used_jump && let (Some(bindings), Some(input)) = (bindings, input.as_deref_mut()) {
-      input
-        .player_mut(bindings.player)
-        .consume_action(&bindings.jump);
+    // A press used (a jump or a drop) is taken from the player's action
+    // after the loop, so its buffer cannot jump again while every
+    // character of that player still jumps on it this step
+    if used_jump
+      && let Some(bindings) = bindings
+      && !warned
+        .used
+        .iter()
+        .any(|(player, jump)| *player == bindings.player && *jump == bindings.jump)
+    {
+      warned.used.push((bindings.player, bindings.jump.clone()));
     }
 
     // A jump released early is cut short, once
@@ -574,6 +583,12 @@ pub fn platformer_movement(
     intent.dash_pressed = false;
     velocity.set_if_neq(Velocity::from_vec2(v));
   }
+  if let Some(input) = input.as_deref_mut() {
+    for (player, jump) in warned.used.drain(..) {
+      input.player_mut(player).consume_action(&jump);
+    }
+  }
+  warned.used.clear();
 }
 
 #[cfg(test)]

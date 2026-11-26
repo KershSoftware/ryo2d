@@ -5,14 +5,16 @@
 //! mask.
 
 use super::events::{CheckpointReached, Killed, PickedUp};
+use super::intent::MoveBindings;
 use super::platformer::PlatformerState;
 use super::top_down::TopDownState;
 use crate::core::ecs::pooling::{disable_descendants, enable_descendants};
 use crate::core::ecs::{
   Added, Allow, ChildOf, Commands, Component, DetectChangesMut, Disabled, Entity, EntityHashSet,
   Floor, GlobalTransform, Has, Knockback, Local, MessageReader, MessageWriter, Or, Query, Res,
-  Transform, Vec2, Velocity, With, World,
+  ResMut, Transform, Vec2, Velocity, With, World,
 };
+use crate::core::input::Input;
 use crate::core::physics::{AngularVelocity, Collider, RigidBody, TriggerEntered};
 use crate::core::time::Time;
 
@@ -268,6 +270,7 @@ type Respawned = (
   Option<&'static mut Knockback>,
   Option<&'static mut PlatformerState>,
   Option<&'static mut TopDownState>,
+  Option<&'static MoveBindings>,
 );
 
 pub(crate) fn apply_kill_zones(
@@ -275,6 +278,7 @@ pub(crate) fn apply_kill_zones(
   zones: Query<&KillZone>,
   colliders: Colliders,
   mut actors: Query<Respawned>,
+  mut input: Option<ResMut<Input>>,
   mut killed: MessageWriter<Killed>,
   mut commands: Commands,
 ) {
@@ -296,7 +300,17 @@ pub(crate) fn apply_kill_zones(
       zone: message.trigger,
     });
     match actors.get_mut(entity) {
-      Ok((respawn, mut transform, floor, velocity, spin, knockback, platformer, top_down)) => {
+      Ok((
+        respawn,
+        mut transform,
+        floor,
+        velocity,
+        spin,
+        knockback,
+        platformer,
+        top_down,
+        bindings,
+      )) => {
         transform.translation = respawn.point;
         // Back on its floor: an entity without a `Floor` gains one only
         // off the ground floor
@@ -323,6 +337,12 @@ pub(crate) fn apply_kill_zones(
         }
         if let Some(mut state) = top_down {
           state.reset();
+        }
+        // A jump pressed on the way into the zone does not jump on arrival
+        if let (Some(bindings), Some(input)) = (bindings, input.as_deref_mut()) {
+          input
+            .player_mut(bindings.player)
+            .consume_action(&bindings.jump);
         }
       }
       Err(_) if zone.despawn => {

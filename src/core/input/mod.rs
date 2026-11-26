@@ -246,7 +246,7 @@ pub struct Input {
 impl Input {
   pub fn new() -> Self {
     Input {
-      actions: Actions::with_ui_defaults(),
+      actions: Actions::with_engine_defaults(),
       ..Input::default()
     }
   }

@@ -127,7 +127,7 @@ Collider::rect(8.0, 96.0).one_way_towards(Vec2::NEG_X);  // stops what comes fro
 | `jump` | `"jump"` | `with_actions` |
 | `dash` | `"dash"` | `with_actions` |
 
-**The default actions:** the first time a character reads `move`, `jump` or `dash` and the game has not bound it, the engine binds it in the game group: `move` to WASD, the arrows, the D-pad and the left stick; `jump` to Space and the pad's South; `dash` to left Shift and West. Bind one yourself, before or after, and yours replaces the engine's; a player's saved override of one (`move/up`, `jump`) applies either way. A settings screen shown before any character exists calls `MoveBindings::bind_default_actions(ctx.actions())` so the rows are there. Names other than these three are the game's to bind (an unbound name reads nothing and warns once).
+**The default actions:** the engine binds `move`, `jump` and `dash` in the game group from the start, beside the UI's actions: `move` to WASD, the arrows, the D-pad and the left stick; `jump` to Space and the pad's South; `dash` to either Shift and West. A title screen's settings lists and rebinds them before any character exists. Bind one yourself and yours replaces the engine's; a player's saved override of one (`move/up`, `jump`) stays either way. Names other than these three are the game's to bind (an unbound name reads nothing and warns once).
 
 ```rust
 // WASD only (the arrows drive a menu), with a pad's D-pad and left stick
@@ -150,7 +150,7 @@ ctx.world.spawn((
 
 **Local players:** each character reads its own player's devices: `MoveBindings::for_player(PlayerId::TWO)` reads the pad assigned to player 1 (`ctx.input.assign_pad`, or `join_on_press`; `ryo-controller`), with the same action names. Player 0 keeps the keyboard. Two players on one keyboard bind their own actions (`p1.move`, `p2.move`, …) and give each character `with_actions`.
 
-**The platformer's jump buffer** for a bound character is the player's action: it jumps on `action_pressed_within(jump, jump_buffer)` and consumes the action when it jumps or drops (`consume_action`), so game code reading the press after the jump sees it taken. Its hold stays (`jump_held` reads `action_held` every step), so a buffered jump is never cut by the consumption. A character whose intent is written directly buffers `jump_pressed` itself.
+**The platformer's jump buffer** for a bound character is the player's action: it jumps on `action_pressed_within(jump, jump_buffer)` and consumes the action when it jumps or drops (`consume_action`), so game code reading the press after the jump sees it taken. Its hold stays (`jump_held` reads `action_held` every step), so a buffered jump is never cut by the consumption. Two characters on one player both jump on one press (the press is consumed after both read it), and a kill zone's respawn consumes it, so a press made falling into a pit does not jump on arrival. A character whose intent is written directly buffers `jump_pressed` itself.
 
 Bindings overwrite the whole intent every step, so a game that drives an entity's intent itself (a cutscene taking over the player) removes `MoveBindings` first.
 
