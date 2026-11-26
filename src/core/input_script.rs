@@ -21,9 +21,13 @@
 //!   gamepad button on virtual pad 0, like a key (tap or `A-B` hold).
 //! - `A-B:LeftStick@XxY` and `A-B:RightStick@XxY` hold a stick position (-1..1,
 //!   +y up) from frame `A` and centre it before frame `B`.
-//! - `padN:` before a pad button or a stick addresses virtual pad `N` (0 to
-//!   3), each connecting on first use: `60:pad1:South`,
-//!   `60-90:pad2:LeftStick@1x0`. Without it, pad 0.
+//! - `A-B:LeftTrigger@V` and `A-B:RightTrigger@V` hold a trigger pulled to
+//!   `V` (0..1) from frame `A` and let it go before frame `B`; `N:` pulls it
+//!   until an update has run, as a stick tap.
+//! - `padN:` before a pad button, a stick or a trigger addresses virtual pad
+//!   `N` (0 to 3), each connecting on first use: `60:pad1:South`,
+//!   `60-90:pad2:LeftStick@1x0`, `60-90:pad1:RightTrigger@1`. Without it,
+//!   pad 0.
 //! - Entries are separated by spaces or commas.
 //!
 //! Read in dev builds only; `HeadlessEngine` tests ignore it.
@@ -32,7 +36,7 @@ use winit::event::{ElementState, MouseButton, MouseScrollDelta};
 use winit::keyboard::KeyCode;
 
 use crate::core::input::actions::{key_from_name, pad_button_from_name};
-use crate::core::input::{GamepadButton, Input, InputEvent, Stick, VIRTUAL_PADS};
+use crate::core::input::{GamepadButton, Input, InputEvent, Stick, Trigger, VIRTUAL_PADS};
 
 /// When a scripted press comes back up
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +56,8 @@ enum Control {
   Pad(u8, GamepadButton),
   /// A numbered virtual pad's stick held at a position
   Stick(u8, Stick, f32, f32),
+  /// A numbered virtual pad's trigger held pulled (0..1)
+  Trigger(u8, Trigger, f32),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -112,7 +118,7 @@ impl InputScript {
     for token in tokens {
       let entry = parse_entry(token).ok_or_else(|| {
         format!(
-          "RYO_INPUT entry {token:?} is invalid (expected FRAME:Input or FROM-TO:Input, where Input is a winit KeyCode name, Click[@XxY], RightClick[@XxY], Mouse@XxY, Wheel@DXxDY, Pad<Button> (e.g. PadSouth, PadDPadDown), LeftStick@XxY or RightStick@XxY, each pad input optionally after padN: (N 0 to 3, e.g. pad1:South), e.g. \"60:Digit2\", \"60-90:ArrowUp\", \"60:Click@320x180\" or \"90:Wheel@0x-1\"); scripted input disabled"
+          "RYO_INPUT entry {token:?} is invalid (expected FRAME:Input or FROM-TO:Input, where Input is a winit KeyCode name, Click[@XxY], RightClick[@XxY], Mouse@XxY, Wheel@DXxDY, Pad<Button> (e.g. PadSouth, PadDPadDown), LeftStick@XxY, RightStick@XxY, LeftTrigger@V or RightTrigger@V (V 0 to 1), each pad input optionally after padN: (N 0 to 3, e.g. pad1:South), e.g. \"60:Digit2\", \"60-90:ArrowUp\", \"60:Click@320x180\" or \"90:Wheel@0x-1\"); scripted input disabled"
         )
       })?;
       entries.push(entry);
@@ -212,6 +218,11 @@ fn set(input: &mut Input, control: Control, state: ElementState) {
       let (x, y) = if pressed { (x, y) } else { (0.0, 0.0) };
       InputEvent::VirtualPadStick { pad, stick, x, y }
     }
+    Control::Trigger(pad, trigger, value) => InputEvent::VirtualPadTrigger {
+      pad,
+      trigger,
+      value: if pressed { value } else { 0.0 },
+    },
   });
 }
 
@@ -220,8 +231,9 @@ fn press_pending(input: &Input, control: Control) -> bool {
     Control::Key(key) => input.key_press_pending(key),
     Control::Button(button) => input.mouse_press_pending(button),
     Control::Pad(pad, button) => input.virtual_pad_press_pending(pad, button),
-    // A stick has no press to wait for: a tap centres before the next frame
-    Control::Stick(..) => false,
+    // A stick or trigger has no press to wait for: a tap lets go before the
+    // next frame
+    Control::Stick(..) | Control::Trigger(..) => false,
   }
 }
 
@@ -238,14 +250,37 @@ fn parse_entry(token: &str) -> Option<Entry> {
     return None;
   }
 
-  let (name, at) = match input.split_once('@') {
-    Some((name, point)) => (name, Some(parse_point(point)?)),
+  let (name, at_raw) = match input.split_once('@') {
+    Some((name, point)) => (name, Some(point)),
     None => (input, None),
+  };
+  // A trigger takes one value; everything else a point
+  let trigger_named = |name: &str| {
+    [("LeftTrigger", Trigger::Left), ("RightTrigger", Trigger::Right)]
+      .into_iter()
+      .find(|(n, _)| name.eq_ignore_ascii_case(n))
+      .map(|(_, trigger)| trigger)
   };
   // `padN:` addresses a numbered pad, and only a pad button or stick follows
   let (pad, name) = match numbered_pad(name) {
     Some((pad, rest)) => (Some(pad?), rest),
     None => (None, name),
+  };
+  if let Some(trigger) = trigger_named(name) {
+    let value: f32 = at_raw?.parse().ok()?;
+    if !(0.0..=1.0).contains(&value) {
+      return None;
+    }
+    let action = Action::Press {
+      control: Control::Trigger(pad.unwrap_or(0), trigger, value),
+      at: None,
+      release,
+    };
+    return Some(Entry { frame, action });
+  }
+  let at = match at_raw {
+    Some(point) => Some(parse_point(point)?),
+    None => None,
   };
   if pad.is_some()
     && ["Wheel", "Mouse", "Click", "RightClick"]
@@ -331,6 +366,7 @@ fn parse_point(raw: &str) -> Option<(f32, f32)> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::core::input::Trigger;
 
   fn script(raw: &str) -> InputScript {
     InputScript::parse(raw).unwrap_or_else(|e| panic!("{raw:?}: {e}"))
@@ -667,6 +703,45 @@ mod tests {
       assert!(InputScript::parse(bad).is_err(), "{bad} must be rejected");
     }
     assert!(InputScript::parse("1:PAD3:dpadup 1-2:pad3:RightStick@0x1").is_ok());
+  }
+
+  #[test]
+  fn trigger_ranges_hold_a_pull_then_let_go() {
+    let mut s = script("1-3:RightTrigger@0.8 2:pad1:LeftTrigger@1");
+    let mut input = Input::new();
+    start(&mut s, &mut input, 1);
+    let Some(zero) = input.virtual_pad(0) else {
+      panic!("pad 0 connects on first use");
+    };
+    assert!(
+      input
+        .pad(zero)
+        .is_some_and(|p| p.trigger_raw(Trigger::Right) == 0.8)
+    );
+    finish(&mut s, &mut input, true);
+    start(&mut s, &mut input, 2);
+    let Some(one) = input.virtual_pad(1) else {
+      panic!("pad1: addresses pad 1");
+    };
+    assert!(input.pad(one).is_some_and(|p| p.trigger(Trigger::Left) == 1.0));
+    finish(&mut s, &mut input, true);
+    start(&mut s, &mut input, 3);
+    assert!(input.pad(zero).is_some_and(|p| p.trigger(Trigger::Right) == 0.0));
+    assert!(
+      input.pad(one).is_some_and(|p| p.trigger(Trigger::Left) == 0.0),
+      "a tap lets go after an update"
+    );
+    for bad in [
+      "1:RightTrigger",
+      "1:LeftTrigger@1x0",
+      "1:RightTrigger@1.5",
+      "1:RightTrigger@-0.2",
+      "1:RightTrigger@nan",
+    ] {
+      assert!(InputScript::parse(bad).is_err(), "{bad} must be rejected");
+    }
+    assert!(InputScript::parse("1:padrighttrigger@1").is_err());
+    assert!(InputScript::parse("1-9:pad3:righttrigger@0.5").is_ok());
   }
 
   #[test]

@@ -407,7 +407,7 @@ engine.step().unwrap();
 - `rumble_log()` is every rumble request the game made, `(PadId, Rumble)` in order (a stop is `Rumble::STOP`), so a test can check that a hit rumbled player 1's pad and that a pause stopped it.
 
 - `ui_focusables()` lists what the D-pad can reach now and `focus_ui(id)` moves the focus, so a test can walk every widget of a menu with the pad (`ryo-ui`, Testing UI).
-- `RYO_INPUT` scripts the pad in dev runs (`ryo-cli`): `N:PadSouth` taps a button (`Pad` + a `GamepadButton` name), `A-B:PadDPadDown` holds one, `A-B:LeftStick@0x-1` / `A-B:RightStick@XxY` hold a stick and centre it before frame B. `padN:` in front addresses virtual pad N (`60:pad1:South`, `60-90:pad2:LeftStick@1x0`); without it, pad 0.
+- `RYO_INPUT` scripts the pad in dev runs (`ryo-cli`): `N:PadSouth` taps a button (`Pad` + a `GamepadButton` name), `A-B:PadDPadDown` holds one, `A-B:LeftStick@0x-1` / `A-B:RightStick@XxY` hold a stick and centre it before frame B, `A-B:RightTrigger@0.8` / `A-B:LeftTrigger@V` hold a trigger pulled to V (0 to 1) and let it go before frame B. `padN:` in front addresses virtual pad N (`60:pad1:South`, `60-90:pad2:LeftStick@1x0`, `60-90:pad1:RightTrigger@1`); without it, pad 0.
 
 ```bash
 RYO_HEADLESS=1 RYO_INPUT="60:PadDPadDown 90:PadSouth 120-180:LeftStick@0x-1" \

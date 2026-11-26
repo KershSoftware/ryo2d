@@ -270,7 +270,8 @@ Files are named `frame-000060.png` at game resolution (no letterboxing). In dev 
 | `N:Wheel@DXxDY` | turns the mouse wheel by `DX`, `DY` lines on frame `N` (+y up: `Wheel@0x-3` scrolls down) |
 | `N:PadSouth`, `A-B:PadDPadDown` | taps or holds a gamepad button: `Pad` followed by a `GamepadButton` name (`PadSouth`, `PadEast`, `PadStart`, `PadLeftBumper`, `PadDPadUp`, ...) |
 | `A-B:LeftStick@XxY`, `A-B:RightStick@XxY` | holds a stick at `X`, `Y` (-1..1, +y up) from frame `A`, centred again before frame `B` |
-| `N:pad1:South`, `A-B:pad2:LeftStick@1x0` | `padN:` (N 0 to 3) in front of a pad button or a stick addresses virtual pad `N`; without it, pad 0 |
+| `A-B:LeftTrigger@V`, `A-B:RightTrigger@V` | holds a trigger pulled to `V` (0 to 1) from frame `A`, let go before frame `B`; `N:` pulls it until an update has run |
+| `N:pad1:South`, `A-B:pad2:LeftStick@1x0`, `A-B:pad1:RightTrigger@1` | `padN:` (N 0 to 3) in front of a pad button, a stick or a trigger addresses virtual pad `N`; without it, pad 0 |
 
 Pad entries drive virtual pads ("Virtual pad", "Virtual pad 1", ...), each connected on first use beside any real pad, so a menu can be played and captured with the D-pad and A alone:
 
