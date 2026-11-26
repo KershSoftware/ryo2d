@@ -106,6 +106,15 @@ impl ActionState {
     }
   }
 
+  /// Take this frame's press from every player, as consuming it would: it
+  /// reads not pressed for the rest of the frame and in the fixed step that
+  /// would carry it; the hold stays
+  pub(super) fn take_press(&mut self) {
+    self.press_taken = [true; PLAYERS as usize];
+    self.taken_fixed = [true; PLAYERS as usize];
+    self.forget_presses();
+  }
+
   /// Forget every player's buffered press
   pub(super) fn forget_presses(&mut self) {
     self.last_press = [f64::NEG_INFINITY; PLAYERS as usize];
@@ -490,6 +499,66 @@ mod tests {
     frame(&mut input, vec![key(KeyCode::Enter, true)]);
     assert!(input.ui_action_pressed("ui.confirm"));
     assert_eq!(log.containing("\"ui\" group"), 1, "{:?}", log.warnings());
+  }
+
+  #[test]
+  fn switching_a_group_on_never_fires_its_actions_with_the_same_press() {
+    // On foot E is interact; in the car E is driving.exit
+    let mut input = two_players();
+    input
+      .actions_mut()
+      .bind(
+        "interact",
+        [
+          Binding::Key(KeyCode::KeyE),
+          Binding::Pad(GamepadButton::North),
+        ],
+      )
+      .bind(
+        "driving.exit",
+        [
+          Binding::Key(KeyCode::KeyE),
+          Binding::Pad(GamepadButton::North),
+        ],
+      );
+    input.actions_mut().set_group_enabled("driving", false);
+    frame(&mut input, vec![]);
+
+    // Player 0 enters the car with E, in the frame view
+    frame(&mut input, vec![key(KeyCode::KeyE, true)]);
+    assert!(input.action_pressed("interact"));
+    input.actions_mut().set_group_enabled("driving", true);
+    input.actions_mut().set_group_enabled("game", false);
+    assert!(!input.action_pressed("driving.exit"), "the frame view");
+    assert!(!input.action_pressed_within("driving.exit", 1.0));
+    assert!(input.action_held("driving.exit"), "held without a press");
+    input.set_fixed_step(0);
+    assert!(!input.action_pressed("driving.exit"), "the fixed step");
+    input.end_fixed_steps(true);
+    frame(&mut input, vec![]);
+    assert!(
+      !input.action_pressed_within("driving.exit", 1.0),
+      "never buffered"
+    );
+    frame(&mut input, vec![key(KeyCode::KeyE, false)]);
+    frame(&mut input, vec![key(KeyCode::KeyE, true)]);
+    assert!(input.action_pressed("driving.exit"), "the next press exits");
+
+    // Player 1 switches inside a fixed step, after reading the press there
+    input.actions_mut().set_group_enabled("game", true);
+    input.actions_mut().set_group_enabled("driving", false);
+    frame(&mut input, vec![button(1, GamepadButton::North, true)]);
+    input.set_fixed_step(0);
+    assert!(input.player(PlayerId(1)).action_pressed("interact"));
+    input.actions_mut().set_group_enabled("driving", true);
+    assert!(!input.player(PlayerId(1)).action_pressed("driving.exit"));
+    input.set_fixed_step(1);
+    assert!(!input.player(PlayerId(1)).action_pressed("driving.exit"));
+    input.end_fixed_steps(true);
+    assert!(
+      !input.player(PlayerId(1)).action_pressed("driving.exit"),
+      "nor the frame view after the steps"
+    );
   }
 
   #[test]

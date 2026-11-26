@@ -1133,7 +1133,10 @@ impl Actions {
   /// action's group). Off, its actions read as never pressed, held or
   /// released, and zero, and their buffered presses are forgotten; an
   /// action held as it goes off reads released once, so nothing sticks on.
-  /// Back on, a binding still held reads held without a press. The `ui`
+  /// Back on, a binding still held reads held without a press, even in the
+  /// frame its press switched the group on (in the frame view and the
+  /// fixed steps, for every player), so a key shared by two schemes
+  /// never switches and fires at once. The `ui`
   /// group stays on (the menus need it): switching it off is warned and
   /// ignored. A group with no actions yet can be switched, and actions bound
   /// in it later follow.
@@ -1147,7 +1150,16 @@ impl Actions {
       return;
     }
     if enabled {
-      self.disabled.retain(|disabled| disabled != group);
+      if !self.group_enabled(group) {
+        self.disabled.retain(|disabled| disabled != group);
+        // A key that switches schemes never also fires the new scheme's
+        // action: this frame's press is taken for every player
+        for entry in &mut self.entries {
+          if Self::group(&entry.name) == group {
+            entry.state.take_press();
+          }
+        }
+      }
       return;
     }
     if self.group_enabled(group) {
