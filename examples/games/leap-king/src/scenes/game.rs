@@ -3168,22 +3168,15 @@ impl GameScene {
   }
 }
 
-/// The game's controls, as actions the player can rebind: `jump` charges
-/// and releases a leap, `move`'s directions aim it (the stick aims through
-/// its analogue value), `pause` opens and closes the leave dialog, and
-/// `respawn` goes back to the last checkpoint
+/// The game's controls, as actions the player can rebind: the engine's
+/// `jump` (Space, South) charges and releases a leap and its `move` (WASD,
+/// the arrows, the D-pad) aims it, both bound from the start; the left
+/// stick aims through its analogue value, read directly. `pause` opens and
+/// closes the leave dialog, and `respawn` goes back to the last checkpoint
 fn bind_controls(ctx: &mut SceneContext) {
   use Binding::{Key, Pad};
   ctx
     .actions()
-    .bind("jump", [Key(KeyCode::Space), Pad(GamepadButton::South)])
-    .bind_vector(
-      "move",
-      VectorBinding::wasd()
-        .and(VectorBinding::arrows())
-        .and(VectorBinding::dpad())
-        .with_stick(Stick::Left),
-    )
     .bind("pause", [Key(KeyCode::Escape), Pad(GamepadButton::Start)])
     .bind("respawn", [Key(KeyCode::KeyR), Pad(GamepadButton::North)]);
 }

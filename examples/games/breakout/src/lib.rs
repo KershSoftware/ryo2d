@@ -7,6 +7,7 @@
 //! - `levels/` - Level loading (Tiled maps through the asset registry)
 //! - `save/` - Save data management
 //! - `constants.rs` - Game configuration values
+//! - `controls.rs` - The game's actions (launch, pause, resume, ...)
 //! - `look.rs` - The game's font and panel spacing
 //!
 //! ## Project Structure
@@ -17,6 +18,7 @@
 //! ├── src/
 //! │   ├── lib.rs           # This file - game crate root
 //! │   ├── constants.rs     # Game constants
+//! │   ├── controls.rs      # The game's actions
 //! │   ├── components/      # ECS components
 //! │   ├── scenes/          # Game scenes
 //! │   ├── levels/          # Level loading
@@ -29,6 +31,7 @@
 
 pub mod components;
 pub mod constants;
+pub mod controls;
 mod embedded;
 pub mod levels;
 pub mod look;

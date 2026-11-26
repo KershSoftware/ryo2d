@@ -61,7 +61,8 @@ impl DemoPage for PlayersPage {
   fn description(&self) -> &str {
     "Up to four players: a pad's first button press joins it to the next free player, and each player moves its marker with its own move action.\n\
      Player 1 has the keyboard, the mouse and every pad that has not joined. With pads alone the first pad pressed is player 1's; \
-     once a key has been pressed, pads join from player 2. Leaving the page gives every pad back to player 1."
+     once a key has been pressed, pads join from player 2. Leaving the page gives every pad back to player 1. \
+     The engine's move action also has the arrows, so they move player 1 too."
   }
 
   fn controls(&self) -> Vec<Control> {

@@ -425,14 +425,14 @@ impl ControllerPage {
       Color::hex(0x664444),
     );
 
-    // Draw raw position (red dot)
+    // Draw raw position (red dot); stick y is up, the screen's down
     let raw_x = center_x + raw.0 * radius;
-    let raw_y = center_y + raw.1 * radius;
+    let raw_y = center_y - raw.1 * radius;
     draw_filled_circle(ui, raw_x, raw_y, 4.0, Color::hex(0xFF4444));
 
     // Draw processed position (green dot)
     let proc_x = center_x + processed.0 * radius;
-    let proc_y = center_y + processed.1 * radius;
+    let proc_y = center_y - processed.1 * radius;
     draw_filled_circle(ui, proc_x, proc_y, 6.0, Color::hex(0x44FF44));
 
     // Draw center crosshair

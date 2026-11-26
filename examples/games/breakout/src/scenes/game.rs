@@ -990,46 +990,9 @@ impl GameScene {
   }
 }
 
-/// The game's controls, as actions the player can rebind. The paddle reads
-/// the engine's `move` (WASD, the arrows, the D-pad and the left stick)
-fn bind_controls(ctx: &mut SceneContext) {
-  use Binding::{Key, Mouse, Pad};
-  ctx
-    .actions()
-    .bind(
-      "launch",
-      [
-        Key(KeyCode::Space),
-        Key(KeyCode::Enter),
-        Mouse(MouseButton::Left),
-        Key(KeyCode::KeyW),
-        Key(KeyCode::ArrowUp),
-        Pad(GamepadButton::South),
-      ],
-    )
-    // Back to the menu once the game is lost or won
-    .bind(
-      "continue",
-      [
-        Key(KeyCode::Space),
-        Key(KeyCode::Enter),
-        Mouse(MouseButton::Left),
-        Key(KeyCode::Escape),
-        Pad(GamepadButton::South),
-        Pad(GamepadButton::Start),
-        Pad(GamepadButton::East),
-      ],
-    )
-    .bind("pause", [Key(KeyCode::Escape), Pad(GamepadButton::Start)])
-    // The pause menu: Start resumes (Escape and B are the UI's Back) and Q
-    // goes back to the menu
-    .bind("resume", [Pad(GamepadButton::Start)])
-    .bind("quit_to_menu", [Key(KeyCode::KeyQ)]);
-}
-
 impl Scene for GameScene {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    bind_controls(ctx);
+    crate::controls::bind_controls(ctx);
 
     // Check for debug mode from workspace config
     if let Ok(workspace) = Workspace::discover() {

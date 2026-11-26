@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
 use breakout::scenes::{GameScene, PauseScene};
 use ryo2d::prelude::*;
 use ryo2d::testing::HeadlessEngine;
@@ -157,4 +160,79 @@ fn the_pause_menu_holds_the_game_s_sounds() {
   engine.tap_pad(GamepadButton::South);
   engine.step_frames(3).unwrap();
   assert_eq!(held(&engine, AudioLogKind::Resume), 1, "let go as it pops");
+}
+
+/// A game under the pause menu, counting its comebacks (Resume) and whether
+/// it went (back to the main menu)
+struct Watched {
+  pushed: bool,
+  resumed: Arc<AtomicU32>,
+  exited: Arc<AtomicBool>,
+}
+
+impl Watched {
+  fn new() -> (Self, Arc<AtomicU32>, Arc<AtomicBool>) {
+    let resumed = Arc::new(AtomicU32::new(0));
+    let exited = Arc::new(AtomicBool::new(false));
+    let scene = Watched {
+      pushed: false,
+      resumed: resumed.clone(),
+      exited: exited.clone(),
+    };
+    (scene, resumed, exited)
+  }
+}
+
+impl Scene for Watched {
+  fn on_resume(&mut self, _ctx: &mut SceneContext, _returned: Option<Box<dyn std::any::Any>>) {
+    self.resumed.fetch_add(1, Ordering::SeqCst);
+  }
+
+  fn on_exit(&mut self, _ctx: &mut SceneContext) {
+    self.exited.store(true, Ordering::SeqCst);
+  }
+
+  fn update(&mut self, _ctx: &mut SceneContext, _dt: f32) -> SceneAction {
+    if self.pushed {
+      return SceneAction::Continue;
+    }
+    self.pushed = true;
+    SceneAction::Push(Box::new(PauseScene::new(0, 0)))
+  }
+}
+
+/// The pause menu binds the actions it reads, so pushed by a scene other
+/// than the game its pad Start resumes and Q goes back to the menu, and no
+/// read warns of an unbound action
+#[test]
+fn the_pause_menu_s_start_and_q_work_when_it_is_pushed_alone() {
+  let log = ryo2d::testing::capture_log();
+  let engine_under = |scene: Watched| {
+    HeadlessEngine::new_or_skip(EngineBuilder::new().resolution(800, 600).start_scene(scene))
+  };
+
+  let (scene, resumed, _) = Watched::new();
+  let Some(mut engine) = engine_under(scene) else {
+    return;
+  };
+  engine.step_frames(3).unwrap();
+  engine.tap_pad(GamepadButton::Start);
+  engine.step_frames(3).unwrap();
+  assert_eq!(resumed.load(Ordering::SeqCst), 1, "pad Start resumes");
+
+  let (scene, _, exited) = Watched::new();
+  let Some(mut engine) = engine_under(scene) else {
+    return;
+  };
+  engine.step_frames(3).unwrap();
+  engine.tap_key(KeyCode::KeyQ);
+  engine.step_frames(60).unwrap();
+  assert!(exited.load(Ordering::SeqCst), "Q goes back to the menu");
+
+  let unbound: Vec<String> = log
+    .warnings_and_errors()
+    .into_iter()
+    .filter(|message| message.contains("was never bound"))
+    .collect();
+  assert!(unbound.is_empty(), "{unbound:#?}");
 }

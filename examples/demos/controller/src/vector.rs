@@ -14,8 +14,9 @@ pub struct VectorPage {
   deadzone: f32,
   /// What was last written to the player's settings
   applied: f32,
-  /// Read the deadzone in use back into the slider (after clearing the
-  /// player's, which the input takes up the next frame)
+  /// Read the deadzone in use back into the slider after clearing the
+  /// player's: the engine hands changed settings to the input at the end of
+  /// the frame, so the next frame's UI pass reads the game's
   resync: bool,
   raw: (f32, f32),
   deadzoned: (f32, f32),
@@ -86,9 +87,7 @@ impl DemoPage for VectorPage {
 
   fn update(&mut self, ctx: &mut SceneContext, _dt: f32) {
     if self.resync {
-      self.resync = false;
-      self.deadzone = ctx.input.stick_deadzone();
-      self.applied = self.deadzone;
+      // Cleared this frame: wait for the UI pass to read the game's back
     } else if ctx.input.key_pressed(KeyCode::KeyC) {
       ctx.settings().set_stick_deadzone(None);
       self.resync = true;
@@ -104,7 +103,13 @@ impl DemoPage for VectorPage {
     self.saved = ctx.settings().stick_deadzone();
   }
 
-  fn ui(&mut self, ui: &mut UiContext, _ctx: &mut SceneContext) {
+  fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) {
+    if self.resync {
+      self.resync = false;
+      self.deadzone = ctx.input.stick_deadzone();
+      self.applied = self.deadzone;
+      self.in_use = self.deadzone;
+    }
     let area = content_area(ui);
     let left = area.x + 16.0;
     let radius = 110.0;

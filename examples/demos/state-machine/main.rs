@@ -444,7 +444,8 @@ impl DemoPage for StateMachineDemoScene {
   }
 
   fn description(&self) -> &str {
-    "A character FSM with explicit transitions (left) beside a pushdown state stack (right)"
+    "A character FSM with explicit transitions (left) beside a pushdown state stack (right)\n\
+     The character reads the engine's move and jump actions, so the arrows, the D-pad and the left stick walk and crouch too, and the pad's A jumps."
   }
 
   fn controls(&self) -> Vec<Control> {

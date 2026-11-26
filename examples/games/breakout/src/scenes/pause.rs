@@ -43,6 +43,9 @@ impl PauseScene {
 
 impl Scene for PauseScene {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
+    // The menu reads resume and quit_to_menu: bound here too, so it works
+    // whichever scene pushed it
+    crate::controls::bind_controls(ctx);
     self.root = spawn_ui_file(ctx, PAUSE, PAUSE_EMBEDDED);
     let Some(root) = self.root else {
       return;

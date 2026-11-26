@@ -21,7 +21,9 @@ pub fn bind_controls(ctx: &mut SceneContext) {
     )
     .bind("pause", [Key(KeyCode::Escape), Pad(GamepadButton::Start)])
     // Start on a pad starts a run from the menus beside Confirm, and
-    // resumes from the pause menu beside Back
+    // resumes from the pause menu beside Back (Escape and B, the UI's own,
+    // which the player rebinds on its own: a rebound pause key does not
+    // also resume)
     .bind("start", [Pad(GamepadButton::Start)])
     // Escape on the title screen quits to the desktop
     .bind("quit", [Key(KeyCode::Escape)]);
