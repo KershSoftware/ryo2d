@@ -59,6 +59,11 @@ impl<M> RumblePlayer<M> {
           gilrs: Some(gilrs),
           rumble,
         } if may_play && audible(rumble) => self.play(backend, pad, gilrs, rumble, now),
+        RumbleRequest::Gone(pad) => {
+          self.stop(backend, pad);
+          // Dropping the motors frees their effects in gilrs
+          self.pads.retain(|motors| motors.pad != pad);
+        }
         request => self.stop(backend, request.pad()),
       }
     }
@@ -300,6 +305,21 @@ mod tests {
     assert_eq!(backend.played.len(), 1);
     assert_eq!(backend.stopped, [0]);
     assert!(!player.playing());
+  }
+
+  #[test]
+  fn a_pad_that_goes_drops_its_motors() {
+    let pad = pads(1)[0];
+    let mut player = RumblePlayer::default();
+    let mut backend = Recording::default();
+    let now = Instant::now();
+    player.apply(&mut backend, &[play(pad, 3, 1.0)], true, now);
+    player.apply(&mut backend, &[RumbleRequest::Gone(pad)], true, now);
+    assert_eq!(backend.stopped, [0], "stopped as it goes");
+    assert!(player.pads.is_empty(), "its effects freed");
+    // Back with the same gilrs id, it gets motors again
+    player.apply(&mut backend, &[play(pad, 3, 1.0)], true, now);
+    assert_eq!(backend.created, [3, 3]);
   }
 
   #[test]

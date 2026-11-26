@@ -1019,7 +1019,7 @@ impl Input {
   /// A connected pad went: its rumble stops, its player hears of it, and
   /// what it held is released
   fn disconnect_pad(&mut self, pad: PadId) {
-    self.stop_rumble(pad);
+    self.rumbles.gone(pad);
     self.pad_lost(pad);
     self.pads.disconnect(pad);
   }

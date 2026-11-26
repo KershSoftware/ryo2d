@@ -57,6 +57,9 @@ pub(crate) enum RumbleRequest {
     rumble: Rumble,
   },
   Stop(PadId),
+  /// The pad disconnected: its rumble stops and its motors are dropped,
+  /// freeing their effects (a pad coming back makes new ones)
+  Gone(PadId),
 }
 
 /// How many of the newest requests the rumble log keeps (at least)
@@ -74,7 +77,7 @@ pub(super) struct Rumbles {
 impl RumbleRequest {
   pub(crate) fn pad(self) -> PadId {
     match self {
-      RumbleRequest::Play { pad, .. } | RumbleRequest::Stop(pad) => pad,
+      RumbleRequest::Play { pad, .. } | RumbleRequest::Stop(pad) | RumbleRequest::Gone(pad) => pad,
     }
   }
 }
@@ -97,6 +100,13 @@ impl Rumbles {
     let pad = request.pad();
     self.requests.retain(|queued| queued.pad() != pad);
     self.requests.push(request);
+  }
+
+  /// A pad went: the engine drops its motors (after its stop, if it was
+  /// rumbling: the request replaces the stop and stops it too)
+  pub(super) fn gone(&mut self, pad: PadId) {
+    self.stop(pad);
+    self.queue(RumbleRequest::Gone(pad));
   }
 
   fn stop(&mut self, pad: PadId) {
@@ -359,10 +369,16 @@ mod tests {
         .requests
         .ends_with(&[RumbleRequest::Stop(pads[1])])
     );
-    // A pad that goes stops its rumble
+    // A pad that goes stops its rumble, and its motors go with it
     input.rumble(pads[0], Rumble::new(0.5, 0.5, 1.0));
     frame(&mut input, vec![InputEvent::VirtualPadDisconnected(0)]);
     assert_eq!(input.rumble_log()[3..], [(pads[0], Rumble::STOP)]);
+    assert!(
+      input
+        .rumbles
+        .requests
+        .ends_with(&[RumbleRequest::Gone(pads[0])])
+    );
   }
 
   #[test]
