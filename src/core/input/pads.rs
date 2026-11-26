@@ -253,6 +253,7 @@ impl Pads {
         *chosen = None;
       }
     }
+    self.follow_another_stick(id);
   }
 
   fn button_held(&self, button: GamepadButton) -> bool {
@@ -317,8 +318,37 @@ impl Pads {
     if in_use {
       self.last_used = Some(id);
       self.stick_pad = Some(id);
+    } else if self.off_centre(id) {
+      // A gentle stick is followed while the followed pad's sticks rest
+      if !self
+        .stick_pad
+        .is_some_and(|followed| followed != id && self.off_centre(followed))
+      {
+        self.stick_pad = Some(id);
+      }
+    } else if self.stick_pad == Some(id) {
+      self.follow_another_stick(id);
     }
     in_use
+  }
+
+  /// Whether a connected pad has a stick out of its deadzone
+  fn off_centre(&self, id: PadId) -> bool {
+    self
+      .list
+      .get(id.0)
+      .is_some_and(|pad| pad.connected && pad.sticks.iter().any(|&(x, y)| x != 0.0 || y != 0.0))
+  }
+
+  /// The followed pad's sticks came to rest (or it went): follow another
+  /// pad's stick that is off centre, if one is
+  fn follow_another_stick(&mut self, from: PadId) {
+    if let Some(other) = (0..self.list.len())
+      .map(PadId)
+      .find(|&other| other != from && self.off_centre(other))
+    {
+      self.stick_pad = Some(other);
+    }
   }
 
   /// Update one stick direction's digital state: down past 0.5, up below 0.4
@@ -633,7 +663,7 @@ impl Input {
   /// input); none past the last of `VIRTUAL_PADS`
   pub(super) fn connect_virtual_pad(&mut self, number: u8) -> Option<PadId> {
     if number >= VIRTUAL_PADS {
-      log::warn!(
+      crate::warn_once!(
         "virtual pad {number} ignored: scripted input drives pads 0 to {}",
         VIRTUAL_PADS - 1
       );
@@ -906,6 +936,105 @@ mod tests {
     assert!(input.left_stick().0 < -0.99, "under half: still pad 0");
     frame(&mut input, vec![stick(1, 0.8, 0.0)]);
     assert!(input.left_stick().0 > 0.5, "past half: pad 1's stick");
+  }
+
+  #[test]
+  fn two_pads_pressing_one_button_in_a_frame_press_it_once() {
+    let mut input = Input::new();
+    input
+      .actions_mut()
+      .bind("jump", [Binding::Pad(GamepadButton::South)]);
+    frame(
+      &mut input,
+      vec![
+        button(0, GamepadButton::South, true),
+        button(1, GamepadButton::South, true),
+      ],
+    );
+    assert!(input.gamepad_button_pressed(GamepadButton::South) && input.action_pressed("jump"));
+    let pads: Vec<PadId> = input.pads().collect();
+    assert!(pads.iter().all(|&id| {
+      input
+        .pad(id)
+        .is_some_and(|p| p.button_pressed(GamepadButton::South))
+    }));
+    input.set_fixed_step(0);
+    assert!(input.action_pressed("jump"));
+    input.set_fixed_step(1);
+    assert!(!input.action_pressed("jump"), "one press, seen once");
+    input.end_fixed_steps(true);
+    frame(&mut input, vec![button(0, GamepadButton::South, false)]);
+    assert!(input.gamepad_button_down(GamepadButton::South));
+    assert!(!input.gamepad_button_released(GamepadButton::South));
+    frame(&mut input, vec![button(1, GamepadButton::South, false)]);
+    assert!(input.gamepad_button_released(GamepadButton::South));
+  }
+
+  #[test]
+  fn a_pad_going_while_another_holds_its_button_releases_nothing() {
+    let mut input = Input::new();
+    frame(&mut input, vec![button(0, GamepadButton::South, true)]);
+    frame(&mut input, vec![button(1, GamepadButton::South, true)]);
+    let pads: Vec<PadId> = input.pads().collect();
+    frame(&mut input, vec![InputEvent::VirtualPadDisconnected(0)]);
+    assert!(
+      input
+        .pad(pads[0])
+        .is_some_and(|p| p.button_released(GamepadButton::South)),
+      "the pad that went releases it in its own view"
+    );
+    assert!(input.gamepad_button_down(GamepadButton::South));
+    assert!(!input.gamepad_button_released(GamepadButton::South));
+    input.set_fixed_step(0);
+    assert!(!input.gamepad_button_released(GamepadButton::South));
+    input.end_fixed_steps(true);
+    frame(&mut input, vec![button(1, GamepadButton::South, false)]);
+    assert!(input.gamepad_button_released(GamepadButton::South));
+  }
+
+  #[test]
+  fn a_gentle_stick_is_not_lost_to_another_pad() {
+    let mut input = Input::new();
+    frame(
+      &mut input,
+      vec![
+        InputEvent::VirtualPadConnected(0),
+        InputEvent::VirtualPadConnected(1),
+      ],
+    );
+    frame(&mut input, vec![stick(0, -0.3, 0.0)]);
+    assert!(input.left_stick().0 < -0.1, "a slow walk on pad 0");
+    frame(&mut input, vec![button(1, GamepadButton::South, true)]);
+    assert!(
+      input.left_stick().0 < -0.1,
+      "pad 1's button leaves pad 0's stick read"
+    );
+    frame(&mut input, vec![stick(1, 0.3, 0.0)]);
+    assert!(
+      input.left_stick().0 < -0.1,
+      "pad 1's gentle stick waits while pad 0's is off centre"
+    );
+    frame(&mut input, vec![stick(0, 0.0, 0.0)]);
+    assert!(
+      input.left_stick().0 > 0.1,
+      "pad 0 centred: the reads follow pad 1's stick, still held"
+    );
+  }
+
+  #[test]
+  fn a_virtual_pad_past_the_last_is_ignored_and_warned_once() {
+    let capture = crate::core::testing::capture_log();
+    let mut input = Input::new();
+    for _ in 0..5 {
+      frame(
+        &mut input,
+        vec![button(VIRTUAL_PADS, GamepadButton::South, true)],
+      );
+    }
+    assert_eq!(input.pads().count(), 0);
+    assert!(!input.gamepad_button_down(GamepadButton::South));
+    // At most once: another test in this process may have had the one line
+    assert!(capture.containing("virtual pad 4 ignored") <= 1);
   }
 
   #[test]
