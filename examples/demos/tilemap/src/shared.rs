@@ -40,13 +40,16 @@ pub(crate) fn asset<T: Asset + Clone>(ctx: &mut SceneContext, handle: &Handle<T>
 }
 
 /// WASD moves (the arrows belong to the settings panel), Space jumps, and
-/// the first pad's left stick or D-pad moves and South jumps
-pub(crate) fn bindings() -> MoveBindings {
+/// a pad's left stick or D-pad moves and South jumps: the movement actions,
+/// with `move` bound to WASD in place of the arrows
+pub(crate) fn bindings(ctx: &mut SceneContext) -> MoveBindings {
+  ctx.actions().bind_vector(
+    "move",
+    VectorBinding::wasd()
+      .and(VectorBinding::dpad())
+      .with_stick(Stick::Left),
+  );
   MoveBindings::default()
-    .with_left([KeyCode::KeyA])
-    .with_right([KeyCode::KeyD])
-    .with_up([KeyCode::KeyW])
-    .with_down([KeyCode::KeyS])
 }
 
 /// The WASD row of a page's controls
@@ -303,6 +306,7 @@ fn spawn_platformer_player(
   z: i32,
 ) -> Entity {
   const SIZE: Vec2 = Vec2::new(10.0, 14.0);
+  let bindings = bindings(ctx);
   let player = ctx
     .world
     .spawn((
@@ -310,7 +314,7 @@ fn spawn_platformer_player(
       Interpolated,
       Collider::rect(SIZE.x, SIZE.y),
       movement,
-      bindings(),
+      bindings,
       Respawn::here(),
       Player,
     ))
@@ -337,6 +341,7 @@ pub(crate) fn spawn_top_down_player(
   sprite: Option<Handle<Image>>,
   z: i32,
 ) -> Entity {
+  let bindings = bindings(ctx);
   let player = ctx
     .world
     .spawn((
@@ -344,7 +349,7 @@ pub(crate) fn spawn_top_down_player(
       Interpolated,
       Collider::circle(4.5),
       TopDownMovement::default().with_speed(110.0, 0.06, 0.08),
-      bindings(),
+      bindings,
       Player,
     ))
     .id();

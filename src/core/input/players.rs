@@ -121,6 +121,14 @@ impl<'a> PlayerInput<'a> {
       .map_or(Vec2::ZERO, |group| self.input.action_vector_in(name, group))
   }
 
+  /// A 2D action on this player's devices one axis at a time, each -1 to
+  /// 1 (two keys make (1, 1)), for side-view movement (`MoveBindings`)
+  pub(crate) fn action_axes(&self, name: &str) -> Vec2 {
+    self
+      .group()
+      .map_or(Vec2::ZERO, |group| self.input.action_axes_in(name, group))
+  }
+
   /// Whether the action was pressed on this player's devices in the last
   /// `seconds` of the game clock and not consumed since, as
   /// `Input::action_pressed_within` reads player 0's

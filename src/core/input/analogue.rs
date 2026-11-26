@@ -61,8 +61,40 @@ impl Input {
     self.actions.analogue_at(index)
   }
 
+  /// A 2D action read one axis at a time, +y up, for side-view movement:
+  /// each axis is its directions' push or its stick's, whichever is
+  /// further from zero, -1 to 1, so two keys make (1, 1) rather than a
+  /// unit diagonal (up held while running keeps the run's full speed). A
+  /// 1D or plain action reads as `(action_value, 0)`.
+  pub(crate) fn action_axes_in(&self, name: &str, group: Group) -> Vec2 {
+    match self.analogue(name) {
+      None => Vec2::ZERO,
+      Some(vector @ Analogue::Vector { .. }) => {
+        let (digital, stick) = self.vector_sources(vector, group);
+        let stronger = |a: f32, b: f32| if b.abs() > a.abs() { b } else { a };
+        Vec2::new(stronger(digital.x, stick.x), stronger(digital.y, stick.y))
+          .clamp(Vec2::NEG_ONE, Vec2::ONE)
+      }
+      Some(_) => Vec2::new(self.action_value_in(name, group), 0.0),
+    }
+  }
+
   /// A vector action's value: the stronger of its directions and its stick
   fn vector_of(&self, vector: Analogue<'_>, group: Group) -> Vec2 {
+    let (digital, stick) = self.vector_sources(vector, group);
+    // Two keys at once make a diagonal of length 1
+    let digital = digital.clamp_length_max(1.0);
+    let strongest = if stick.length_squared() > digital.length_squared() {
+      stick
+    } else {
+      digital
+    };
+    strongest.clamp_length_max(1.0)
+  }
+
+  /// A vector action's directions (each the strongest of its bindings'
+  /// push that way, unclamped) and its stick (after the deadzone)
+  fn vector_sources(&self, vector: Analogue<'_>, group: Group) -> (Vec2, Vec2) {
     let Analogue::Vector {
       up,
       down,
@@ -72,22 +104,15 @@ impl Input {
       deadzone,
     } = vector
     else {
-      return Vec2::ZERO;
+      return (Vec2::ZERO, Vec2::ZERO);
     };
     // A direction reads its strongest binding's push that way
     let push = |bindings| self.strongest(bindings, group, deadzone).max(0.0);
     let digital = Vec2::new(push(right) - push(left), push(up) - push(down));
-    // Two keys at once make a diagonal of length 1
-    let digital = digital.clamp_length_max(1.0);
     let stick = stick.map_or(Vec2::ZERO, |stick| {
       Vec2::from(self.stick_with(group, stick, deadzone))
     });
-    let strongest = if stick.length_squared() > digital.length_squared() {
-      stick
-    } else {
-      digital
-    };
-    strongest.clamp_length_max(1.0)
+    (digital, stick)
   }
 
   /// The binding of `bindings` pushed furthest (a key or button 1 while

@@ -179,7 +179,8 @@ impl InfinitePage {
       ))
       .id();
     if !self.auto {
-      ctx.world.entity_mut(runner).insert(bindings());
+      let bindings = bindings(ctx);
+      ctx.world.entity_mut(runner).insert(bindings);
     }
     if let Some(image) = hero(ctx, RUNNER_SPRITE) {
       // 16 px tall over a 14 px box: the sprite's feet on the box's
@@ -211,7 +212,8 @@ impl InfinitePage {
     if self.auto && bound {
       ctx.world.entity_mut(runner).remove::<MoveBindings>();
     } else if !self.auto && !bound {
-      ctx.world.entity_mut(runner).insert(bindings());
+      let bindings = bindings(ctx);
+      ctx.world.entity_mut(runner).insert(bindings);
     }
 
     let Some(at) = ctx.world.get::<Transform>(runner).map(|t| t.translation) else {

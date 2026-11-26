@@ -3,11 +3,12 @@
 //! jumps, wall slide and wall jump, and dash.
 
 use super::events::{MovementEvent, MovementEventKind};
-use super::intent::MoveIntent;
+use super::intent::{MoveBindings, MoveIntent};
 use crate::core::ecs::{
   Component, DetectChangesMut, Entity, EntityHashSet, Knockback, Local, MessageWriter, Query, Res,
-  Vec2, Velocity,
+  ResMut, Vec2, Velocity,
 };
+use crate::core::input::Input;
 use crate::core::physics::{CharacterController, CharacterMode, CharacterState};
 use crate::core::time::Time;
 
@@ -293,6 +294,7 @@ type Mover = (
   &'static mut CharacterController,
   &'static mut Velocity,
   Option<&'static Knockback>,
+  Option<&'static MoveBindings>,
 );
 
 /// The entities `platformer_movement` already warned about, per warning
@@ -304,9 +306,13 @@ pub struct Warned {
 }
 
 /// `FixedSet::Movement`: every platformer character's `Velocity` from its
-/// intent and its last move.
+/// intent and its last move. A character with `MoveBindings` buffers its
+/// jump in `Input` (`action_pressed_within` over `jump_buffer`) and
+/// consumes the action when it jumps; one whose intent is written directly
+/// buffers `jump_pressed` itself.
 pub fn platformer_movement(
   time: Res<Time>,
+  mut input: Option<ResMut<Input>>,
   mut movers: Query<Mover>,
   mut events: MessageWriter<MovementEvent>,
   mut warned: Local<Warned>,
@@ -321,8 +327,11 @@ pub fn platformer_movement(
     mut controller,
     mut velocity,
     knockback,
+    bindings,
   ) in &mut movers
   {
+    // The jump buffer is the player's action when the character is bound
+    let bound = bindings.zip(input.as_deref());
     if controller.mode != CharacterMode::Platformer {
       if warned.mode.insert(entity) {
         log::warn!("{entity}: PlatformerMovement needs CharacterController::platformer()");
@@ -376,10 +385,17 @@ pub fn platformer_movement(
     } else {
       (state.coyote - dt).max(0.0)
     };
-    state.buffer = if intent.jump_pressed {
-      settings.jump_buffer.max(dt)
-    } else {
-      (state.buffer - dt).max(0.0)
+    state.buffer = match bound {
+      Some((bindings, input)) => {
+        let player = input.player(bindings.player);
+        if player.action_pressed_within(&bindings.jump, settings.jump_buffer) {
+          settings.jump_buffer.max(dt)
+        } else {
+          0.0
+        }
+      }
+      None if intent.jump_pressed => settings.jump_buffer.max(dt),
+      None => (state.buffer - dt).max(0.0),
     };
     state.lock = (state.lock - dt).max(0.0);
     state.dash_cooldown = (state.dash_cooldown - dt).max(0.0);
@@ -466,6 +482,7 @@ pub fn platformer_movement(
 
     // Dropping through (no coyote jump back up through the platform), or
     // jumping: from the floor, off a wall, then in the air
+    let mut used_jump = true;
     if intent.jump_pressed && direction.y > 0.5 && character.on_floor && character.floor_one_way {
       controller.drop_through = true;
       state.buffer = 0.0;
@@ -511,6 +528,16 @@ pub fn platformer_movement(
         entity,
         kind: MovementEventKind::AirJumped,
       });
+    } else {
+      used_jump = false;
+    }
+
+    // A press used (a jump or a drop) is taken from the player's action, so
+    // its buffer cannot jump again
+    if used_jump && let (Some(bindings), Some(input)) = (bindings, input.as_deref_mut()) {
+      input
+        .player_mut(bindings.player)
+        .consume_action(&bindings.jump);
     }
 
     // A jump released early is cut short, once

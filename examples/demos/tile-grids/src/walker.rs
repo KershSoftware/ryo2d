@@ -27,6 +27,7 @@ pub(crate) struct Walk {
 /// y-sorted at `z`. Its feet are the collider's centre and the sprite's
 /// bottom, which it sorts by
 pub(crate) fn spawn_walker(ctx: &mut SceneContext, at: Vec2, walk: Walk, z: i32) -> Entity {
+  let bindings = bindings(ctx);
   let walker = ctx
     .world
     .spawn((
@@ -34,7 +35,7 @@ pub(crate) fn spawn_walker(ctx: &mut SceneContext, at: Vec2, walk: Walk, z: i32)
       Interpolated,
       Collider::circle(walk.radius),
       TopDownMovement::default().with_speed(walk.speed, 0.06, 0.08),
-      bindings(),
+      bindings,
     ))
     .id();
   if let Some(image) = hero(ctx, walk.sprite) {
@@ -320,28 +321,12 @@ impl PathWalk {
   }
 }
 
-/// Whether the player steers with `bindings`: a movement key held, or the
-/// pad's left stick or D-pad
+/// Whether the player steers with `bindings`: its move action held a
+/// little way (a key, the D-pad or the stick past its deadzone)
 fn steers(bindings: &MoveBindings, input: &Input) -> bool {
-  let keys = [
-    &bindings.left,
-    &bindings.right,
-    &bindings.up,
-    &bindings.down,
-  ];
-  let key = keys
-    .iter()
-    .any(|keys| keys.iter().any(|&key| input.key_down(key)));
-  let (x, y) = input.left_stick();
-  let pad = bindings.gamepad
-    && (Vec2::new(x, y).length() > 0.1
-      || [
-        GamepadButton::DPadLeft,
-        GamepadButton::DPadRight,
-        GamepadButton::DPadUp,
-        GamepadButton::DPadDown,
-      ]
-      .into_iter()
-      .any(|button| input.gamepad_button_down(button)));
-  key || pad
+  input
+    .player(bindings.player)
+    .action_vector(&bindings.move_action)
+    .length()
+    > 0.1
 }

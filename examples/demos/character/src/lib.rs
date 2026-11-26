@@ -21,13 +21,17 @@ pub fn demo() -> Demo {
     .page(CustomPage::default)
 }
 
-/// WASD moves (the arrows belong to the panel), Space jumps, Shift dashes.
-fn bindings() -> MoveBindings {
+/// WASD moves (the arrows belong to the panel), Space jumps, Shift dashes,
+/// and a pad's left stick or D-pad, South and West: the movement actions,
+/// with `move` bound to WASD in place of the arrows.
+fn bindings(ctx: &mut SceneContext) -> MoveBindings {
+  ctx.actions().bind_vector(
+    "move",
+    VectorBinding::wasd()
+      .and(VectorBinding::dpad())
+      .with_stick(Stick::Left),
+  );
   MoveBindings::default()
-    .with_left([KeyCode::KeyA])
-    .with_right([KeyCode::KeyD])
-    .with_up([KeyCode::KeyW])
-    .with_down([KeyCode::KeyS])
 }
 
 const PLAYER: Color = Color::WHITE;
@@ -372,6 +376,7 @@ impl PlatformerPage {
         Collider::rect(20.0, 20.0),
       ));
     }
+    let bindings = bindings(ctx);
     self.player = Some(
       ctx
         .world
@@ -381,7 +386,7 @@ impl PlatformerPage {
           CharacterController::platformer(),
           Collider::rect(14.0, 26.0),
           self.movement(),
-          bindings(),
+          bindings,
           Respawn::here(),
         ))
         .id(),
@@ -666,6 +671,7 @@ impl DemoPage for TopDownPage {
         Pickup::new(),
       ));
     }
+    let bindings = bindings(ctx);
     self.player = Some(
       ctx
         .world
@@ -675,7 +681,7 @@ impl DemoPage for TopDownPage {
           CharacterController::top_down(),
           Collider::circle(9.0),
           self.movement(),
-          bindings(),
+          bindings,
         ))
         .id(),
     );

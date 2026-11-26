@@ -133,6 +133,7 @@ impl EndlessPage {
   fn land(&mut self, ctx: &mut SceneContext, root: Entity) {
     self.grid = Grid::of(ctx, root, GROUND, CELL);
     let at = self.arriving.unwrap_or(Vec2::ZERO);
+    let bindings = bindings(ctx);
     let digger = ctx
       .world
       .spawn((
@@ -143,7 +144,7 @@ impl EndlessPage {
         PlatformerMovement::default()
           .with_run(WALK_SPEED, 0.08, 0.06)
           .with_jump(58.0, 0.36),
-        bindings(),
+        bindings,
         // The chunks round it stay loaded, wherever the camera looks
         StreamAnchor,
         Digger,

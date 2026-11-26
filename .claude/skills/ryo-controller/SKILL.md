@@ -299,7 +299,7 @@ let (raw_rx, raw_ry) = ctx.input.right_stick_raw();
 
 ### Combined Keyboard + Gamepad Movement
 
-For a character, `MoveBindings` does this for you (keys, the left stick and the d-pad into a `MoveIntent` the movement presets read; see `ryo-character`). For anything else, a vector action (above) is the whole job: `ctx.input.action_vector("move")` combines the keys, the D-pad and the stick, normalises diagonals and follows the player's rebinds.
+For a character, `MoveBindings` does this for you: it reads a player's `move`, `jump` and `dash` actions into a `MoveIntent` the movement presets read, so rebinds and saved overrides move the character (the engine binds those three with its defaults when the game has not; see `ryo-character`). For anything else, a vector action (above) is the whole job: `ctx.input.action_vector("move")` combines the keys, the D-pad and the stick, normalises diagonals and follows the player's rebinds.
 
 ### Jump and Pause
 

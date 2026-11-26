@@ -3200,3 +3200,83 @@ fn the_game_clock_ages_a_buffered_press_and_a_pause_does_not() {
   }
   assert!(!within(&world), "100 ms more of game time");
 }
+
+/// A platformer character with the default `MoveBindings` on a floor
+struct OnAFloor;
+
+impl Scene for OnAFloor {
+  fn on_enter(&mut self, ctx: &mut SceneContext) {
+    use crate::core::ecs::Transform;
+    use crate::core::gameplay::{MoveBindings, PlatformerMovement};
+    use crate::core::physics::{CharacterController, Collider};
+    ctx
+      .world
+      .spawn((Transform::from_xy(0.0, 110.0), Collider::rect(400.0, 20.0)));
+    ctx.world.spawn((
+      Transform::from_xy(0.0, 79.0),
+      CharacterController::platformer(),
+      Collider::rect(20.0, 40.0),
+      PlatformerMovement::default(),
+      MoveBindings::default(),
+    ));
+  }
+
+  fn update(&mut self, _ctx: &mut SceneContext, _dt: f32) -> SceneAction {
+    SceneAction::Continue
+  }
+}
+
+/// The character's upward speed (the world is +y down)
+fn rise(engine: &mut crate::core::testing::HeadlessEngine) -> f32 {
+  use crate::core::ecs::Velocity;
+  use crate::core::gameplay::PlatformerMovement;
+  let world = engine.world_mut();
+  let mut query = world.query_filtered::<&Velocity, crate::core::ecs::With<PlatformerMovement>>();
+  query.single(world).map_or(0.0, |v| -v.dy)
+}
+
+#[test]
+fn a_saved_rebind_moves_the_character() {
+  use crate::core::gameplay::MoveBindings;
+  use crate::core::input::Binding;
+  use crate::core::testing::HeadlessEngine;
+  // The player rebinds jump on a settings screen, which binds the
+  // movement actions before any character exists, and it is saved
+  let store = MemorySaves::new();
+  let mut engine = keeping_all(&store);
+  {
+    let mut input = engine.world.resource_mut::<Input>();
+    MoveBindings::bind_default_actions(input.actions_mut());
+    input
+      .actions_mut()
+      .rebind("jump", 0, Binding::Key(KeyCode::KeyK));
+  }
+  let now = Instant::now();
+  engine.save_settings(now);
+  engine.save_settings(now + DEBOUNCE);
+  engine.flush_saves();
+  assert_eq!(
+    settings_written(&store)["bindings"],
+    serde_json::json!({"jump": ["Key:KeyK", "Pad:South"]})
+  );
+  drop(engine);
+
+  // The game starts again: its character jumps on the saved key
+  let Some(mut engine) = HeadlessEngine::new_or_skip(
+    EngineBuilder::new()
+      .memory_saves(store.clone())
+      .with_user_preferences(crate::core::config::UserPreferenceFilter::all())
+      .start_scene(OnAFloor),
+  ) else {
+    return;
+  };
+  engine.step_frames(30).unwrap();
+  engine.press_key(KeyCode::Space);
+  engine.step_frames(2).unwrap();
+  assert!(rise(&mut engine) < 1.0, "Space no longer jumps");
+  engine.release_key(KeyCode::Space);
+  engine.step_frames(30).unwrap();
+  engine.press_key(KeyCode::KeyK);
+  engine.step_frames(2).unwrap();
+  assert!(rise(&mut engine) > 1.0, "K does, from the saved settings");
+}

@@ -1,10 +1,18 @@
 //! Movement input: `MoveIntent`, which every preset reads, and
-//! `MoveBindings`, which fills it from the keyboard and the gamepad.
+//! `MoveBindings`, which fills it from a player's named actions.
+
+use std::borrow::Cow;
 
 use winit::keyboard::KeyCode;
 
-use crate::core::ecs::{Component, DetectChangesMut, Query, Res, Vec2};
-use crate::core::input::{GamepadButton, Input};
+use crate::core::ecs::{Component, DetectChangesMut, Query, ResMut, Vec2};
+use crate::core::input::{Actions, Binding, GamepadButton, Input, PlayerId, Stick, VectorBinding};
+
+/// The action names `MoveBindings` reads by default, which the engine binds
+/// when the game has not
+const MOVE: &str = "move";
+const JUMP: &str = "jump";
+const DASH: &str = "dash";
 
 /// What a character wants to do this step. The movement presets read it;
 /// `MoveBindings` fills it from input, an AI or networking can write it
@@ -50,103 +58,136 @@ impl MoveIntent {
   }
 }
 
-/// Fill the entity's `MoveIntent` from the keyboard (and the first gamepad)
-/// every fixed step. A press is seen in the first fixed step after it, once,
-/// even in a frame that runs no fixed step (`Input`'s fixed view).
+/// Fill the entity's `MoveIntent` from one player's actions every fixed
+/// step: a 2D action moves (`move`), and two plain actions jump (`jump`)
+/// and dash (`dash`). Reading actions, the character follows the game's
+/// bindings, the player's rebinds and their saved overrides.
+///
+/// The engine binds `move`, `jump` and `dash` in the game group the first
+/// time a character reads one the game has not bound (see
+/// [`bind_default_actions`](Self::bind_default_actions)); a game binding
+/// them, before or after, replaces those defaults, and a player's saved
+/// override of one applies either way. A press is seen in the first fixed
+/// step after it, once, even in a frame that runs no fixed step (`Input`'s
+/// fixed view); the hold is read in every step.
 #[derive(Component, Debug, Clone, PartialEq)]
 #[non_exhaustive]
 #[require(MoveIntent)]
 pub struct MoveBindings {
-  pub left: Vec<KeyCode>,
-  pub right: Vec<KeyCode>,
-  pub up: Vec<KeyCode>,
-  pub down: Vec<KeyCode>,
-  pub jump: Vec<KeyCode>,
-  pub dash: Vec<KeyCode>,
-  /// Also read the first connected gamepad: the left stick and d-pad move,
-  /// South jumps, West dashes
-  pub gamepad: bool,
+  /// Whose devices it reads (player 0: the keyboard, the mouse and every
+  /// unassigned pad)
+  pub player: PlayerId,
+  /// A 2D action (`Actions::bind_vector`); each axis is read on its own,
+  /// so two keys held make a full diagonal (the presets clamp it)
+  pub move_action: Cow<'static, str>,
+  pub jump: Cow<'static, str>,
+  pub dash: Cow<'static, str>,
 }
 
 impl Default for MoveBindings {
-  /// WASD and the arrows move, Space jumps, Shift dashes, plus the gamepad.
+  /// Player 0's `move`, `jump` and `dash`
   fn default() -> Self {
-    Self {
-      left: vec![KeyCode::KeyA, KeyCode::ArrowLeft],
-      right: vec![KeyCode::KeyD, KeyCode::ArrowRight],
-      up: vec![KeyCode::KeyW, KeyCode::ArrowUp],
-      down: vec![KeyCode::KeyS, KeyCode::ArrowDown],
-      jump: vec![KeyCode::Space],
-      dash: vec![KeyCode::ShiftLeft, KeyCode::ShiftRight],
-      gamepad: true,
-    }
+    MoveBindings::for_player(PlayerId::ONE)
   }
 }
 
 impl MoveBindings {
-  pub fn with_left(mut self, keys: impl IntoIterator<Item = KeyCode>) -> Self {
-    self.left = keys.into_iter().collect();
+  /// `move`, `jump` and `dash` read from `player`'s devices
+  pub fn for_player(player: PlayerId) -> Self {
+    MoveBindings {
+      player,
+      move_action: Cow::Borrowed(MOVE),
+      jump: Cow::Borrowed(JUMP),
+      dash: Cow::Borrowed(DASH),
+    }
+  }
+
+  /// Read other actions: `move_action` a 2D action, `jump` and `dash`
+  /// plain ones. The game binds them (the engine binds only the default
+  /// names).
+  pub fn with_actions(
+    mut self,
+    move_action: impl Into<Cow<'static, str>>,
+    jump: impl Into<Cow<'static, str>>,
+    dash: impl Into<Cow<'static, str>>,
+  ) -> Self {
+    self.move_action = move_action.into();
+    self.jump = jump.into();
+    self.dash = dash.into();
     self
   }
 
-  pub fn with_right(mut self, keys: impl IntoIterator<Item = KeyCode>) -> Self {
-    self.right = keys.into_iter().collect();
-    self
+  /// Bind the engine's defaults for `move`, `jump` and `dash`, each only if
+  /// it is not bound yet: `move` to WASD, the arrows, the D-pad and the
+  /// left stick, `jump` to Space and the pad's South, `dash` to left Shift
+  /// and West. The engine calls it when a character first reads them; a
+  /// game calls it to list them on a settings screen before any character
+  /// exists.
+  pub fn bind_default_actions(actions: &mut Actions) {
+    if actions.index(MOVE).is_none() {
+      actions.bind_vector(
+        MOVE,
+        VectorBinding::wasd()
+          .and(VectorBinding::arrows())
+          .and(VectorBinding::dpad())
+          .with_stick(Stick::Left),
+      );
+    }
+    if actions.index(JUMP).is_none() {
+      actions.bind(
+        JUMP,
+        [
+          Binding::Key(KeyCode::Space),
+          Binding::Pad(GamepadButton::South),
+        ],
+      );
+    }
+    if actions.index(DASH).is_none() {
+      actions.bind(
+        DASH,
+        [
+          Binding::Key(KeyCode::ShiftLeft),
+          Binding::Pad(GamepadButton::West),
+        ],
+      );
+    }
   }
 
-  pub fn with_up(mut self, keys: impl IntoIterator<Item = KeyCode>) -> Self {
-    self.up = keys.into_iter().collect();
-    self
-  }
-
-  pub fn with_down(mut self, keys: impl IntoIterator<Item = KeyCode>) -> Self {
-    self.down = keys.into_iter().collect();
-    self
-  }
-
-  pub fn with_jump(mut self, keys: impl IntoIterator<Item = KeyCode>) -> Self {
-    self.jump = keys.into_iter().collect();
-    self
-  }
-
-  pub fn with_dash(mut self, keys: impl IntoIterator<Item = KeyCode>) -> Self {
-    self.dash = keys.into_iter().collect();
-    self
-  }
-
-  /// Ignore the gamepad (a second keyboard player, say).
-  pub fn keyboard_only(mut self) -> Self {
-    self.gamepad = false;
-    self
+  /// Whether it reads one of the default names in `missing`
+  fn reads_any(&self, missing: &[Option<&str>]) -> bool {
+    [&self.move_action, &self.jump, &self.dash]
+      .into_iter()
+      .any(|name| missing.contains(&Some(name.as_ref())))
   }
 }
 
-/// `FixedSet::Movement`: fill every bound `MoveIntent` from this step's input.
-pub fn read_move_bindings(input: Res<Input>, mut bound: Query<(&MoveBindings, &mut MoveIntent)>) {
+/// `FixedSet::Movement`: fill every bound `MoveIntent` from this step's
+/// input, first binding the engine's defaults where a character reads one
+/// the game has not bound.
+pub fn read_move_bindings(
+  mut input: ResMut<Input>,
+  mut bound: Query<(&MoveBindings, &mut MoveIntent)>,
+) {
+  // Only a missing default changes the actions (and marks `Input` changed)
+  let missing =
+    [MOVE, JUMP, DASH].map(|name| input.actions().index(name).is_none().then_some(name));
+  let missing = missing.as_slice();
+  if missing.iter().any(Option::is_some)
+    && bound
+      .iter()
+      .any(|(bindings, _)| bindings.reads_any(missing))
+  {
+    MoveBindings::bind_default_actions(input.actions_mut());
+  }
   for (bindings, mut intent) in &mut bound {
-    let down = |keys: &[KeyCode]| keys.iter().any(|&key| input.key_down(key));
-    let pressed = |keys: &[KeyCode]| keys.iter().any(|&key| input.key_pressed(key));
-    let pad = bindings.gamepad;
-    let held = |button| pad && input.gamepad_button_down(button);
-    let tapped = |button| pad && input.gamepad_button_pressed(button);
-    let axis = |negative: bool, positive: bool| {
-      f32::from(u8::from(positive)) - f32::from(u8::from(negative))
-    };
-    let (stick_x, stick_y) = if pad { input.left_stick() } else { (0.0, 0.0) };
-    let x = axis(
-      down(&bindings.left) || held(GamepadButton::DPadLeft),
-      down(&bindings.right) || held(GamepadButton::DPadRight),
-    ) + stick_x;
-    // Sticks report +Y up; the world is +Y down
-    let y = axis(
-      down(&bindings.up) || held(GamepadButton::DPadUp),
-      down(&bindings.down) || held(GamepadButton::DPadDown),
-    ) - stick_y;
+    let player = input.player(bindings.player);
+    // Actions report +Y up; the world is +Y down
+    let axes = player.action_axes(&bindings.move_action);
     intent.set_if_neq(MoveIntent {
-      direction: Vec2::new(x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0)),
-      jump_held: down(&bindings.jump) || held(GamepadButton::South),
-      jump_pressed: pressed(&bindings.jump) || tapped(GamepadButton::South),
-      dash_pressed: pressed(&bindings.dash) || tapped(GamepadButton::West),
+      direction: Vec2::new(axes.x, -axes.y),
+      jump_held: player.action_held(&bindings.jump),
+      jump_pressed: player.action_pressed(&bindings.jump),
+      dash_pressed: player.action_pressed(&bindings.dash),
     });
   }
 }
@@ -155,7 +196,7 @@ pub fn read_move_bindings(input: Res<Input>, mut bound: Query<(&MoveBindings, &m
 mod tests {
   use super::*;
   use crate::core::ecs::World;
-  use crate::core::input::InputEvent;
+  use crate::core::input::{Binding, InputEvent};
   use crate::core::systems::test_util::run;
 
   fn bound(world: &mut World) -> crate::core::ecs::Entity {
@@ -220,9 +261,11 @@ mod tests {
   #[test]
   fn rebound_keys_replace_the_defaults() {
     let mut world = world();
-    let e = world
-      .spawn(MoveBindings::default().with_jump([KeyCode::KeyK]))
-      .id();
+    world
+      .resource_mut::<Input>()
+      .actions_mut()
+      .bind("jump", [Binding::Key(KeyCode::KeyK)]);
+    let e = world.spawn(MoveBindings::default()).id();
     press(&mut world, KeyCode::Space);
     world.resource_mut::<Input>().begin_frame();
     world.resource_mut::<Input>().set_fixed_step(0);
@@ -234,6 +277,243 @@ mod tests {
     world.resource_mut::<Input>().set_fixed_step(0);
     run(&mut world, read_move_bindings);
     assert!(intent(&world, e).jump_pressed, "K does");
+  }
+
+  /// Platformer characters on a floor, played a frame (one fixed step at
+  /// 60 Hz, the game clock with it) at a time
+  struct Play {
+    world: World,
+    schedules: crate::core::schedule::EngineSchedules,
+    frames: u32,
+  }
+
+  impl Play {
+    fn new() -> Play {
+      let (mut world, schedules) = crate::core::gameplay::test_util::world(60);
+      crate::core::gameplay::test_util::floor(&mut world, 100.0);
+      Play {
+        world,
+        schedules,
+        frames: 0,
+      }
+    }
+
+    fn character(&mut self, x: f32, bindings: MoveBindings) -> crate::core::ecs::Entity {
+      let e = crate::core::gameplay::test_util::player(&mut self.world, x, 79.0);
+      self.world.entity_mut(e).insert((
+        crate::core::gameplay::PlatformerMovement::default(),
+        bindings,
+      ));
+      e
+    }
+
+    fn input(&mut self) -> crate::core::ecs::Mut<'_, Input> {
+      self.world.resource_mut::<Input>()
+    }
+
+    fn frame(&mut self, events: impl IntoIterator<Item = InputEvent>) {
+      let clock = f64::from(self.frames) / 60.0;
+      self.frames += 1;
+      let mut input = self.input();
+      for event in events {
+        input.queue(event);
+      }
+      input.begin_frame();
+      input.set_clock(clock, false);
+      input.set_fixed_step(0);
+      crate::core::gameplay::test_util::run(&mut self.world, &mut self.schedules, 1);
+      self.input().end_fixed_steps(true);
+    }
+
+    fn frames(&mut self, n: usize) {
+      for _ in 0..n {
+        self.frame([]);
+      }
+    }
+
+    fn velocity(&self, e: crate::core::ecs::Entity) -> Vec2 {
+      self
+        .world
+        .get::<crate::core::ecs::Velocity>(e)
+        .map_or(Vec2::ZERO, |v| v.as_vec2())
+    }
+
+    fn rising(&self, e: crate::core::ecs::Entity) -> bool {
+      self.velocity(e).y < -1.0
+    }
+  }
+
+  fn key(key: KeyCode, pressed: bool) -> InputEvent {
+    InputEvent::Key { key, pressed }
+  }
+
+  /// The game's `move`: I, K, J and L
+  fn ijkl() -> crate::core::input::VectorBinding {
+    crate::core::input::VectorBinding::keys(
+      KeyCode::KeyI,
+      KeyCode::KeyK,
+      KeyCode::KeyJ,
+      KeyCode::KeyL,
+    )
+  }
+
+  /// Whether holding `held` runs the character right (and letting go stops it)
+  fn runs_right(play: &mut Play, e: crate::core::ecs::Entity, held: KeyCode) -> bool {
+    play.frame([key(held, true)]);
+    play.frames(10);
+    let speed = play.velocity(e).x;
+    play.frame([key(held, false)]);
+    play.frames(20);
+    speed > 100.0
+  }
+
+  #[test]
+  fn a_rebound_jump_moves_the_character() {
+    let mut play = Play::new();
+    let e = play.character(0.0, MoveBindings::default());
+    play.frames(30);
+    play
+      .input()
+      .actions_mut()
+      .rebind("jump", 0, Binding::Key(KeyCode::KeyK));
+    play.frame([key(KeyCode::Space, true)]);
+    play.frame([]);
+    assert!(!play.rising(e), "Space no longer jumps");
+    play.frame([key(KeyCode::Space, false)]);
+    play.frames(30);
+    play.frame([key(KeyCode::KeyK, true)]);
+    play.frame([]);
+    assert!(play.rising(e), "K does");
+  }
+
+  #[test]
+  fn a_game_s_own_move_binding_replaces_the_default() {
+    // Bound before any character reads it: the engine's default never is
+    let mut play = Play::new();
+    play.input().actions_mut().bind_vector("move", ijkl());
+    let e = play.character(0.0, MoveBindings::default());
+    play.frames(30);
+    assert!(
+      !runs_right(&mut play, e, KeyCode::KeyD),
+      "D is not the game's"
+    );
+    assert!(runs_right(&mut play, e, KeyCode::KeyL));
+
+    // Bound after the engine's default: it replaces it
+    let mut play = Play::new();
+    let e = play.character(0.0, MoveBindings::default());
+    play.frames(30);
+    assert!(
+      runs_right(&mut play, e, KeyCode::KeyD),
+      "the engine's default"
+    );
+    play.input().actions_mut().bind_vector("move", ijkl());
+    assert!(!runs_right(&mut play, e, KeyCode::KeyD), "replaced");
+    assert!(runs_right(&mut play, e, KeyCode::KeyL));
+  }
+
+  #[test]
+  fn a_bound_character_buffers_its_jump_in_the_action_and_consumes_it() {
+    let mut play = Play::new();
+    let e = play.character(0.0, MoveBindings::default());
+    play.frames(30);
+    let ground = crate::core::gameplay::test_util::at(&play.world, e)
+      .translation
+      .y;
+    let tap = |play: &mut Play| {
+      play.frame([key(KeyCode::Space, true)]);
+      play.frame([key(KeyCode::Space, false)]);
+    };
+    tap(&mut play);
+    assert!(play.rising(e));
+    assert!(
+      !play.input().action_pressed_within("jump", 10.0),
+      "the jump took the press"
+    );
+    // Falling, about four frames above the floor: pressed before landing
+    let landing_in = |play: &Play| {
+      let y = crate::core::gameplay::test_util::at(&play.world, e)
+        .translation
+        .y;
+      (ground - y) / play.velocity(e).y * 60.0
+    };
+    while !(play.velocity(e).y > 0.0 && landing_in(&play) < 4.0) {
+      play.frame([]);
+    }
+    tap(&mut play);
+    assert!(!play.rising(e), "still in the air");
+    let jumped = (0..10).any(|_| {
+      play.frame([]);
+      play.rising(e)
+    });
+    assert!(jumped, "the buffered press jumps on landing");
+    assert!(!play.input().action_pressed_within("jump", 10.0));
+  }
+
+  #[test]
+  fn each_player_s_character_reads_its_own_pad() {
+    use crate::core::input::{GamepadButton, PlayerId, Stick};
+    let button = |pad, button, pressed| InputEvent::VirtualPadButton {
+      pad,
+      button,
+      pressed,
+    };
+    let mut play = Play::new();
+    let one = play.character(-60.0, MoveBindings::default());
+    let two = play.character(60.0, MoveBindings::for_player(PlayerId::TWO));
+    play.frame([
+      InputEvent::VirtualPadConnected(0),
+      InputEvent::VirtualPadConnected(1),
+    ]);
+    let second = play.input().pads().nth(1).expect("two pads");
+    play.input().assign_pad(second, PlayerId::TWO);
+    play.frames(30);
+
+    play.frame([button(1, GamepadButton::South, true)]);
+    play.frame([]);
+    assert!(
+      play.rising(two),
+      "player 1's pad jumps player 1's character"
+    );
+    assert!(!play.rising(one));
+    play.frame([button(1, GamepadButton::South, false)]);
+    play.frames(60);
+
+    play.frame([InputEvent::VirtualPadStick {
+      pad: 0,
+      stick: Stick::Left,
+      x: 1.0,
+      y: 0.0,
+    }]);
+    play.frames(10);
+    assert!(
+      play.velocity(one).x > 100.0,
+      "player 0's pad runs player 0's"
+    );
+    assert!(play.velocity(two).x.abs() < 1.0);
+    play.frame([button(0, GamepadButton::South, true)]);
+    play.frame([]);
+    assert!(play.rising(one) && !play.rising(two));
+  }
+
+  #[test]
+  fn a_saved_override_applies_whoever_binds_the_action() {
+    let saved = [("move/right".to_string(), vec!["Key:KeyP".to_string()])]
+      .into_iter()
+      .collect();
+    let mut play = Play::new();
+    play.input().actions_mut().load_saved(&saved);
+    let e = play.character(0.0, MoveBindings::default());
+    play.frames(30);
+    assert!(
+      runs_right(&mut play, e, KeyCode::KeyP),
+      "over the engine's default"
+    );
+    assert!(!runs_right(&mut play, e, KeyCode::KeyD));
+    // The game binding `move` later keeps the player's override
+    play.input().actions_mut().bind_vector("move", ijkl());
+    assert!(runs_right(&mut play, e, KeyCode::KeyP), "over the game's");
+    assert!(!runs_right(&mut play, e, KeyCode::KeyL));
   }
 
   #[test]

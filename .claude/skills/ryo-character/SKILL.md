@@ -1,8 +1,8 @@
 ---
 name: ryo-character
-description: Characters - the character controller, platformer and top-down movement presets, MoveIntent and key bindings, one-way platforms, triggers with pickups, kill zones, checkpoints and respawns, tile colliders and knockback.
+description: Characters - the character controller, platformer and top-down movement presets, MoveIntent and the movement actions, one-way platforms, triggers with pickups, kill zones, checkpoints and respawns, tile colliders and knockback.
 metadata:
-  version: 1.6.0
+  version: 1.7.0
 ---
 
 # Ryo2D Characters
@@ -118,16 +118,41 @@ Collider::rect(8.0, 96.0).one_way_towards(Vec2::NEG_X);  // stops what comes fro
 - `direction` is not clamped when written; the presets clamp it as they read it. `clamped_direction()` limits its length to 1 (the top-down preset: a diagonal is no faster, half a stick is half speed). `clamped_axes()` limits each axis to -1..1 on its own (the platformer: holding up or down while running keeps full speed). Both read a non-finite value as zero.
 - **Writing it yourself** (AI, networking, replays, cutscenes): set `direction` every step, and set a one-shot on the step it happens; the preset clears it once acted on. Write it in `update` or a `FixedUpdate` system; the preset reads it the same step.
 
-`MoveBindings` (brings a `MoveIntent`) fills the intent from the keyboard and the first gamepad every fixed step, before the presets. A press is seen once, in the first fixed step after it.
+`MoveBindings` (brings a `MoveIntent`) fills the intent from one player's named actions every fixed step, before the presets: a vector action moves, two plain actions jump and dash. Because it reads actions, the character follows the game's bindings, the player's rebinds and their saved overrides (`ryo-controller`). A press is seen once, in the first fixed step after it; the hold is read every step.
 
-| Field | Default | Builder |
+| Field | Default | Set with |
 |---|---|---|
-| `left`, `right`, `up`, `down` | A/←, D/→, W/↑, S/↓ | `with_left(keys)`, `with_right`, `with_up`, `with_down` |
-| `jump` | Space | `with_jump(keys)` |
-| `dash` | left and right Shift | `with_dash(keys)` |
-| `gamepad` | on: left stick and d-pad move, South jumps, West dashes | `keyboard_only()` |
+| `player: PlayerId` | `PlayerId::ONE` (player 0: the keyboard, the mouse and every unassigned pad) | `MoveBindings::for_player(PlayerId::TWO)` |
+| `move_action` | `"move"` (a vector action: each axis read on its own, so two keys make a full diagonal and the presets clamp it) | `with_actions(move, jump, dash)` |
+| `jump` | `"jump"` | `with_actions` |
+| `dash` | `"dash"` | `with_actions` |
 
-Bindings overwrite the whole intent every step, so a game that drives an entity's intent itself (a cutscene taking over the player) removes `MoveBindings` first. Two local players: give each its own keys and `keyboard_only()` on one.
+**The default actions:** the first time a character reads `move`, `jump` or `dash` and the game has not bound it, the engine binds it in the game group: `move` to WASD, the arrows, the D-pad and the left stick; `jump` to Space and the pad's South; `dash` to left Shift and West. Bind one yourself, before or after, and yours replaces the engine's; a player's saved override of one (`move/up`, `jump`) applies either way. A settings screen shown before any character exists calls `MoveBindings::bind_default_actions(ctx.actions())` so the rows are there. Names other than these three are the game's to bind (an unbound name reads nothing and warns once).
+
+```rust
+// WASD only (the arrows drive a menu), with a pad's D-pad and left stick
+ctx.actions().bind_vector(
+  "move",
+  VectorBinding::wasd().and(VectorBinding::dpad()).with_stick(Stick::Left),
+);
+// W jumps as well as Space and South
+ctx.actions().bind(
+  "jump",
+  [Binding::Key(KeyCode::Space), Binding::Key(KeyCode::KeyW), Binding::Pad(GamepadButton::South)],
+);
+ctx.world.spawn((
+  Transform::from_xy(100.0, 200.0),
+  Collider::rect(14.0, 26.0),
+  PlatformerMovement::default(),
+  MoveBindings::default(),
+));
+```
+
+**Local players:** each character reads its own player's devices: `MoveBindings::for_player(PlayerId::TWO)` reads the pad assigned to player 1 (`ctx.input.assign_pad`, or `join_on_press`; `ryo-controller`), with the same action names. Player 0 keeps the keyboard. Two players on one keyboard bind their own actions (`p1.move`, `p2.move`, …) and give each character `with_actions`.
+
+**The platformer's jump buffer** for a bound character is the player's action: it jumps on `action_pressed_within(jump, jump_buffer)` and consumes the action when it jumps or drops (`consume_action`), so game code reading the press after the jump sees it taken. Its hold stays (`jump_held` reads `action_held` every step), so a buffered jump is never cut by the consumption. A character whose intent is written directly buffers `jump_pressed` itself.
+
+Bindings overwrite the whole intent every step, so a game that drives an entity's intent itself (a cutscene taking over the player) removes `MoveBindings` first.
 
 ## `PlatformerMovement`
 

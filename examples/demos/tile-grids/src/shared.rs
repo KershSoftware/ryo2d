@@ -64,15 +64,18 @@ pub(crate) fn wasd(what: &str) -> Control {
   )
 }
 
-/// A character's keys: WASD moves (the arrows belong to the settings
-/// panel), Space jumps, and the first pad's left stick or D-pad moves and
-/// South jumps
-pub(crate) fn bindings() -> MoveBindings {
+/// A character's controls: WASD moves (the arrows belong to the settings
+/// panel), Space jumps, and a pad's left stick or D-pad moves and South
+/// jumps: the movement actions, with `move` bound to WASD in place of the
+/// arrows
+pub(crate) fn bindings(ctx: &mut SceneContext) -> MoveBindings {
+  ctx.actions().bind_vector(
+    "move",
+    VectorBinding::wasd()
+      .and(VectorBinding::dpad())
+      .with_stick(Stick::Left),
+  );
   MoveBindings::default()
-    .with_left([KeyCode::KeyA])
-    .with_right([KeyCode::KeyD])
-    .with_up([KeyCode::KeyW])
-    .with_down([KeyCode::KeyS])
 }
 
 /// Where WASD and the first pad's sticks point, each axis -1 to 1 (+Y
