@@ -423,11 +423,13 @@ cd examples/demos/controller
 cargo run
 ```
 
-This visualizes:
-- All button states (highlighted when pressed)
-- Stick positions (raw vs deadzone-applied)
-- Trigger values as progress bars
-- Button press history
+Its pages:
+- **Gamepad**: every button (highlighted when down), the sticks raw and after the deadzone, the triggers as bars, and the press history
+- **Players**: `join_on_press(4)`; each pad's first button press joins a player, and each player moves a coloured marker with its own `move` (player 1 has the keyboard)
+- **Vector and deadzone**: the right stick raw beside the deadzoned value and an `aim` vector action (I J K L and the right stick), with the deadzone circle at the deadzone in use; the slider is the player's own deadzone (`ctx.settings().set_stick_deadzone`, saved with `UserPreference::Deadzones`), C clears it
+- **Rumble**: Strong, Weak and Both buttons for each pad (and 1, 2, 3 for every pad), saying which pads cannot rumble (macOS, the web, virtual pads)
+
+Scripted, with numbered virtual pads: `RYO_DEMO_PAGE=2 RYO_HEADLESS=1 RYO_INPUT="20:pad1:South 30-90:pad1:LeftStick@1x0" RYO_CAPTURE_FRAMES=100 RYO_CAPTURE_EXIT=1 cargo run -p controller`.
 
 ## Supported Controllers
 

@@ -7,9 +7,16 @@
 //! - Connection status
 //!
 //! Works gracefully when no controller is connected. Runs on the demo-kit
-//! shell.
+//! shell. Further pages show players joining with pads, a vector action
+//! with the player's deadzone, and rumble.
+
+mod draw;
+mod players;
+mod rumble;
+mod vector;
 
 use demo_kit::prelude::*;
+use draw::{draw_circle_outline, draw_filled_circle};
 
 struct ControllerPage {
   button_history: Vec<String>,
@@ -23,6 +30,7 @@ struct ControllerPage {
   left_trigger: f32,
   right_trigger: f32,
   buttons_down: Vec<GamepadButton>,
+  deadzone: f32,
 }
 
 impl ControllerPage {
@@ -38,6 +46,7 @@ impl ControllerPage {
       left_trigger: 0.0,
       right_trigger: 0.0,
       buttons_down: Vec::new(),
+      deadzone: DEFAULT_STICK_DEADZONE,
     }
   }
 
@@ -72,6 +81,7 @@ impl DemoPage for ControllerPage {
     self.right_stick_raw = ctx.input.right_stick_raw();
     self.left_trigger = ctx.input.left_trigger();
     self.right_trigger = ctx.input.right_trigger();
+    self.deadzone = ctx.input.stick_deadzone();
 
     // Cache button states
     self.buttons_down.clear();
@@ -403,11 +413,11 @@ impl ControllerPage {
     let radius = 50.0;
 
     // Draw outer circle (background)
-    self.draw_circle_outline(ui, center_x, center_y, radius, Color::hex(0x444444));
+    draw_circle_outline(ui, center_x, center_y, radius, Color::hex(0x444444));
 
-    // Draw deadzone circle
-    let deadzone_radius = radius * 0.15; // 15% deadzone
-    self.draw_circle_outline(
+    // Draw the deadzone circle at the deadzone in use
+    let deadzone_radius = radius * self.deadzone;
+    draw_circle_outline(
       ui,
       center_x,
       center_y,
@@ -418,12 +428,12 @@ impl ControllerPage {
     // Draw raw position (red dot)
     let raw_x = center_x + raw.0 * radius;
     let raw_y = center_y + raw.1 * radius;
-    self.draw_filled_circle(ui, raw_x, raw_y, 4.0, Color::hex(0xFF4444));
+    draw_filled_circle(ui, raw_x, raw_y, 4.0, Color::hex(0xFF4444));
 
     // Draw processed position (green dot)
     let proc_x = center_x + processed.0 * radius;
     let proc_y = center_y + processed.1 * radius;
-    self.draw_filled_circle(ui, proc_x, proc_y, 6.0, Color::hex(0x44FF44));
+    draw_filled_circle(ui, proc_x, proc_y, 6.0, Color::hex(0x44FF44));
 
     // Draw center crosshair
     ui.draw_rect(
@@ -434,64 +444,6 @@ impl ControllerPage {
       Rect::new(center_x - 8.0, center_y - 1.0, 16.0, 2.0),
       Color::hex(0x666666),
     );
-  }
-
-  fn draw_circle_outline(&self, ui: &mut UiContext, cx: f32, cy: f32, radius: f32, color: Color) {
-    // Draw circle using line segments (approximation)
-    let segments = 24;
-    for i in 0..segments {
-      let angle1 = (i as f32 / segments as f32) * std::f32::consts::TAU;
-      let angle2 = ((i + 1) as f32 / segments as f32) * std::f32::consts::TAU;
-
-      let x1 = cx + angle1.cos() * radius;
-      let y1 = cy + angle1.sin() * radius;
-      let x2 = cx + angle2.cos() * radius;
-      let y2 = cy + angle2.sin() * radius;
-
-      // Draw line segment as thin rectangle
-      self.draw_line(ui, x1, y1, x2, y2, color);
-    }
-  }
-
-  fn draw_filled_circle(&self, ui: &mut UiContext, cx: f32, cy: f32, radius: f32, color: Color) {
-    // Simple filled circle approximation using rectangles
-    let steps = (radius * 2.0) as i32;
-    for dy in -steps..=steps {
-      let y = cy + dy as f32 / 2.0;
-      let half_width = (radius * radius - (dy as f32 / 2.0).powi(2)).sqrt();
-      if half_width > 0.0 {
-        ui.draw_rect(
-          Rect::new(cx - half_width, y - 0.5, half_width * 2.0, 1.0),
-          color,
-        );
-      }
-    }
-  }
-
-  fn draw_line(&self, ui: &mut UiContext, x1: f32, y1: f32, x2: f32, y2: f32, color: Color) {
-    let dx = x2 - x1;
-    let dy = y2 - y1;
-    let length = (dx * dx + dy * dy).sqrt();
-    if length < 0.01 {
-      return;
-    }
-
-    // Draw line as thin rectangle
-    let angle = dy.atan2(dx);
-    let thickness = 1.5;
-
-    // Calculate perpendicular offset for thickness
-    let perp_x = -angle.sin() * thickness / 2.0;
-    let perp_y = angle.cos() * thickness / 2.0;
-
-    // Draw as a series of small rectangles along the line
-    let steps = (length / 2.0).ceil() as i32;
-    for i in 0..steps {
-      let t = i as f32 / steps as f32;
-      let x = x1 + dx * t;
-      let y = y1 + dy * t;
-      ui.draw_rect(Rect::new(x + perp_x, y + perp_y, 2.0, 2.0), color);
-    }
   }
 
   fn draw_button_indicator(&self, ui: &mut UiContext, x: f32, y: f32, label: &str, pressed: bool) {
@@ -541,6 +493,12 @@ impl ControllerPage {
 fn main() {
   Demo::new("Controller")
     .resolution(800, 600)
+    // The deadzone page's slider is the player's own deadzone, kept in
+    // system.json
+    .configure(|b| b.with_user_preferences([UserPreference::Deadzones]))
     .page(ControllerPage::new)
+    .page(players::PlayersPage::default)
+    .page(vector::VectorPage::default)
+    .page(rumble::RumblePage::default)
     .run();
 }
