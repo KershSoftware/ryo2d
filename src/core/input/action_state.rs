@@ -161,7 +161,8 @@ impl Input {
   /// player 0's devices, and not consumed since (`player` reads the
   /// others). A press this frame counts in every fixed step, not only the
   /// first; a paused game clock does not age a press, and a press made
-  /// while it is paused is not kept.
+  /// while it is paused is not kept. It reads false while `block_all` is
+  /// on, and the press is still there once unblocked.
   pub fn action_pressed_within(&self, name: &str, seconds: f32) -> bool {
     self.action_pressed_within_in(name, Group::Player(0), seconds)
   }
@@ -261,7 +262,9 @@ impl Input {
     let (Some(player), Some(state)) = (player_of(group), self.actions.state(index)) else {
       return false;
     };
-    if !self.actions.enabled_at(index) || state.press_taken[player] {
+    // A buffered press is input like the rest: hidden while blocked (the
+    // console or a modal opened just after it), and kept for after
+    if !self.actions.enabled_at(index) || state.press_taken[player] || self.keys_blocked() {
       return false;
     }
     (!state.unbuffered[player] && self.action_pressed_at(index, group, OneShots::Frame))
@@ -430,7 +433,7 @@ mod tests {
       ],
     );
     let pads: Vec<PadId> = input.pads().collect();
-    input.assign_pad(pads[1], PlayerId::TWO);
+    input.assign_pad(pads[1], PlayerId(1));
     input
   }
 
@@ -479,7 +482,7 @@ mod tests {
     assert!(!input.action_held("move") && !input.action_pressed("move/right"));
     assert_eq!(input.action_vector("move"), Vec2::ZERO);
     assert_eq!(input.action_value("move"), 0.0);
-    assert!(!input.player(PlayerId::ONE).action_held("jump"));
+    assert!(!input.player(PlayerId(0)).action_held("jump"));
     assert!(
       input.action_pressed("driving.throttle"),
       "another group reads"
@@ -571,7 +574,7 @@ mod tests {
     assert!(input.action_released("jump"), "released once");
     assert!(!input.action_held("jump"));
     assert!(
-      !input.player(PlayerId::TWO).action_released("jump"),
+      !input.player(PlayerId(1)).action_released("jump"),
       "player 1 held nothing"
     );
     input.set_fixed_step(0);
@@ -619,8 +622,20 @@ mod tests {
     );
     frame(&mut input, vec![]);
     input.actions_mut().set_group_enabled("game", false);
-    assert!(input.player(PlayerId::TWO).action_released("jump"));
+    assert!(input.player(PlayerId(1)).action_released("jump"));
     assert!(!input.action_released("jump"));
+  }
+
+  #[test]
+  fn a_buffered_press_reads_nothing_while_input_is_blocked() {
+    let mut input = two_players();
+    frame_at(&mut input, 10.0, vec![key(KeyCode::Space, true)]);
+    frame_at(&mut input, 10.02, vec![key(KeyCode::Space, false)]);
+    // The console opens just after the press
+    input.block_all();
+    assert!(!input.action_pressed_within("jump", 0.1));
+    input.unblock();
+    assert!(input.action_pressed_within("jump", 0.1), "kept for after");
   }
 
   #[test]
@@ -697,10 +712,10 @@ mod tests {
     );
     input.consume_action("jump");
     assert!(!input.action_pressed("jump") && !input.action_pressed_within("jump", 0.1));
-    let two = input.player(PlayerId::TWO);
+    let two = input.player(PlayerId(1));
     assert!(two.action_pressed("jump") && two.action_pressed_within("jump", 0.1));
-    input.player_mut(PlayerId::TWO).consume_action("jump");
-    let two = input.player(PlayerId::TWO);
+    input.player_mut(PlayerId(1)).consume_action("jump");
+    let two = input.player(PlayerId(1));
     assert!(!two.action_pressed("jump") && !two.action_pressed_within("jump", 0.1));
   }
 
@@ -715,7 +730,7 @@ mod tests {
     for _ in 0..3 {
       assert!(!input.action_pressed("jmup"));
       assert!(!input.action_held("jmup"));
-      assert_eq!(input.player(PlayerId::TWO).action_value("jmup"), 0.0);
+      assert_eq!(input.player(PlayerId(1)).action_value("jmup"), 0.0);
       frame(&mut input, vec![]);
     }
     assert_eq!(log.warnings().len(), 1, "{:?}", log.warnings());
