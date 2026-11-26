@@ -672,6 +672,9 @@ struct Entry {
   /// A vector direction's half (up and right positive, down and left
   /// negative): a whole stick axis bound to it reads as that half
   sense: Option<AxisSign>,
+  /// Bound by the engine's defaults and never by the game: a rebind's
+  /// swap prefers the game's own actions over it
+  engine: bool,
   /// What `Input` keeps for it from frame to frame, per player
   state: ActionState,
 }
@@ -717,6 +720,8 @@ pub struct Actions {
   warned_ui_off: bool,
   /// Names `rebind` was given that were never bound, warned once each
   warned_rebind: Vec<String>,
+  /// The engine's defaults are being bound (`with_engine_defaults`)
+  binding_engine: bool,
   /// Moves with every change to the actions or their bindings (unique
   /// across every `Actions`; 0 for one never changed)
   revision: u64,
@@ -749,6 +754,7 @@ impl Actions {
         }
         let entry = &mut self.entries[index];
         entry.shape = Shape::Plain;
+        entry.engine = self.binding_engine;
         let mut defaults = defaults;
         entry.fit_all(&mut defaults);
         // Bindings changed this session (rebound, set or loaded) stay
@@ -780,6 +786,7 @@ impl Actions {
           current,
           shape: Shape::Plain,
           sense: None,
+          engine: self.binding_engine,
           state: ActionState::default(),
         });
         self.entries.len() - 1
@@ -869,6 +876,7 @@ impl Actions {
     match self.entries.iter().position(|entry| entry.name == name) {
       Some(index) => {
         let entry = &mut self.entries[index];
+        entry.engine = self.binding_engine;
         entry.defaults.clear();
         if !entry.current.is_empty() {
           entry.current.clear();
@@ -884,6 +892,7 @@ impl Actions {
           current: Vec::new(),
           shape: Shape::Plain,
           sense: None,
+          engine: self.binding_engine,
           state: ActionState::default(),
         });
         self.entries.len() - 1
@@ -990,8 +999,11 @@ impl Actions {
     }
   }
 
-  /// Bind `binding` in `slot` (appending past the end). If another action in
-  /// the same group has it, the two swap; returns that action's name. A
+  /// Bind `binding` in `slot` (appending past the end). Every other action
+  /// in the same group that has it loses it, and one of them takes the
+  /// binding `slot` held: the first the game bound itself, else the first
+  /// engine default (`move/*`, `jump`, `dash`) the game never bound.
+  /// Returns that action's name. A
   /// vector or 1D action rebinds by its parts (`rebind("move/up", ..)`): the
   /// action itself has no slots, and rebinding it does nothing. A name never
   /// bound does nothing and warns once, naming the closest bound action.
@@ -1018,21 +1030,35 @@ impl Actions {
     let binding = self.entries[index].fit(binding);
     let group = Self::group(name);
     let old = self.entries[index].current.get(slot).copied();
-    let mut swapped = None;
+    // Every other action in the group holding the binding loses it; the old
+    // binding goes to one of them, the game's own before an engine default
+    // the game never bound (a game reading its own `right` does not read
+    // `move/right`)
+    let holder = |entry: &Entry| entry.current.contains(&binding);
+    let in_group =
+      |other: usize, entry: &Entry| other != index && Self::group(&entry.name) == group;
+    let swapped = self
+      .entries
+      .iter()
+      .enumerate()
+      .filter(|&(other, entry)| in_group(other, entry) && holder(entry))
+      .min_by_key(|&(other, entry)| (entry.engine, other))
+      .map(|(other, entry)| (other, entry.name.clone()));
+    let mut losers = Vec::new();
     for (other, entry) in self.entries.iter_mut().enumerate() {
-      if other == index || Self::group(&entry.name) != group {
+      if old == Some(binding) || !in_group(other, entry) || !holder(entry) {
         continue;
       }
-      if let Some(at) = entry.current.iter().position(|b| *b == binding) {
-        match old {
-          Some(old) => entry.current[at] = entry.fit(old),
-          None => {
-            entry.current.remove(at);
-          }
-        }
-        swapped = Some((other, entry.name.clone()));
-        break;
+      let takes = swapped.as_ref().is_some_and(|(taker, _)| *taker == other);
+      match (
+        old.map(|old| entry.fit(old)),
+        entry.current.iter().position(|b| *b == binding),
+      ) {
+        (Some(old), Some(at)) if takes && !entry.current.contains(&old) => entry.current[at] = old,
+        _ => {}
       }
+      entry.current.retain(|b| *b != binding);
+      losers.push(other);
     }
     let current = &mut self.entries[index].current;
     if slot < current.len() {
@@ -1041,7 +1067,7 @@ impl Actions {
       current.push(binding);
     }
     self.sync_saved(index);
-    if let Some((other, _)) = swapped {
+    for other in losers {
       self.sync_saved(other);
     }
     self.dirty = true;
@@ -1233,6 +1259,7 @@ impl Actions {
   /// override stays)
   pub(crate) fn with_engine_defaults() -> Actions {
     let mut actions = Actions::with_ui_defaults();
+    actions.binding_engine = true;
     actions
       .bind_vector(
         "move",
@@ -1256,6 +1283,7 @@ impl Actions {
           Binding::Pad(GamepadButton::West),
         ],
       );
+    actions.binding_engine = false;
     actions
   }
 
@@ -1270,7 +1298,10 @@ impl Actions {
     };
     let key = Binding::Key;
     let pad = Binding::Pad;
-    let mut actions = Actions::default();
+    let mut actions = Actions {
+      binding_engine: true,
+      ..Actions::default()
+    };
     actions
       .bind(
         "ui.up",
@@ -1319,6 +1350,7 @@ impl Actions {
         "ui.tab_prev",
         [key(KeyCode::KeyQ), pad(GamepadButton::LeftBumper)],
       );
+    actions.binding_engine = false;
     actions
   }
 
@@ -1433,6 +1465,79 @@ mod tests {
     assert_eq!(actions.bindings("dash"), &[Binding::Key(KeyCode::Space)]);
     assert!(actions.take_dirty());
     assert!(!actions.take_dirty());
+  }
+
+  #[test]
+  fn a_rebind_swaps_with_the_game_s_own_action_not_an_engine_default() {
+    // The game reads its own left and right; the engine's move/* also hold
+    // A and D in the game group
+    let mut actions = Actions::with_engine_defaults();
+    actions.bind("left", [Binding::Key(KeyCode::KeyA)]);
+    actions.bind("right", [Binding::Key(KeyCode::KeyD)]);
+    let swapped = actions.rebind("left", 0, Binding::Key(KeyCode::KeyD));
+    assert_eq!(swapped.as_deref(), Some("right"));
+    assert_eq!(actions.bindings("left"), &[Binding::Key(KeyCode::KeyD)]);
+    assert_eq!(actions.bindings("right"), &[Binding::Key(KeyCode::KeyA)]);
+    // No other action in the group keeps D
+    let holders: Vec<&str> = actions
+      .names()
+      .filter(|name| Actions::group(name) == "game")
+      .filter(|name| {
+        actions
+          .bindings(name)
+          .contains(&Binding::Key(KeyCode::KeyD))
+      })
+      .collect();
+    assert_eq!(holders, ["left"]);
+  }
+
+  #[test]
+  fn a_rebind_takes_the_binding_from_every_action_that_had_it() {
+    let mut actions = Actions::with_engine_defaults();
+    actions.bind("launch", [Binding::Key(KeyCode::Space)]);
+    actions.bind("continue", [Binding::Key(KeyCode::Space)]);
+    actions.bind("pause", [Binding::Key(KeyCode::KeyP)]);
+    let swapped = actions.rebind("pause", 0, Binding::Key(KeyCode::Space));
+    // The first of the game's own actions takes P
+    assert_eq!(swapped.as_deref(), Some("launch"));
+    assert_eq!(actions.bindings("launch"), &[Binding::Key(KeyCode::KeyP)]);
+    assert!(actions.bindings("continue").is_empty());
+    assert_eq!(
+      actions.bindings("jump"),
+      &[Binding::Pad(GamepadButton::South)]
+    );
+    assert_eq!(actions.bindings("pause"), &[Binding::Key(KeyCode::Space)]);
+  }
+
+  #[test]
+  fn a_rebind_swaps_with_an_engine_default_when_only_it_collides() {
+    // A game on the presets with its own fire: jump is the engine's
+    let mut actions = Actions::with_engine_defaults();
+    actions.bind("fire", [Binding::Key(KeyCode::KeyF)]);
+    let swapped = actions.rebind("fire", 0, Binding::Key(KeyCode::Space));
+    assert_eq!(swapped.as_deref(), Some("jump"));
+    assert_eq!(
+      actions.bindings("jump"),
+      &[
+        Binding::Key(KeyCode::KeyF),
+        Binding::Pad(GamepadButton::South)
+      ]
+    );
+    assert_eq!(actions.bindings("fire"), &[Binding::Key(KeyCode::Space)]);
+  }
+
+  #[test]
+  fn an_engine_default_the_game_binds_is_the_game_s_own() {
+    // K on move/up (bound first, by the engine, only set by the player)
+    // and on jump, which the game binds itself
+    let mut actions = Actions::with_engine_defaults();
+    actions.set_bindings("move/up", vec![Binding::Key(KeyCode::KeyK)]);
+    actions.bind("jump", [Binding::Key(KeyCode::KeyK)]);
+    actions.bind("roll", [Binding::Key(KeyCode::KeyR)]);
+    let swapped = actions.rebind("roll", 0, Binding::Key(KeyCode::KeyK));
+    assert_eq!(swapped.as_deref(), Some("jump"));
+    assert_eq!(actions.bindings("jump"), &[Binding::Key(KeyCode::KeyR)]);
+    assert!(actions.bindings("move/up").is_empty());
   }
 
   #[test]
