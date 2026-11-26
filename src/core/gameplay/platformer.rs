@@ -214,6 +214,9 @@ pub struct PlatformerState {
   /// (the run aims past it) until landing, a wall it runs into, a wall
   /// jump or a dash
   pub(crate) inherited: f32,
+  /// The game clock (`Input`'s) when a kill zone last put the character
+  /// back: a bound character's buffered press from before it is not its
+  pub(crate) respawned_at: Option<f64>,
 }
 
 impl Default for PlatformerState {
@@ -235,6 +238,7 @@ impl Default for PlatformerState {
       dash_direction: Vec2::ZERO,
       floor_speed: 0.0,
       inherited: 0.0,
+      respawned_at: None,
     }
   }
 }
@@ -298,6 +302,10 @@ type Mover = (
   Option<&'static Knockback>,
   Option<&'static MoveBindings>,
 );
+
+/// Seconds under a frame: a press in the respawn's own frame is timed at
+/// the respawn's clock, and is before it
+const RESPAWN_EPSILON: f32 = 1e-4;
 
 /// The entities `platformer_movement` already warned about, per warning
 /// (one warning does not silence another), and the jump presses its step
@@ -392,7 +400,16 @@ pub fn platformer_movement(
     state.buffer = match bound {
       Some((bindings, input)) => {
         let player = input.player(bindings.player);
-        if player.action_pressed_within(&bindings.jump, settings.jump_buffer) {
+        // A press made before a respawn stays the player's (another of its
+        // characters may use it), but this character does not jump on it
+        let window = match state.respawned_at {
+          Some(at) => {
+            let since = (input.clock() - at) as f32 - RESPAWN_EPSILON;
+            settings.jump_buffer.min(since)
+          }
+          None => settings.jump_buffer,
+        };
+        if window >= 0.0 && player.action_pressed_within(&bindings.jump, window) {
           settings.jump_buffer.max(dt)
         } else {
           0.0

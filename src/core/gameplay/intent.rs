@@ -438,6 +438,14 @@ mod tests {
       play.frame([]);
       assert!(!play.rising(e), "the press before the pit does not jump");
     }
+    assert!(
+      play.input().action_pressed_within("jump", 10.0),
+      "the player's press stays for its other characters"
+    );
+    // A press after the respawn jumps
+    play.frame([key(KeyCode::Space, true)]);
+    play.frame([key(KeyCode::Space, false)]);
+    assert!(play.rising(e));
   }
 
   #[test]

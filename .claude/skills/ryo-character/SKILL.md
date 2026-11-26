@@ -171,7 +171,7 @@ for (x, (move_action, jump, dash)) in [
 }
 ```
 
-**The platformer's jump buffer** for a bound character is the player's action: it jumps on `action_pressed_within(jump, jump_buffer)` and consumes the action when it jumps or drops (`consume_action`), so game code reading the press after the jump sees it taken. Its hold stays (`jump_held` reads `action_held` every step), so a buffered jump is never cut by the consumption. Two characters on one player both jump on one press (the press is consumed after both read it), and a kill zone's respawn consumes it, so a press made falling into a pit does not jump on arrival. A character whose intent is written directly buffers `jump_pressed` itself.
+**The platformer's jump buffer** for a bound character is the player's action: it jumps on `action_pressed_within(jump, jump_buffer)` and consumes the action when it jumps or drops (`consume_action`), so game code reading the press after the jump sees it taken. Its hold stays (`jump_held` reads `action_held` every step), so a buffered jump is never cut by the consumption. Two characters on one player both jump on one press (the press is consumed after both read it), and a kill zone's respawn makes the character ignore a press made before it, so a press made falling into a pit does not jump on arrival (the press stays the player's, for its other characters). A character whose intent is written directly buffers `jump_pressed` itself.
 
 Bindings overwrite the whole intent every step, so a game that drives an entity's intent itself (a cutscene taking over the player) removes `MoveBindings` first.
 

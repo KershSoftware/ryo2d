@@ -179,6 +179,11 @@ impl Input {
     self.consume_action_of(name, 0);
   }
 
+  /// The game clock the buffered presses are timed by, in seconds
+  pub(crate) fn clock(&self) -> f64 {
+    self.clock
+  }
+
   /// The game clock, set by the engine each frame after `begin_frame`
   pub(crate) fn set_clock(&mut self, seconds: f64, paused: bool) {
     self.clock = seconds;

@@ -12,7 +12,7 @@ use crate::core::ecs::pooling::{disable_descendants, enable_descendants};
 use crate::core::ecs::{
   Added, Allow, ChildOf, Commands, Component, DetectChangesMut, Disabled, Entity, EntityHashSet,
   Floor, GlobalTransform, Has, Knockback, Local, MessageReader, MessageWriter, Or, Query, Res,
-  ResMut, Transform, Vec2, Velocity, With, World,
+  Transform, Vec2, Velocity, With, World,
 };
 use crate::core::input::Input;
 use crate::core::physics::{AngularVelocity, Collider, RigidBody, TriggerEntered};
@@ -278,7 +278,7 @@ pub(crate) fn apply_kill_zones(
   zones: Query<&KillZone>,
   colliders: Colliders,
   mut actors: Query<Respawned>,
-  mut input: Option<ResMut<Input>>,
+  input: Option<Res<Input>>,
   mut killed: MessageWriter<Killed>,
   mut commands: Commands,
 ) {
@@ -334,15 +334,14 @@ pub(crate) fn apply_kill_zones(
         }
         if let Some(mut state) = platformer {
           state.reset();
+          // A jump pressed on the way into the zone does not jump on
+          // arrival; the press stays the player's, for its other characters
+          if bindings.is_some() {
+            state.respawned_at = input.as_deref().map(Input::clock);
+          }
         }
         if let Some(mut state) = top_down {
           state.reset();
-        }
-        // A jump pressed on the way into the zone does not jump on arrival
-        if let (Some(bindings), Some(input)) = (bindings, input.as_deref_mut()) {
-          input
-            .player_mut(bindings.player)
-            .consume_action(&bindings.jump);
         }
       }
       Err(_) if zone.despawn => {
