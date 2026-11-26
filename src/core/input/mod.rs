@@ -292,6 +292,7 @@ impl Input {
     self.consumed_pulls.clear();
     self.fixed_step = None;
     self.block = InputBlock::None;
+    self.pads.refresh_digital_if_stale();
     // The queue keeps its capacity: a steady stream of events allocates nothing
     let mut pending = std::mem::take(&mut self.pending);
     for event in pending.drain(..) {

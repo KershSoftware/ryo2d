@@ -221,6 +221,9 @@ pub(super) struct Pads {
   pub(super) deadzones: Deadzones,
   /// A fixed step is running: releases `assign` makes wait for the next
   pub(super) in_step: bool,
+  /// The deadzones changed in a fixed step: the digital directions and
+  /// pulls follow at the next frame's start
+  digital_stale: bool,
 }
 
 impl Pads {
@@ -668,17 +671,37 @@ impl Pads {
   /// Read every pad's sticks and triggers again with new deadzones, and
   /// their digital directions and pulls with them (a held stick that the
   /// new deadzone takes below 0.4 is released, one it takes past 0.5
-  /// pressed)
+  /// pressed). In a fixed step, whose readers may have run, the digital
+  /// side waits for the next frame's start, so each view sees the press or
+  /// release once, as an event arriving then
   pub(super) fn set_deadzones(&mut self, deadzones: Deadzones) {
     self.deadzones = deadzones;
-    for index in 0..self.list.len() {
-      let pad = &mut self.list[index];
+    for pad in &mut self.list {
       for (stick, &(x, y)) in pad.sticks.iter_mut().zip(&pad.raw) {
         *stick = apply_deadzone(x, y, deadzones.stick);
       }
       for (trigger, &raw) in pad.triggers.iter_mut().zip(&pad.raw_triggers) {
         *trigger = apply_trigger_deadzone(raw, deadzones.trigger);
       }
+    }
+    if self.in_step {
+      self.digital_stale = true;
+    } else {
+      self.refresh_digital();
+    }
+  }
+
+  /// Bring the digital directions and pulls in line with the deadzoned
+  /// values (after a deadzone change in a fixed step, at the frame's start)
+  pub(super) fn refresh_digital_if_stale(&mut self) {
+    if std::mem::take(&mut self.digital_stale) {
+      self.refresh_digital();
+    }
+  }
+
+  fn refresh_digital(&mut self) {
+    for index in 0..self.list.len() {
+      let pad = &self.list[index];
       if !pad.connected {
         continue;
       }

@@ -713,4 +713,50 @@ mod tests {
     input.set_stick_deadzone(0.0);
     assert!(input.stick_direction_pressed(right) && input.stick_direction_down(right));
   }
+
+  #[test]
+  fn a_deadzone_changed_in_a_fixed_step_moves_the_digital_reads_once_for_each_view() {
+    let mut input = Input::new();
+    input.actions_mut().bind(
+      "right",
+      [Binding::Stick(StickDirection {
+        stick: Stick::Left,
+        direction: Direction::Right,
+      })],
+    );
+    let stick = |x| InputEvent::PadStick {
+      stick: Stick::Left,
+      x,
+      y: 0.0,
+    };
+    frame(&mut input, vec![stick(0.6)]);
+    input.set_fixed_step(0);
+    input.end_fixed_steps(true);
+    frame(&mut input, vec![]);
+    // The game changes the deadzone in a step, after the step's readers ran
+    input.set_fixed_step(0);
+    assert!(input.action_held("right"));
+    input.set_stick_deadzone(0.5);
+    assert!(input.left_stick().0 < 0.25, "the analogue read moves at once");
+    input.set_fixed_step(1);
+    input.end_fixed_steps(true);
+    frame(&mut input, vec![]);
+    assert!(input.action_released("right"), "the frame view sees it");
+    input.set_fixed_step(0);
+    assert!(
+      input.action_released("right"),
+      "and so does the next frame's first step"
+    );
+    input.end_fixed_steps(true);
+    frame(&mut input, vec![]);
+    assert!(!input.action_released("right"), "once");
+    // And a press the same way
+    input.set_fixed_step(0);
+    input.set_stick_deadzone(0.0);
+    input.end_fixed_steps(true);
+    frame(&mut input, vec![]);
+    assert!(input.action_pressed("right"));
+    input.set_fixed_step(0);
+    assert!(input.action_pressed("right"));
+  }
 }
