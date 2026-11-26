@@ -1118,9 +1118,10 @@ impl Scene for GameScene {
     }
 
     // Pause (only if pause was released since last pause)
-    // Consume it so the press does not cascade to the pause overlay
+    // Take the press and its keys so the pause menu's back (the same key)
+    // does not close it in the frame it opens
     if self.escape_was_released && ctx.input.action_pressed("pause") {
-      ctx.input.consume_action("pause");
+      ctx.input.consume_action_and_bindings("pause");
       self.escape_was_released = false;
       return SceneAction::Push(Box::new(PauseScene::new(self.score, self.high_score)));
     }
