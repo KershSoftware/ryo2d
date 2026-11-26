@@ -1,4 +1,5 @@
 use super::devices::{IN_USE, STICK_DIGITAL_PRESS, STICK_DIGITAL_RELEASE, apply_deadzone};
+use super::players::PLAYERS;
 use super::*;
 
 /// How many numbered virtual pads scripted and headless input can drive
@@ -84,6 +85,8 @@ enum PadSource {
 pub(super) struct Pad {
   source: PadSource,
   connected: bool,
+  /// The player it is assigned to; unassigned pads are player 0's
+  owner: Option<u8>,
   pub(super) name: String,
   buttons: Edges<GamepadButton>,
   dirs: Edges<StickDirection>,
@@ -93,19 +96,73 @@ pub(super) struct Pad {
   pub(super) triggers: [f32; 2],
 }
 
-/// Every pad seen, by `PadId`, and the state the `gamepad_*` reads see: every
-/// connected pad's buttons and stick directions together, the sticks of the
-/// pad whose stick was last pushed past half, the triggers of the pad whose
-/// trigger was
+impl Pad {
+  /// The player its input reaches
+  fn player(&self) -> u8 {
+    self.owner.unwrap_or(0)
+  }
+}
+
+/// Which pads a combined view covers: every pad (the UI's), or one
+/// player's (player 0's are its own and every unassigned pad)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Group {
+  Every,
+  Player(u8),
+}
+
+impl Group {
+  /// Whether the keyboard and mouse are in it (player 0's devices)
+  pub(super) fn has_keyboard(self) -> bool {
+    matches!(self, Group::Every | Group::Player(0))
+  }
+}
+
+/// A group's pads together: buttons and stick directions down while any of
+/// them holds one, the last used, and the pads its sticks and triggers read
+#[derive(Debug, Default)]
+pub(super) struct Combined {
+  pub(super) buttons: Edges<GamepadButton>,
+  pub(super) dirs: Edges<StickDirection>,
+  last_used: Option<PadId>,
+  stick_pad: Option<PadId>,
+  trigger_pad: Option<PadId>,
+}
+
+impl Combined {
+  fn end_frame(&mut self) {
+    self.buttons.end_frame();
+    self.dirs.end_frame();
+  }
+
+  fn end_fixed(&mut self) {
+    self.buttons.end_fixed();
+    self.dirs.end_fixed();
+  }
+
+  /// Stop following a pad that left the group
+  fn forget(&mut self, id: PadId) {
+    for chosen in [
+      &mut self.last_used,
+      &mut self.stick_pad,
+      &mut self.trigger_pad,
+    ] {
+      if *chosen == Some(id) {
+        *chosen = None;
+      }
+    }
+  }
+}
+
+/// Every pad seen, by `PadId`, and the combined views over them: every
+/// connected pad's (the UI's and the raw capture's), and each player's
+/// (`Input`'s own `gamepad_*` reads are player 0's)
 #[derive(Debug, Default)]
 pub(super) struct Pads {
   /// Indexed by `PadId`; a pad that disconnects keeps its place
   pub(super) list: Vec<Pad>,
-  pub(super) buttons: Edges<GamepadButton>,
-  pub(super) dirs: Edges<StickDirection>,
-  last_used: Option<PadId>,
-  pub(super) stick_pad: Option<PadId>,
-  pub(super) trigger_pad: Option<PadId>,
+  pub(super) every: Combined,
+  pub(super) players: [Combined; PLAYERS as usize],
 }
 
 impl Pads {
@@ -118,24 +175,82 @@ impl Pads {
       .map(|(index, pad)| (PadId(index), pad))
   }
 
-  fn is_connected(&self, id: PadId) -> bool {
+  pub(super) fn connected_ids(&self) -> impl Iterator<Item = PadId> + '_ {
+    self.connected().map(|(id, _)| id)
+  }
+
+  pub(super) fn is_connected(&self, id: PadId) -> bool {
     self.list.get(id.0).is_some_and(|pad| pad.connected)
   }
 
-  /// The last used pad, else the first connected
-  pub(super) fn primary(&self) -> Option<PadId> {
-    self
-      .last_used
-      .filter(|&id| self.is_connected(id))
-      .or_else(|| self.connected().next().map(|(id, _)| id))
+  /// Whether a pad (connected or not) belongs to the group
+  pub(super) fn in_group(&self, id: PadId, group: Group) -> bool {
+    self.list.get(id.0).is_some_and(|pad| match group {
+      Group::Every => true,
+      Group::Player(player) => pad.player() == player,
+    })
   }
 
-  /// The pad an analogue read follows: `chosen` while it is connected, else
-  /// the primary pad
-  pub(super) fn analogue(&self, chosen: Option<PadId>) -> Option<&Pad> {
+  pub(super) fn combined(&self, group: Group) -> &Combined {
+    match group {
+      Group::Every => &self.every,
+      Group::Player(player) => &self.players[usize::from(player).min(self.players.len() - 1)],
+    }
+  }
+
+  fn combined_mut(&mut self, group: Group) -> &mut Combined {
+    match group {
+      Group::Every => &mut self.every,
+      Group::Player(player) => {
+        let last = self.players.len() - 1;
+        &mut self.players[usize::from(player).min(last)]
+      }
+    }
+  }
+
+  /// The groups a pad's input reaches: every pad's, and its player's
+  fn groups_of(&self, id: PadId) -> [Group; 2] {
+    let player = self.list.get(id.0).map_or(0, Pad::player);
+    [Group::Every, Group::Player(player)]
+  }
+
+  pub(super) fn owner(&self, id: PadId) -> Option<u8> {
+    self.list.get(id.0).and_then(|pad| pad.owner)
+  }
+
+  pub(super) fn player_of(&self, id: PadId) -> u8 {
+    self.list.get(id.0).map_or(0, Pad::player)
+  }
+
+  /// Whether any pad, connected or gone, is assigned to the player
+  pub(super) fn has_owner(&self, player: u8) -> bool {
+    self.list.iter().any(|pad| pad.owner == Some(player))
+  }
+
+  /// The group's last used pad, else its first connected
+  pub(super) fn primary(&self, group: Group) -> Option<PadId> {
+    self
+      .combined(group)
+      .last_used
+      .filter(|&id| self.is_connected(id) && self.in_group(id, group))
+      .or_else(|| self.connected_ids().find(|&id| self.in_group(id, group)))
+  }
+
+  /// The pad the group's stick reads follow: the one whose stick was last
+  /// used while it is connected, else the group's primary pad
+  pub(super) fn stick_pad(&self, group: Group) -> Option<&Pad> {
+    self.analogue(group, self.combined(group).stick_pad)
+  }
+
+  /// The pad the group's trigger reads follow
+  pub(super) fn trigger_pad(&self, group: Group) -> Option<&Pad> {
+    self.analogue(group, self.combined(group).trigger_pad)
+  }
+
+  fn analogue(&self, group: Group, chosen: Option<PadId>) -> Option<&Pad> {
     let id = chosen
-      .filter(|&id| self.is_connected(id))
-      .or_else(|| self.primary())?;
+      .filter(|&id| self.is_connected(id) && self.in_group(id, group))
+      .or_else(|| self.primary(group))?;
     self.list.get(id.0)
   }
 
@@ -157,7 +272,8 @@ impl Pads {
   /// Connect a pad, giving it back the id it had if it was here before: a
   /// gone pad with the same gilrs id (Windows and Linux keep a pad's id),
   /// else one with the same UUID (macOS numbers a reconnect anew), else the
-  /// same virtual number. A pad already connected keeps its id.
+  /// same virtual number. A pad already connected keeps its id; a pad back
+  /// keeps its player.
   fn connect(&mut self, source: PadSource, name: impl FnOnce() -> String) -> (PadId, bool) {
     if let Some(id) = self.find(source) {
       return (id, false);
@@ -198,6 +314,7 @@ impl Pads {
         self.list.push(Pad {
           source,
           connected: true,
+          owner: None,
           name: name(),
           buttons: Edges::default(),
           dirs: Edges::default(),
@@ -210,7 +327,8 @@ impl Pads {
     }
   }
 
-  /// A pad went: what it held is released once, its sticks and triggers
+  /// A pad went: what it held is released once, in its view and for every
+  /// group it was in where no other pad holds it; its sticks and triggers
   /// read zero, and it is no longer the pad any read follows
   fn disconnect(&mut self, id: PadId) {
     let Some(pad) = self.list.get_mut(id.0).filter(|pad| pad.connected) else {
@@ -228,15 +346,10 @@ impl Pads {
     for &dir in &dirs {
       pad.dirs.release(dir);
     }
-    for &button in &buttons {
-      if !self.button_held(button) {
-        self.buttons.release(button);
-      }
-    }
-    for &dir in &dirs {
-      if !self.dir_held(dir) {
-        self.dirs.release(dir);
-      }
+    for group in self.groups_of(id) {
+      self.release_in(group, &buttons, &dirs);
+      self.combined_mut(group).forget(id);
+      self.follow_another_stick(group, id);
     }
     // Hand the emptied sets back so a reconnect does not allocate them again
     let pad = &mut self.list[id.0];
@@ -244,54 +357,100 @@ impl Pads {
     pad.buttons.down.clear();
     pad.dirs.down = dirs;
     pad.dirs.down.clear();
-    for chosen in [
-      &mut self.last_used,
-      &mut self.stick_pad,
-      &mut self.trigger_pad,
-    ] {
-      if *chosen == Some(id) {
-        *chosen = None;
+  }
+
+  /// Release in a group what a pad no longer holds there, unless another of
+  /// its pads holds it
+  fn release_in(
+    &mut self,
+    group: Group,
+    buttons: &HashSet<GamepadButton>,
+    dirs: &HashSet<StickDirection>,
+  ) {
+    for &button in buttons {
+      if !self.button_held(group, button) {
+        self.combined_mut(group).buttons.release(button);
       }
     }
-    self.follow_another_stick(id);
+    for &dir in dirs {
+      if !self.dir_held(group, dir) {
+        self.combined_mut(group).dirs.release(dir);
+      }
+    }
   }
 
-  fn button_held(&self, button: GamepadButton) -> bool {
-    self
-      .list
-      .iter()
-      .any(|pad| pad.connected && pad.buttons.down.contains(&button))
+  /// Give a pad to a player (`None`: unassigned, so player 0's). What it
+  /// holds is released once for its old player, unless another of that
+  /// player's pads holds it, and is held, without a press, for the new one.
+  pub(super) fn assign(&mut self, id: PadId, owner: Option<u8>) {
+    let Some(pad) = self.list.get_mut(id.0) else {
+      return;
+    };
+    let from = pad.player();
+    pad.owner = owner;
+    let to = pad.player();
+    if from == to || !pad.connected {
+      return;
+    }
+    let buttons = std::mem::take(&mut pad.buttons.down);
+    let dirs = std::mem::take(&mut pad.dirs.down);
+    let old = Group::Player(from);
+    self.release_in(old, &buttons, &dirs);
+    self.combined_mut(old).forget(id);
+    self.follow_another_stick(old, id);
+    let new = self.combined_mut(Group::Player(to));
+    new.buttons.down.extend(buttons.iter().copied());
+    new.dirs.down.extend(dirs.iter().copied());
+    if self.off_centre(id) {
+      let new = self.combined_mut(Group::Player(to));
+      if new.stick_pad.is_none() {
+        new.stick_pad = Some(id);
+      }
+    }
+    let pad = &mut self.list[id.0];
+    pad.buttons.down = buttons;
+    pad.dirs.down = dirs;
   }
 
-  fn dir_held(&self, dir: StickDirection) -> bool {
-    self
-      .list
-      .iter()
-      .any(|pad| pad.connected && pad.dirs.down.contains(&dir))
+  fn button_held(&self, group: Group, button: GamepadButton) -> bool {
+    self.list.iter().enumerate().any(|(index, pad)| {
+      pad.connected && pad.buttons.down.contains(&button) && self.in_group(PadId(index), group)
+    })
+  }
+
+  fn dir_held(&self, group: Group, dir: StickDirection) -> bool {
+    self.list.iter().enumerate().any(|(index, pad)| {
+      pad.connected && pad.dirs.down.contains(&dir) && self.in_group(PadId(index), group)
+    })
   }
 
   /// Apply a button change (press sets, release clears); a press makes the
-  /// pad the last used and returns true
+  /// pad its groups' last used and returns true
   fn set_button(&mut self, id: PadId, button: GamepadButton, pressed: bool) -> bool {
     let Some(pad) = self.list.get_mut(id.0).filter(|pad| pad.connected) else {
       return false;
     };
     if pressed {
       pad.buttons.press(button);
-      self.buttons.press(button);
-      self.last_used = Some(id);
+      for group in self.groups_of(id) {
+        let combined = self.combined_mut(group);
+        combined.buttons.press(button);
+        combined.last_used = Some(id);
+      }
     } else {
       pad.buttons.release(button);
-      if !self.button_held(button) {
-        self.buttons.release(button);
+      for group in self.groups_of(id) {
+        if !self.button_held(group, button) {
+          self.combined_mut(group).buttons.release(button);
+        }
       }
     }
     pressed
   }
 
   /// Store one stick's raw position and its deadzoned value; a push past
-  /// half makes the pad the last used and the one the sticks read, and
-  /// returns true
+  /// half makes the pad its groups' last used and the one their sticks
+  /// read, and returns true
   fn set_stick(&mut self, id: PadId, stick: Stick, x: f32, y: f32) -> bool {
     let Some(pad) = self.list.get_mut(id.0).filter(|pad| pad.connected) else {
       return false;
@@ -315,19 +474,21 @@ impl Pads {
       self.set_stick_direction(id, StickDirection { stick, direction }, value);
     }
     let in_use = dx.hypot(dy) > IN_USE;
-    if in_use {
-      self.last_used = Some(id);
-      self.stick_pad = Some(id);
-    } else if self.off_centre(id) {
-      // A gentle stick is followed while the followed pad's sticks rest
-      if !self
-        .stick_pad
-        .is_some_and(|followed| followed != id && self.off_centre(followed))
-      {
-        self.stick_pad = Some(id);
+    let off_centre = self.off_centre(id);
+    for group in self.groups_of(id) {
+      let followed = self.combined(group).stick_pad;
+      if in_use {
+        let combined = self.combined_mut(group);
+        combined.last_used = Some(id);
+        combined.stick_pad = Some(id);
+      } else if off_centre {
+        // A gentle stick is followed while the followed pad's sticks rest
+        if !followed.is_some_and(|followed| followed != id && self.off_centre(followed)) {
+          self.combined_mut(group).stick_pad = Some(id);
+        }
+      } else if followed == Some(id) {
+        self.follow_another_stick(group, id);
       }
-    } else if self.stick_pad == Some(id) {
-      self.follow_another_stick(id);
     }
     in_use
   }
@@ -340,14 +501,14 @@ impl Pads {
       .is_some_and(|pad| pad.connected && pad.sticks.iter().any(|&(x, y)| x != 0.0 || y != 0.0))
   }
 
-  /// The followed pad's sticks came to rest (or it went): follow another
-  /// pad's stick that is off centre, if one is
-  fn follow_another_stick(&mut self, from: PadId) {
+  /// The group's followed pad's sticks came to rest (or it went): follow
+  /// another of its pads' sticks that is off centre, if one is
+  fn follow_another_stick(&mut self, group: Group, from: PadId) {
     if let Some(other) = (0..self.list.len())
       .map(PadId)
-      .find(|&other| other != from && self.off_centre(other))
+      .find(|&other| other != from && self.in_group(other, group) && self.off_centre(other))
     {
-      self.stick_pad = Some(other);
+      self.combined_mut(group).stick_pad = Some(other);
     }
   }
 
@@ -357,11 +518,15 @@ impl Pads {
     let down = pad.dirs.down.contains(&dir);
     if !down && value > STICK_DIGITAL_PRESS {
       pad.dirs.press(dir);
-      self.dirs.press(dir);
+      for group in self.groups_of(id) {
+        self.combined_mut(group).dirs.press(dir);
+      }
     } else if down && value < STICK_DIGITAL_RELEASE {
       pad.dirs.release(dir);
-      if !self.dir_held(dir) {
-        self.dirs.release(dir);
+      for group in self.groups_of(id) {
+        if !self.dir_held(group, dir) {
+          self.combined_mut(group).dirs.release(dir);
+        }
       }
     }
   }
@@ -372,14 +537,21 @@ impl Pads {
     };
     pad.triggers[trigger.index()] = value;
     if value > IN_USE {
-      self.trigger_pad = Some(id);
+      for group in self.groups_of(id) {
+        self.combined_mut(group).trigger_pad = Some(id);
+      }
     }
+  }
+
+  fn all_combined_mut(&mut self) -> impl Iterator<Item = &mut Combined> {
+    std::iter::once(&mut self.every).chain(self.players.iter_mut())
   }
 
   /// Forget the frame view's one-shots
   pub(super) fn end_frame(&mut self) {
-    self.buttons.end_frame();
-    self.dirs.end_frame();
+    for combined in self.all_combined_mut() {
+      combined.end_frame();
+    }
     for pad in &mut self.list {
       pad.buttons.end_frame();
       pad.dirs.end_frame();
@@ -388,25 +560,31 @@ impl Pads {
 
   /// Forget the fixed view's one-shots (a fixed step has seen them)
   pub(super) fn end_fixed(&mut self) {
-    self.buttons.end_fixed();
-    self.dirs.end_fixed();
+    for combined in self.all_combined_mut() {
+      combined.end_fixed();
+    }
     for pad in &mut self.list {
       pad.buttons.end_fixed();
       pad.dirs.end_fixed();
     }
   }
 
-  /// Take a button's press back from every pad and both views
+  /// Take a button's press back from every pad, every group and both views
   pub(super) fn hide_button_press(&mut self, button: GamepadButton) {
-    self.buttons.hide_press(&button);
+    for combined in self.all_combined_mut() {
+      combined.buttons.hide_press(&button);
+    }
     for pad in &mut self.list {
       pad.buttons.hide_press(&button);
     }
   }
 
-  /// Take a stick direction's press back from every pad and both views
+  /// Take a stick direction's press back from every pad, every group and
+  /// both views
   pub(super) fn hide_dir_press(&mut self, dir: StickDirection) {
-    self.dirs.hide_press(&dir);
+    for combined in self.all_combined_mut() {
+      combined.dirs.hide_press(&dir);
+    }
     for pad in &mut self.list {
       pad.dirs.hide_press(&dir);
     }
@@ -535,10 +713,11 @@ impl Input {
     })
   }
 
-  /// The pad the `gamepad_*` reads name: the last used (a press, or a stick
-  /// past half), else the first connected
+  /// The last used pad of every pad, whichever player has it (a press, or
+  /// a stick past half), else the first connected: the pad prompts and the
+  /// UI follow (`gamepad_name`, `pad_family`)
   pub fn primary_pad(&self) -> Option<PadId> {
-    self.pads.primary()
+    self.pads.primary(Group::Every)
   }
 
   /// The pad virtual pad `number` is, once scripted input has connected it
@@ -587,8 +766,15 @@ impl Input {
         self.pads.list[pad.0].name,
         pad.0
       );
-      self.pads.disconnect(pad);
+      self.disconnect_pad(pad);
     }
+  }
+
+  /// A connected pad went: its player hears of it, and what it held is
+  /// released
+  fn disconnect_pad(&mut self, pad: PadId) {
+    self.pad_lost(pad);
+    self.pads.disconnect(pad);
   }
 
   pub(crate) fn handle_gamepad_button(
@@ -608,8 +794,12 @@ impl Input {
     self.set_pad_button(pad, button, pressed);
   }
 
-  /// Apply a button change to a pad (press sets, release clears)
+  /// Apply a button change to a pad (press sets, release clears); while
+  /// players join, a press on an unassigned pad joins first
   fn set_pad_button(&mut self, pad: PadId, button: GamepadButton, pressed: bool) {
+    if pressed {
+      self.join_with(pad);
+    }
     if self.pads.set_button(pad, button, pressed) {
       self.last_device = InputDevice::Gamepad;
     }
@@ -699,7 +889,7 @@ impl Input {
 
   pub(super) fn virtual_pad_disconnected(&mut self, number: u8) {
     if let Some(pad) = self.virtual_pad(number) {
-      self.pads.disconnect(pad);
+      self.disconnect_pad(pad);
     }
   }
 }

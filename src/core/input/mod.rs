@@ -14,13 +14,17 @@ mod labels;
 mod mouse;
 mod oneshot;
 mod pads;
+mod players;
 mod scroll;
 mod text;
 
 pub use devices::{GamepadButton, Stick, Trigger};
 use oneshot::{InputBlock, OneShots};
+use pads::Group;
 use pads::Pads;
 pub use pads::{PadId, PadView, VIRTUAL_PADS};
+pub(crate) use players::PlayerEvent;
+pub use players::{PLAYERS, PlayerId, PlayerInput, PlayerJoined, PlayerPadLost};
 
 pub use actions::{Actions, Binding, Direction, StickDirection};
 pub use labels::PadFamily;
@@ -200,8 +204,13 @@ pub struct Input {
   /// Whether text_input has been consumed this frame (first reader wins)
   text_input_consumed: AtomicBool,
 
-  /// Every gamepad, and what the `gamepad_*` reads see of them together
+  /// Every gamepad, and what every pad and each player's pads read together
   pads: Pads,
+  /// `Some(players)` while pads join the first `players` players on their
+  /// first press (`join_on_press`)
+  joining: Option<u8>,
+  /// Joins and lost pads, for the engine to send as messages
+  player_events: Vec<PlayerEvent>,
   /// Pad buttons and stick directions consumed this frame, on every pad
   consumed_gamepad: HashSet<GamepadButton>,
   consumed_stick_dirs: HashSet<StickDirection>,
@@ -253,10 +262,12 @@ impl Input {
     self.consumed_stick_dirs.clear();
     self.fixed_step = None;
     self.block = InputBlock::None;
-    let pending = std::mem::take(&mut self.pending);
-    for event in pending {
+    // The queue keeps its capacity: a steady stream of events allocates nothing
+    let mut pending = std::mem::take(&mut self.pending);
+    for event in pending.drain(..) {
       self.apply(event);
     }
+    self.pending = pending;
   }
 
   fn apply(&mut self, event: InputEvent) {
@@ -335,68 +346,99 @@ impl Input {
     &mut self.actions
   }
 
-  /// Whether any binding of the action was just pressed (a one-shot)
+  /// Whether any binding of the action was just pressed (a one-shot), on
+  /// player 0's devices (`player` reads the others)
   pub fn action_pressed(&self, name: &str) -> bool {
-    self
-      .actions
-      .bindings(name)
-      .iter()
-      .any(|binding| self.binding_pressed(binding))
+    self.action_pressed_in(name, Group::Player(0))
   }
 
-  /// Whether any binding of the action is held
+  /// Whether any binding of the action is held on player 0's devices
   pub fn action_held(&self, name: &str) -> bool {
-    self
-      .actions
-      .bindings(name)
-      .iter()
-      .any(|binding| self.binding_held(binding))
+    self.action_held_in(name, Group::Player(0))
   }
 
-  /// Whether any binding of the action was just released (a one-shot)
+  /// Whether any binding of the action was just released (a one-shot), on
+  /// player 0's devices
   pub fn action_released(&self, name: &str) -> bool {
+    self.action_released_in(name, Group::Player(0))
+  }
+
+  /// The UI's reads of its actions: on every device, whichever player has it
+  pub(crate) fn ui_action_pressed(&self, name: &str) -> bool {
+    self.action_pressed_in(name, Group::Every)
+  }
+
+  pub(crate) fn ui_action_held(&self, name: &str) -> bool {
+    self.action_held_in(name, Group::Every)
+  }
+
+  /// The right stick as the UI reads it: every pad's last used
+  pub(crate) fn ui_right_stick(&self) -> (f32, f32) {
+    self.stick_in(Group::Every, Stick::Right, false)
+  }
+
+  pub(super) fn action_pressed_in(&self, name: &str, group: Group) -> bool {
     self
       .actions
       .bindings(name)
       .iter()
-      .any(|binding| self.binding_released(binding))
+      .any(|binding| self.binding_pressed_in(binding, group))
   }
 
-  pub(crate) fn binding_pressed(&self, binding: &Binding) -> bool {
+  pub(super) fn action_held_in(&self, name: &str, group: Group) -> bool {
+    self
+      .actions
+      .bindings(name)
+      .iter()
+      .any(|binding| self.binding_held_in(binding, group))
+  }
+
+  pub(super) fn action_released_in(&self, name: &str, group: Group) -> bool {
+    self
+      .actions
+      .bindings(name)
+      .iter()
+      .any(|binding| self.binding_released_in(binding, group))
+  }
+
+  /// A binding's press on the group's devices: the keyboard and mouse are
+  /// player 0's (and every device's)
+  fn binding_pressed_in(&self, binding: &Binding, group: Group) -> bool {
     match *binding {
-      Binding::Key(key) => self.key_pressed(key),
-      Binding::Mouse(button) => self.mouse_pressed(button),
-      Binding::Pad(button) => self.gamepad_button_pressed(button),
-      Binding::Stick(dir) => self.stick_direction_pressed(dir),
+      Binding::Key(key) => group.has_keyboard() && self.key_pressed(key),
+      Binding::Mouse(button) => group.has_keyboard() && self.mouse_pressed(button),
+      Binding::Pad(button) => self.pad_button_pressed_in(group, button),
+      Binding::Stick(dir) => self.stick_direction_pressed_in(group, dir),
     }
   }
 
-  pub(crate) fn binding_held(&self, binding: &Binding) -> bool {
+  fn binding_held_in(&self, binding: &Binding, group: Group) -> bool {
     match *binding {
-      Binding::Key(key) => self.key_down(key),
-      Binding::Mouse(button) => self.mouse_down(button),
-      Binding::Pad(button) => self.gamepad_button_down(button),
-      Binding::Stick(dir) => self.stick_direction_down(dir),
+      Binding::Key(key) => group.has_keyboard() && self.key_down(key),
+      Binding::Mouse(button) => group.has_keyboard() && self.mouse_down(button),
+      Binding::Pad(button) => self.pad_button_down_in(group, button),
+      Binding::Stick(dir) => self.stick_direction_down_in(group, dir),
+    }
+  }
+
+  fn binding_released_in(&self, binding: &Binding, group: Group) -> bool {
+    match *binding {
+      Binding::Key(key) => group.has_keyboard() && self.key_released(key),
+      Binding::Mouse(button) => group.has_keyboard() && self.mouse_released(button),
+      Binding::Pad(button) => self.pad_button_released_in(group, button),
+      Binding::Stick(dir) => self.stick_direction_released_in(group, dir),
     }
   }
 
   /// Whether a binding's key, button or stick direction is physically
-  /// down, consumed or not
+  /// down on any device, consumed or not (the UI's capture holds a binding
+  /// until no player holds it)
   pub(crate) fn binding_down_raw(&self, binding: &Binding) -> bool {
     match *binding {
       Binding::Key(key) => self.keys_down.contains(&key),
       Binding::Mouse(button) => self.mouse_buttons_down.contains(&button),
-      Binding::Pad(button) => self.pads.buttons.down.contains(&button),
-      Binding::Stick(dir) => self.pads.dirs.down.contains(&dir),
-    }
-  }
-
-  fn binding_released(&self, binding: &Binding) -> bool {
-    match *binding {
-      Binding::Key(key) => self.key_released(key),
-      Binding::Mouse(button) => self.mouse_released(button),
-      Binding::Pad(button) => self.gamepad_button_released(button),
-      Binding::Stick(dir) => self.stick_direction_released(dir),
+      Binding::Pad(button) => self.pads.every.buttons.down.contains(&button),
+      Binding::Stick(dir) => self.pads.every.dirs.down.contains(&dir),
     }
   }
 }
@@ -456,10 +498,10 @@ impl Input {
       ime_preedit_cursor: self.ime_preedit_cursor(),
       ime_composing: self.ime_composing(),
       ime_enabled: self.ime_enabled(),
-      gamepad_pressed: keep(&self.pads.buttons.pressed, |button| {
-        self.gamepad_button_pressed(button)
+      gamepad_pressed: keep(&self.pads.every.buttons.pressed, |button| {
+        self.pad_button_pressed_in(Group::Every, button)
       }),
-      left_stick: self.left_stick(),
+      left_stick: self.stick_in(Group::Every, Stick::Left, false),
     }
   }
 

@@ -160,7 +160,7 @@ player_speed = base_speed + (ctx.input.right_trigger() * boost_speed);
 
 `Input` tracks every connected pad. `PadId` numbers pads from 0 in the order they connect, and a pad that disconnects and comes back gets its old id (matched by gilrs' id for it, else by its UUID, for macOS, where a reconnect gets a new gilrs id). A UUID names a model, not a pad, so on every platform a pad of the same model plugged in while one of its model is gone takes that gone pad's id, and two identical pads swapped while unplugged can trade ids.
 
-- The `gamepad_*` reads see every pad together: a button is down while any pad holds it, pressed when the first pad presses it, released when the last lets go; stick directions the same. The sticks read the pad whose stick was last pushed past half (or one moved gently while that pad's sticks rest), the triggers the pad whose trigger was last pulled past half (else the primary pad's). So a second pad plugged into a one-player game changes nothing until it is used.
+- The `gamepad_*` reads see every pad together (player 0's pads, once players are assigned; Players, below): a button is down while any pad holds it, pressed when the first pad presses it, released when the last lets go; stick directions the same. The sticks read the pad whose stick was last pushed past half (or one moved gently while that pad's sticks rest), the triggers the pad whose trigger was last pulled past half (else the primary pad's). So a second pad plugged into a one-player game changes nothing until it is used.
 - `ctx.input.primary_pad()` is the last used pad (a press or a stick past half), else the first connected; `gamepad_name()` and `pad_family()` are its, and when `last_device()` is `Gamepad`, it is the pad.
 - `ctx.input.pads()` lists the connected pads; `ctx.input.pad(id)` is one pad's view (`PadView`: `name()`, `family()`, `connected()`, `button_down/pressed/released`, `stick_direction_down/pressed/released`, `stick(Stick) -> Vec2`, `stick_raw(Stick)`, `trigger(Trigger) -> f32`), read through the same one-shot, consume and block rules.
 - A pad that disconnects releases what it held once (its view still reads the releases that frame, with `connected()` false), then reads nothing.
@@ -174,6 +174,30 @@ for id in ctx.input.pads() {
         let _aim = pad.stick(Stick::Right);
         let _throttle = pad.trigger(Trigger::Right);
     }
+}
+```
+
+### Players
+
+Up to four local players (`PlayerId::ONE` to `FOUR`, which are `PlayerId(0)` to `PlayerId(3)`), each reading the one binding map from its own devices. Player 0 has the keyboard, the mouse and every pad not assigned to another player, so a one-player game needs no setup: `ctx.input.action_pressed("jump")` is player 0's.
+
+- `ctx.input.assign_pad(pad, player)` gives a pad to a player, `unassign_pad(pad)` gives it back to player 0, and `player_of(pad)` says whose it is. A pad assigned to players 1 to 3 is left out of player 0's reads (`action_*` and `gamepad_*`).
+- `ctx.input.join_on_press(n)` lets players join: the first button press on an unassigned pad gives it to the next free player of the first `n` (one with no pad: player 0 too, so the first pad pressed is player 0's beside the keyboard) and sends `PlayerJoined { player, pad }`; the press is that player's. Once each of the `n` has a pad, another pad's press joins no one and the pad stays player 0's, with no message. Sticks and triggers never join. `stop_joining()` ends it.
+- A pad that disconnects sends `PlayerPadLost { player, pad }` and releases what it held once for its player; the same pad reconnecting goes back to that player.
+- `ctx.input.player(p)` reads one player: `action_pressed/held/released`, `pads()`, `button_down/pressed/released`, `stick(Stick)`, `trigger(Trigger)`, with the same one-shot rule per player.
+- The UI reads every device, whoever has it, and hides a binding it used from every player until it is released.
+
+```rust
+fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
+    for joined in ctx.messages::<PlayerJoined>() {
+        println!("player {} joined with pad {}", joined.player.index() + 1, joined.pad.index());
+    }
+    for player in [PlayerId::ONE, PlayerId::TWO, PlayerId::THREE, PlayerId::FOUR] {
+        if ctx.input.player(player).action_pressed("jump") {
+            println!("player {} jumps", player.index() + 1);
+        }
+    }
+    SceneAction::Continue
 }
 ```
 

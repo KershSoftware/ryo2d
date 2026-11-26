@@ -2,7 +2,7 @@
 name: ryo-messages
 description: Messages - typed, buffered notifications between scenes and systems; the engine's message types and how to define, write and read your own.
 metadata:
-  version: 2.12.0
+  version: 2.13.0
 ---
 
 # Ryo2D Messages
@@ -113,6 +113,7 @@ A reader ordered after the writer in the same schedule sees the message the same
 | Tile maps (`MapEvent`: a map landed, followed a saved file, or failed; `ChunkEvent`: a streamed map's chunk landed or unloaded) | `PreUpdate`, after the asset pump | this frame's `ui` and steps |
 | The UI pass (`UiReloaded`, then `UiListBind`, before any tree is drawn; `UiEvent` as each scene's node trees are walked, or after `ui` for embedded trees) | once a frame, before the fixed steps | this frame's `ui` and steps |
 | The saves (`SaveFinished` for each save and delete finished since the last frame; `SettingsSaveFailed` for a failed `system.json` write) | `PreUpdate`, once a frame | this frame's `ui` and steps |
+| Input (`PlayerJoined`, `PlayerPadLost`: the players' joins and lost pads the frame's input brought) | `First`, once a frame, as the input is published | this frame's `ui` and steps |
 | The skeletons' step (`SkeletonEvent`, `SkeletonTrackEvent`) | each fixed step, in `FixedSet::Skeletons`: after `Scene::update`, physics and propagation, before particles | the next step's `update`; during a scene transition, when `update` does not run, the scene's own systems only (see `ryo-skeleton`, Scene transitions) |
 | The particle step (`ParticleCollision`, `EmitterFinished`) | each fixed step, in `FixedSet::Particles`: after `Scene::update`, physics and propagation; an `unscaled` emitter's once a frame, in `PostUpdateSet::Extract` | the next step's `update` |
 
@@ -162,6 +163,8 @@ All are in the prelude and registered at engine build; `AssetEvent<T>` is regist
 | `UiListBind` | `list` (the list node), `row` (the pooled row), `index` (the item) | a UI list node gave one of its pooled rows an item (a new row, a row reused for another item, or `ctx.ui_list_refresh`), at the start of the UI pass, before any tree is drawn. The game fills the row (`ctx.ui_set(row, ..)`) in `ui`, and the row is drawn from the next frame. Every list's binds reach every scene: keep to your list's `list`. Also triggered on the row as an entity event (see `ryo-ui`, Virtual Lists) |
 | `SaveFinished` | `slot: String`, `op: SaveOp` (`Save`, `Delete`), `result: Result<(), Arc<SaveError>>` | a save or delete finished, once per call, in a frame after it: `Ok`, or why it failed; saves of one slot that follow each other faster than they are written write only the last, and the ones before it report `Ok` (see `ryo-config-save`) |
 | `SettingsSaveFailed` | `error: Arc<SaveError>` | the player's settings file, `system.json`, could not be written (a full disk, a read-only folder), once per failed write; the settings still apply, and the engine tries again at the next change and when the game quits (see `ryo-config-save`) |
+| `PlayerJoined` | `player: PlayerId`, `pad: PadId` | while `ctx.input.join_on_press(n)` is on, an unassigned pad's first button press gave it to the next free player; the press is that player's (see `ryo-controller`, Players) |
+| `PlayerPadLost` | `player: PlayerId`, `pad: PadId` | a pad disconnected: what it held is released once for `player`, and the same pad reconnecting goes back to `player` (see `ryo-controller`, Players) |
 | `UiReloaded` | `root: Entity`, `replaced: Option<Entity>` | a UI node tree was brought in line with its changed `.ui.ron` file (saved while hot reload is on, debug builds with a window, or reloaded with `ctx.assets().server().reload(path)`), once per root, before that frame's UI pass. `replaced` is the old root when the file gave the root a new kind, so a game holding it swaps in `root`. Nodes the file gave a new kind are new entities, so a game that filled a placeholder fills it again here (see `ryo-ui`, Files) |
 
 <!-- with: #[derive(Component)] struct Coin; #[derive(Component)] struct Spikes; -->

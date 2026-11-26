@@ -122,8 +122,9 @@ pub mod prelude {
 
   // Input (with winit's key and mouse button types)
   pub use crate::core::input::{
-    Actions, Binding, Direction, GamepadButton, Input, InputDevice, InputEvent, PadFamily, PadId,
-    PadView, Stick, StickDirection, Trigger, VIRTUAL_PADS,
+    Actions, Binding, Direction, GamepadButton, Input, InputDevice, InputEvent, PLAYERS, PadFamily,
+    PadId, PadView, PlayerId, PlayerInput, PlayerJoined, PlayerPadLost, Stick, StickDirection,
+    Trigger, VIRTUAL_PADS,
   };
   pub use winit::event::MouseButton;
   pub use winit::keyboard::KeyCode;

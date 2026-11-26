@@ -214,3 +214,95 @@ fn a_scene_a_dialog_s_yes_switches_to_takes_its_default() {
   assert_eq!(targets.len(), 2, "the menu's A and B");
   assert_eq!(focused, targets.first().copied(), "the menu's default, A");
 }
+
+/// A pause menu whose Resume closes it; gameplay counts the frames each of
+/// the first two players holds "jump" (South)
+struct Paused {
+  menu: bool,
+  resumed: Arc<Mutex<u32>>,
+  held: Arc<Mutex<[u32; 2]>>,
+}
+
+impl Scene for Paused {
+  fn on_enter(&mut self, ctx: &mut SceneContext) {
+    ctx
+      .actions()
+      .bind("jump", [Binding::Pad(GamepadButton::South)]);
+  }
+
+  fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
+    if let Ok(mut held) = self.held.lock() {
+      for (count, player) in held.iter_mut().zip([PlayerId::ONE, PlayerId::TWO]) {
+        if ctx.input.player(player).action_held("jump") {
+          *count += 1;
+        }
+      }
+    }
+    SceneAction::Continue
+  }
+
+  fn ui(&mut self, ui: &mut UiContext, _ctx: &mut SceneContext) -> SceneAction {
+    if self.menu {
+      ui.column().focus_scope().anchor(Anchor::Center).show(|ui| {
+        if ui.button("Resume").default_focus().show().clicked() {
+          self.menu = false;
+          if let Ok(mut resumed) = self.resumed.lock() {
+            *resumed += 1;
+          }
+        }
+      });
+    }
+    SceneAction::Continue
+  }
+}
+
+#[test]
+fn a_binding_the_ui_used_is_hidden_from_every_player() {
+  let resumed = Arc::new(Mutex::new(0));
+  let held = Arc::new(Mutex::new([0; 2]));
+  let scene = Paused {
+    menu: true,
+    resumed: Arc::clone(&resumed),
+    held: Arc::clone(&held),
+  };
+  let Some(mut engine) =
+    HeadlessEngine::new_or_skip(EngineBuilder::new().resolution(800, 600).start_scene(scene))
+  else {
+    return;
+  };
+  engine.connect_pad_n(0);
+  engine.connect_pad_n(1);
+  engine.step_frames(3).unwrap();
+  let pads: Vec<PadId> = engine.world().resource::<Input>().pads().collect();
+  engine
+    .world_mut()
+    .resource_mut::<Input>()
+    .assign_pad(pads[1], PlayerId::TWO);
+  let counts = |held: &Arc<Mutex<[u32; 2]>>| *held.lock().unwrap();
+
+  // Player 1's pad confirms Resume: the UI follows every pad
+  engine.press_pad_n(1, GamepadButton::South);
+  engine.step_frames(3).unwrap();
+  assert_eq!(
+    *resumed.lock().unwrap(),
+    1,
+    "player 1's South pressed Resume"
+  );
+  // Player 0's pad presses South too while player 1's still holds it
+  engine.press_pad_n(0, GamepadButton::South);
+  engine.step_frames(3).unwrap();
+  assert_eq!(
+    counts(&held),
+    [0, 0],
+    "the South the UI used is no player's while it is held"
+  );
+
+  engine.release_pad_n(0, GamepadButton::South);
+  engine.release_pad_n(1, GamepadButton::South);
+  engine.step_frames(1).unwrap();
+  engine.press_pad_n(0, GamepadButton::South);
+  engine.press_pad_n(1, GamepadButton::South);
+  engine.step_frames(2).unwrap();
+  let [zero, one] = counts(&held);
+  assert!(zero > 0 && one > 0, "released, South is gameplay's again");
+}

@@ -85,10 +85,11 @@ use crate::core::window::{WindowInfo, WindowRequest};
 
 #[cfg(dev_tools)]
 pub(crate) use extract::game_entity_count;
+pub(crate) use frame::publish_input_system;
 use frame::{
-  advance_clock_system, asset_registry_system, clear_trackers_system, publish_input_system,
-  scene_fixed_systems, scene_transition_system, scene_update_system, scene_update_systems,
-  update_effects_system, update_messages_system,
+  advance_clock_system, asset_registry_system, clear_trackers_system, scene_fixed_systems,
+  scene_transition_system, scene_update_system, scene_update_systems, update_effects_system,
+  update_messages_system,
 };
 
 /// Events the engine sends its own event loop.

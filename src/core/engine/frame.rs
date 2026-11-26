@@ -19,7 +19,7 @@ use crate::core::diagnostics::FrameCost;
 use crate::core::diagnostics::OverlayMode;
 use crate::core::ecs::kernel::{CheckChangeTicks, DetectChanges};
 use crate::core::ecs::{On, Res, ResMut, Resource, World};
-use crate::core::input::{Binding, Input, InputEvent};
+use crate::core::input::{Binding, Input, InputEvent, PlayerEvent, PlayerJoined, PlayerPadLost};
 use crate::core::messages::update_messages;
 use crate::core::scene::SceneAction;
 use crate::core::schedule::Phase;
@@ -677,15 +677,15 @@ impl Engine {
     let dt = self.world.resource::<Time>().real.delta();
     let input = self.world.resource::<Input>();
     let nav = NavInput {
-      pressed: NAV_DIRECTIONS.map(|action| input.action_pressed(action)),
-      held: NAV_DIRECTIONS.map(|action| input.action_held(action)),
-      confirm: input.action_pressed("ui.confirm"),
-      back: input.action_pressed("ui.back"),
-      next: input.action_pressed("ui.next"),
+      pressed: NAV_DIRECTIONS.map(|action| input.ui_action_pressed(action)),
+      held: NAV_DIRECTIONS.map(|action| input.ui_action_held(action)),
+      confirm: input.ui_action_pressed("ui.confirm"),
+      back: input.ui_action_pressed("ui.back"),
+      next: input.ui_action_pressed("ui.next"),
       shift: input.key_down(KeyCode::ShiftLeft) || input.key_down(KeyCode::ShiftRight),
-      tab_next: input.action_pressed("ui.tab_next"),
-      tab_prev: input.action_pressed("ui.tab_prev"),
-      right_stick: Vec2::from(input.right_stick()),
+      tab_next: input.ui_action_pressed("ui.tab_next"),
+      tab_prev: input.ui_action_pressed("ui.tab_prev"),
+      right_stick: Vec2::from(input.ui_right_stick()),
       device: input.last_device(),
       dt,
       repeat_delay: theme.metrics.repeat_delay,
@@ -1074,9 +1074,28 @@ pub(crate) fn advance_clock_system(mut time: ResMut<Time>, pending: Option<Res<P
   }
 }
 
-/// `First`: apply the input queued since the last frame.
-pub(crate) fn publish_input_system(mut input: ResMut<Input>) {
+/// `First`: apply the input queued since the last frame, and send the
+/// players' joins and lost pads it brought as messages.
+pub(crate) fn publish_input_system(
+  mut input: ResMut<Input>,
+  mut joined: Option<ResMut<crate::core::ecs::kernel::Messages<PlayerJoined>>>,
+  mut lost: Option<ResMut<crate::core::ecs::kernel::Messages<PlayerPadLost>>>,
+) {
   input.begin_frame();
+  for event in input.drain_player_events() {
+    match event {
+      PlayerEvent::Joined(message) => {
+        if let Some(joined) = joined.as_mut() {
+          joined.write(message);
+        }
+      }
+      PlayerEvent::PadLost(message) => {
+        if let Some(lost) = lost.as_mut() {
+          lost.write(message);
+        }
+      }
+    }
+  }
 }
 
 /// Where the fixed clock stood when the message buffers last advanced.

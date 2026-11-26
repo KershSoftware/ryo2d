@@ -1,4 +1,8 @@
+use super::pads::Group;
 use super::*;
+
+/// Player 0's pads: `Input`'s own reads
+const PLAYER_ZERO: Group = Group::Player(0);
 
 /// Standard gamepad buttons (mapped from gilrs).
 ///
@@ -129,14 +133,14 @@ impl Trigger {
 impl Input {
   /// Returns true if a gamepad is currently connected.
   pub fn gamepad_connected(&self) -> bool {
-    self.pads.primary().is_some()
+    self.pads.primary(Group::Every).is_some()
   }
 
   /// The primary pad's name, or an empty string with none connected.
   pub fn gamepad_name(&self) -> &str {
     self
       .pads
-      .primary()
+      .primary(Group::Every)
       .and_then(|id| self.pads.list.get(id.index()))
       .map_or("", |pad| &pad.name)
   }
@@ -147,95 +151,118 @@ impl Input {
     PadFamily::from_name(self.gamepad_name())
   }
 
-  /// Whether the button is held on any pad.
+  /// Whether the button is held on any of player 0's pads (every pad not
+  /// assigned to another player).
   pub fn gamepad_button_down(&self, button: GamepadButton) -> bool {
-    !self.keys_blocked()
-      && !self.consumed_gamepad.contains(&button)
-      && self.pads.buttons.down.contains(&button)
+    self.pad_button_down_in(PLAYER_ZERO, button)
   }
 
-  /// Whether the button just went down (held on no pad before).
+  /// Whether the button just went down (held on none of player 0's pads
+  /// before).
   pub fn gamepad_button_pressed(&self, button: GamepadButton) -> bool {
-    if self.keys_blocked() || self.consumed_gamepad.contains(&button) {
-      return false;
-    }
-    self.one_shot(
-      &self.pads.buttons.pressed,
-      &self.pads.buttons.pressed_fixed,
-      &button,
-    )
+    self.pad_button_pressed_in(PLAYER_ZERO, button)
   }
 
-  /// Whether the button just came up (held on no pad now).
+  /// Whether the button just came up (held on none of player 0's pads now).
   pub fn gamepad_button_released(&self, button: GamepadButton) -> bool {
-    self.one_shot(
-      &self.pads.buttons.released,
-      &self.pads.buttons.released_fixed,
-      &button,
-    )
+    self.pad_button_released_in(PLAYER_ZERO, button)
   }
 
   /// Whether a stick is held past the digital threshold in a direction on
-  /// any pad (down past 0.5 deflection, up again below 0.4)
+  /// any of player 0's pads (down past 0.5 deflection, up again below 0.4)
   pub fn stick_direction_down(&self, direction: StickDirection) -> bool {
-    !self.keys_blocked()
-      && !self.consumed_stick_dirs.contains(&direction)
-      && self.pads.dirs.down.contains(&direction)
+    self.stick_direction_down_in(PLAYER_ZERO, direction)
   }
 
   /// Whether a stick direction just went down (a one-shot like a button press)
   pub fn stick_direction_pressed(&self, direction: StickDirection) -> bool {
-    if self.keys_blocked() || self.consumed_stick_dirs.contains(&direction) {
-      return false;
-    }
-    self.one_shot(
-      &self.pads.dirs.pressed,
-      &self.pads.dirs.pressed_fixed,
-      &direction,
-    )
+    self.stick_direction_pressed_in(PLAYER_ZERO, direction)
   }
 
   /// Whether a stick direction just came up
   pub fn stick_direction_released(&self, direction: StickDirection) -> bool {
-    self.one_shot(
-      &self.pads.dirs.released,
-      &self.pads.dirs.released_fixed,
-      &direction,
-    )
+    self.stick_direction_released_in(PLAYER_ZERO, direction)
   }
 
-  /// A stick of the pad whose stick was last pushed past half (else the
-  /// primary pad): `raw` as reported, else deadzoned
-  fn stick_of(&self, stick: Stick, raw: bool) -> (f32, f32) {
+  pub(super) fn pad_button_down_in(&self, group: Group, button: GamepadButton) -> bool {
+    !self.keys_blocked()
+      && !self.consumed_gamepad.contains(&button)
+      && self.pads.combined(group).buttons.down.contains(&button)
+  }
+
+  pub(super) fn pad_button_pressed_in(&self, group: Group, button: GamepadButton) -> bool {
+    if self.keys_blocked() || self.consumed_gamepad.contains(&button) {
+      return false;
+    }
+    let buttons = &self.pads.combined(group).buttons;
+    self.one_shot(&buttons.pressed, &buttons.pressed_fixed, &button)
+  }
+
+  pub(super) fn pad_button_released_in(&self, group: Group, button: GamepadButton) -> bool {
+    let buttons = &self.pads.combined(group).buttons;
+    self.one_shot(&buttons.released, &buttons.released_fixed, &button)
+  }
+
+  pub(super) fn stick_direction_down_in(&self, group: Group, direction: StickDirection) -> bool {
+    !self.keys_blocked()
+      && !self.consumed_stick_dirs.contains(&direction)
+      && self.pads.combined(group).dirs.down.contains(&direction)
+  }
+
+  pub(super) fn stick_direction_pressed_in(&self, group: Group, direction: StickDirection) -> bool {
+    if self.keys_blocked() || self.consumed_stick_dirs.contains(&direction) {
+      return false;
+    }
+    let dirs = &self.pads.combined(group).dirs;
+    self.one_shot(&dirs.pressed, &dirs.pressed_fixed, &direction)
+  }
+
+  pub(super) fn stick_direction_released_in(
+    &self,
+    group: Group,
+    direction: StickDirection,
+  ) -> bool {
+    let dirs = &self.pads.combined(group).dirs;
+    self.one_shot(&dirs.released, &dirs.released_fixed, &direction)
+  }
+
+  /// A stick of the group's pad whose stick was last used (else its primary
+  /// pad): `raw` as reported, else deadzoned
+  pub(super) fn stick_in(&self, group: Group, stick: Stick, raw: bool) -> (f32, f32) {
     if self.keys_blocked() {
       return (0.0, 0.0);
     }
-    self
-      .pads
-      .analogue(self.pads.stick_pad)
-      .map_or((0.0, 0.0), |pad| {
-        if raw {
-          pad.raw[stick.index()]
-        } else {
-          pad.sticks[stick.index()]
-        }
-      })
+    self.pads.stick_pad(group).map_or((0.0, 0.0), |pad| {
+      if raw {
+        pad.raw[stick.index()]
+      } else {
+        pad.sticks[stick.index()]
+      }
+    })
   }
 
-  /// A trigger of the pad whose trigger was last pulled past half (else the
-  /// primary pad)
-  fn trigger_of(&self, trigger: Trigger) -> f32 {
+  /// A trigger of the group's pad whose trigger was last pulled past half
+  /// (else its primary pad)
+  pub(super) fn trigger_in(&self, group: Group, trigger: Trigger) -> f32 {
     if self.keys_blocked() {
       return 0.0;
     }
     self
       .pads
-      .analogue(self.pads.trigger_pad)
+      .trigger_pad(group)
       .map_or(0.0, |pad| pad.triggers[trigger.index()])
   }
 
-  /// The left stick as (x, y) with the deadzone applied, from the pad whose
-  /// stick was last pushed past half (else the primary pad).
+  fn stick_of(&self, stick: Stick, raw: bool) -> (f32, f32) {
+    self.stick_in(PLAYER_ZERO, stick, raw)
+  }
+
+  fn trigger_of(&self, trigger: Trigger) -> f32 {
+    self.trigger_in(PLAYER_ZERO, trigger)
+  }
+
+  /// The left stick as (x, y) with the deadzone applied, from player 0's
+  /// pad whose stick was last pushed past half (else its primary pad).
   pub fn left_stick(&self) -> (f32, f32) {
     self.stick_of(Stick::Left, false)
   }
@@ -272,8 +299,8 @@ impl Input {
     self.stick_of(Stick::Right, true)
   }
 
-  /// The left trigger (0.0 to 1.0), from the pad whose trigger was last
-  /// pulled past half (else the primary pad).
+  /// The left trigger (0.0 to 1.0), from player 0's pad whose trigger was
+  /// last pulled past half (else its primary pad).
   pub fn left_trigger(&self) -> f32 {
     self.trigger_of(Trigger::Left)
   }
