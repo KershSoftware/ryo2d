@@ -73,7 +73,7 @@ fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
 
 - `action_pressed` / `action_held` / `action_released` follow the one-shot rules of what they bind (seen by the first fixed step of a frame).
 - **Stick directions** are digital: `StickDirection { stick: Stick::Left | Stick::Right, direction: Direction::Up | Down | Left | Right }` goes down past 0.5 and comes up below 0.4, measured after the deadzone (a raw 0.55 reads 0.47), so a stick flick is one press. Read one directly with `ctx.input.stick_direction_pressed(dir)` (`_down`, `_released`).
-- **Rebinding:** `ctx.actions().rebind("jump", 0, Binding::Pad(GamepadButton::North))` replaces slot 0 (past the end it adds one); if another action of the same group (`ui.*` or the game's) had that binding, the two swap and the other's name is returned. `reset_defaults()` puts every action back. `Binding::to_config()` / `parse` are the saved text (`"Pad:South"`, `"Stick:LeftUp"`). With `EngineBuilder::with_user_preferences([UserPreference::Bindings])` the bindings that differ from the defaults are kept in `system.json`: written with the player's settings a second after they change, and loaded at startup (`ryo-config-save`).
+- **Rebinding:** `ctx.actions().rebind("jump", 0, Binding::Pad(GamepadButton::North))` replaces slot 0 (past the end it adds one); if another action of the same group (`ui.*`, the game's, or a group such as `driving.*`) had that binding, the two swap and the other's name is returned. `reset_defaults()` puts every action back. `Binding::to_config()` / `parse` are the saved text (`"Pad:South"`, `"Stick:LeftUp"`). With `EngineBuilder::with_user_preferences([UserPreference::Bindings])` the bindings that differ from the defaults are kept in `system.json`: written with the player's settings a second after they change, and loaded at startup (`ryo-config-save`).
 - **The UI's actions** are pre-bound: `ui.up/down/left/right` (arrows, D-pad, left stick), `ui.confirm` (Enter, Space, South), `ui.back` (Escape, East), `ui.next` (Tab), `ui.tab_next` / `ui.tab_prev` (E / Q and the bumpers). Menus inside a focus scope are played with them; with no scope on screen the D-pad, the stick and A stay gameplay's (`ryo-ui`, Focus and Navigation).
 
 ## Analogue Actions: Vectors and Values
@@ -118,6 +118,27 @@ fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
 - **Each part is an action**: `bind_vector("move", ..)` makes `move/up`, `move/down`, `move/left` and `move/right`; `bind_axis("steer", ..)` makes `steer/positive` and `steer/negative`. The player rebinds a direction with a `ui.rebind("move/up")` row (one row per direction) or `ctx.actions().rebind("move/up", 0, ..)`, and each is saved under its own name. The stick and the deadzone stay the game's; `rebind("move", ..)` does nothing, and a `ui.rebind("move")` row captures nothing and warns, naming the parts. `names()` lists the composite and its parts: a settings screen built from it skips `actions.is_composite(name)`. `ui.prompt("move")` shows one binding per part on the device in use (`[W/A/S/D]`, or the four glyphs when the game registered them).
 - **A whole stick axis in a direction** is kept as that direction's half: `VectorBinding { left: vec![Binding::axis(PadAxis::LeftX)], .. }` (or a rebind of `move/left` to it) becomes `Axis:LeftX-`, so pushing right neither moves nor presses `move/left`.
 - **Players**: `ctx.input.player(p).action_vector("move")` / `.action_value(..)` read that player's pads (player 0's include the keyboard).
+
+## Groups, Buffered Presses and Misspelt Names
+
+<!-- self: on_ground: bool, driving: bool -->
+```rust
+fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
+    // A jump pressed up to 0.1 s of game time before landing still jumps, once
+    if self.on_ground && ctx.input.action_pressed_within("jump", 0.1) {
+        ctx.input.consume_action("jump");
+    }
+    // In the car the on-foot actions go quiet and the driving ones read
+    ctx.actions().set_group_enabled("game", !self.driving);
+    ctx.actions().set_group_enabled("driving", self.driving);
+    SceneAction::Continue
+}
+```
+
+- **Groups:** an action's group is its name before the first `.` (`driving.throttle` is `"driving"`, `ui.confirm` `"ui"`), else `"game"`; a vector's parts are in their parent's group (`move/up` is `"game"`). `Actions::group(name)` says which. `set_group_enabled(group, false)` makes its actions read as never pressed, held or released, and zero; one held as the group goes off reads released once (no stuck hold), and buffered presses are forgotten. Back on, a key still held reads held without a press. `group_enabled(group)` reads it. The `ui` group stays on (the menus read it): switching it off warns and does nothing. Rebind swaps happen inside a group.
+- **A rebind mid-press** releases the action once too: rebinding `jump` from Space to J while Space is held reads `action_released("jump")` that frame, and Space's later release is no longer jump's.
+- **Buffered presses:** `action_pressed_within(name, seconds)` is true if the action was pressed in the last `seconds` of the game clock (`ctx.time.game`) and not consumed since. This frame's press counts in every fixed step; a paused game clock does not age a press, and a press made while it is paused is not kept. `consume_action(name)` takes it: the action reads neither pressed nor held for the rest of the frame (nor in the fixed step that carries it), and its buffered press is gone. It is per player: `ctx.input.player(p).action_pressed_within(..)` and `ctx.input.player_mut(p).consume_action(..)`, and player 0's consume never takes player 1's press. Other actions sharing a binding, the analogue reads and the raw key reads are left alone (`consume_key` hides a key from everything).
+- **A misspelt name warns:** reading an action that was never bound (`action_pressed("jmup")`) reads nothing and warns once per name, naming the closest bound action (`"jump"`). A vector action and its parts (`move`, `move/up`) are bound.
 
 ## Deadzones
 

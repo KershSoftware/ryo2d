@@ -17,6 +17,20 @@ pub(super) enum OneShots {
   Suppressed,
 }
 
+/// Whether `value` is in the one-shot set `view` reads
+pub(super) fn one_shot_in<T: std::hash::Hash + Eq>(
+  view: OneShots,
+  frame: &HashSet<T>,
+  fixed: &HashSet<T>,
+  value: &T,
+) -> bool {
+  match view {
+    OneShots::Frame => frame.contains(value),
+    OneShots::Fixed => fixed.contains(value),
+    OneShots::Suppressed => false,
+  }
+}
+
 impl Input {
   /// Which fixed step of the frame is running: one-shots show in step 0
   /// (from the fixed view) and are suppressed in later steps.
@@ -29,6 +43,7 @@ impl Input {
   pub fn end_fixed_steps(&mut self, ran_any: bool) {
     self.fixed_step = None;
     if ran_any {
+      self.actions_seen_by_a_step();
       self.keys_pressed_fixed.clear();
       self.keys_released_fixed.clear();
       self.mouse_buttons_pressed_fixed.clear();
@@ -70,11 +85,7 @@ impl Input {
     fixed: &HashSet<T>,
     value: &T,
   ) -> bool {
-    match self.oneshots() {
-      OneShots::Frame => frame.contains(value),
-      OneShots::Fixed => fixed.contains(value),
-      OneShots::Suppressed => false,
-    }
+    one_shot_in(self.oneshots(), frame, fixed, value)
   }
 
   /// Hide mouse presses, held buttons, mouse motion and scrolling from every

@@ -3153,3 +3153,50 @@ fn a_headless_engine_logs_to_stderr_in_every_build() {
     "a headless run opens no file, so keeps nothing for one"
   );
 }
+
+#[derive(crate::core::ecs::kernel::ScheduleLabel, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct ClockAndInput;
+
+#[test]
+fn the_game_clock_ages_a_buffered_press_and_a_pause_does_not() {
+  use super::frame::PendingDelta;
+  use crate::core::ecs::kernel::{IntoScheduleConfigs, Schedule, World};
+  use crate::core::input::{Binding, InputEvent};
+  use std::time::Duration;
+
+  let mut world = World::new();
+  world.insert_resource(Time::new(60));
+  let mut input = Input::new();
+  input
+    .actions_mut()
+    .bind("jump", [Binding::Key(KeyCode::Space)]);
+  world.insert_resource(input);
+  // 20 ms a frame
+  world.insert_resource(PendingDelta(Some(Duration::from_millis(20))));
+  let mut first = Schedule::new(ClockAndInput);
+  first.add_systems((advance_clock_system, publish_input_system).chain());
+  let mut frame = |world: &mut World, pressed: Option<bool>| {
+    if let Some(pressed) = pressed {
+      world.resource_mut::<Input>().queue(InputEvent::Key {
+        key: KeyCode::Space,
+        pressed,
+      });
+    }
+    first.run(world);
+  };
+  let within = |world: &World| world.resource::<Input>().action_pressed_within("jump", 0.1);
+
+  frame(&mut world, Some(true));
+  frame(&mut world, Some(false));
+  assert!(within(&world), "20 ms on");
+  world.resource_mut::<Time>().game.pause();
+  for _ in 0..20 {
+    frame(&mut world, None);
+  }
+  assert!(within(&world), "400 ms of real time, none of it game time");
+  world.resource_mut::<Time>().game.resume();
+  for _ in 0..5 {
+    frame(&mut world, None);
+  }
+  assert!(!within(&world), "100 ms more of game time");
+}

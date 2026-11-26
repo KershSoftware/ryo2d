@@ -2,7 +2,7 @@
 name: ryo-game-dev
 description: Building games with Ryo2D - scenes, entities, queries, systems, resources, messages, time and input, logging (info!, warn!, warn_once! and the log file), a scene's console commands, and headless tests.
 metadata:
-  version: 2.13.0
+  version: 2.14.0
 ---
 
 # Ryo2D Game Developer
@@ -327,6 +327,7 @@ fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
 - Show what triggers an action with `ui.prompt("jump")` or `[prompt=jump]` in markup: a key on the keyboard, the right button for the pad's family.
 - Raw input is still there: `ctx.input.key_pressed(KeyCode::Space)`, `key_down`, `mouse_pressed(MouseButton::Left)`, `mouse_position()` (screen space: `ctx.camera().screen_to_world(Vec2::new(mx, my))` for the world).
 - One-shots (`action_pressed`, `key_pressed`, `mouse_pressed`, ...) are seen by the first fixed step of a frame; a press in a frame with no step reaches the next step. Handle a press once, in `update` or in a system.
+- `ctx.input.action_pressed_within("jump", 0.1)` is a press in the last 0.1 s of game time (a jump buffer), until `ctx.input.consume_action("jump")` takes it. `ctx.actions().set_group_enabled("driving", false)` silences the `driving.*` actions (a held one reads released once). Reading a name never bound warns once, naming the closest bound action. `ryo-controller` has the details.
 - The UI pass runs before the fixed steps and consumes what it uses: a click on a button never reaches `update`, a focused text field takes the keyboard, and the arrows, Space and A are the UI's only while a focus scope (a menu) is on screen. Under a HUD with no scope they stay gameplay's.
 - A consumed key reads as not pressed and not held for the rest of the frame. `ctx.input.key_pressed_and_consume(key)` reads and consumes in one call.
 - **Menus** (title screen, pause menu, settings with rebinding, inventory, dialogue, quit confirmation): build them from the `ryo-ui` recipes, which handle the pad, the keys, the mouse and Back.

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
+use super::action_state::{ActionState, closest};
 use super::{GamepadButton, Stick, Trigger};
 
 macro_rules! key_table {
@@ -671,6 +672,8 @@ struct Entry {
   /// A vector direction's half (up and right positive, down and left
   /// negative): a whole stick axis bound to it reads as that half
   sense: Option<AxisSign>,
+  /// What `Input` keeps for it from frame to frame, per player
+  state: ActionState,
 }
 
 impl Entry {
@@ -706,6 +709,8 @@ pub struct Actions {
   /// defaults, including saved ones for actions the game has not bound yet
   saved: BTreeMap<String, Vec<Binding>>,
   dirty: bool,
+  /// The groups switched off
+  disabled: Vec<String>,
 }
 
 impl Actions {
@@ -725,13 +730,17 @@ impl Actions {
         entry.shape = Shape::Plain;
         // Bindings changed this session (rebound, set or loaded) stay
         if entry.current == entry.defaults {
-          entry.current = self
+          let current = self
             .saved
             .get(name)
             .cloned()
             .unwrap_or_else(|| defaults.clone());
+          if current != entry.current {
+            entry.current = current;
+            self.release_held();
+          }
         }
-        entry.defaults = defaults;
+        self.entries[index].defaults = defaults;
         index
       }
       None => {
@@ -746,6 +755,7 @@ impl Actions {
           current,
           shape: Shape::Plain,
           sense: None,
+          state: ActionState::default(),
         });
         self.entries.len() - 1
       }
@@ -834,7 +844,10 @@ impl Actions {
       Some(index) => {
         let entry = &mut self.entries[index];
         entry.defaults.clear();
-        entry.current.clear();
+        if !entry.current.is_empty() {
+          entry.current.clear();
+          self.release_held();
+        }
         self.saved.remove(name);
         index
       }
@@ -845,16 +858,21 @@ impl Actions {
           current: Vec::new(),
           shape: Shape::Plain,
           sense: None,
+          state: ActionState::default(),
         });
         self.entries.len() - 1
       }
     }
   }
 
-  /// Whether any binding of `name`, or of its parts (a vector action's
-  /// stick as its four directions), passes `test`
-  pub(crate) fn any_binding(&self, name: &str, mut test: impl FnMut(&Binding) -> bool) -> bool {
-    let Some(entry) = self.entries.iter().find(|entry| entry.name == name) else {
+  /// Whether any binding of entry `index`, or of its parts (a vector
+  /// action's stick as its four directions), passes `test`
+  pub(crate) fn any_binding_at(
+    &self,
+    index: usize,
+    mut test: impl FnMut(&Binding) -> bool,
+  ) -> bool {
+    let Some(entry) = self.entries.get(index) else {
       return false;
     };
     let part = |index: usize| self.entries.get(index).map_or(&[][..], |e| &e.current);
@@ -880,10 +898,9 @@ impl Actions {
     }
   }
 
-  /// `name`'s bindings as the analogue reads take them; none for an
-  /// unknown action
-  pub(crate) fn analogue(&self, name: &str) -> Option<Analogue<'_>> {
-    let entry = self.entries.iter().find(|entry| entry.name == name)?;
+  /// Entry `index`'s bindings as the analogue reads take them
+  pub(crate) fn analogue_at(&self, index: usize) -> Option<Analogue<'_>> {
+    let entry = self.entries.get(index)?;
     let part = |index: usize| self.entries.get(index).map_or(&[][..], |e| &e.current[..]);
     Some(match entry.shape {
       Shape::Plain => Analogue::Plain(&entry.current),
@@ -943,6 +960,7 @@ impl Actions {
       self.entries[index].current = bindings;
       self.sync_saved(index);
       self.dirty = true;
+      self.release_held();
     }
   }
 
@@ -985,6 +1003,7 @@ impl Actions {
       self.sync_saved(other);
     }
     self.dirty = true;
+    self.release_held();
     swapped.map(|(_, name)| name)
   }
 
@@ -995,6 +1014,7 @@ impl Actions {
     }
     self.saved.clear();
     self.dirty = true;
+    self.release_held();
   }
 
   /// The action names, in the order they were first bound: a vector or 1D
@@ -1041,12 +1061,112 @@ impl Actions {
       .filter_map(|index| self.entries.get(index).map(|entry| entry.name.as_str()))
   }
 
-  /// "ui" for `ui.*` actions, "game" for the rest
-  pub fn group(name: &str) -> &str {
-    match name.split_once('.') {
-      Some(("ui", _)) => "ui",
-      _ => "game",
+  /// Switch a group's actions on or off ([`group`](Self::group) names an
+  /// action's group). Off, its actions read as never pressed, held or
+  /// released, and zero, and their buffered presses are forgotten; an
+  /// action held as it goes off reads released once, so nothing sticks on.
+  /// Back on, a binding still held reads held without a press. The `ui`
+  /// group stays on (the menus need it): switching it off is warned and
+  /// ignored. A group with no actions yet can be switched, and actions bound
+  /// in it later follow.
+  pub fn set_group_enabled(&mut self, group: &str, enabled: bool) {
+    if group == "ui" {
+      if !enabled {
+        crate::core::ui::theme::warn_once("ui group off".to_string(), || {
+          "the \"ui\" group stays on: the menus read it; Input::block_all hides input from them instead"
+            .to_string()
+        });
+      }
+      return;
     }
+    if enabled {
+      self.disabled.retain(|disabled| disabled != group);
+      return;
+    }
+    if self.group_enabled(group) {
+      self.disabled.push(group.to_string());
+      for entry in &mut self.entries {
+        if Self::group(&entry.name) == group {
+          entry.state.release_if_held();
+          entry.state.forget_presses();
+        }
+      }
+    }
+  }
+
+  /// Whether a group's actions are on (every group is, until switched off)
+  pub fn group_enabled(&self, group: &str) -> bool {
+    !self.disabled.iter().any(|disabled| disabled == group)
+  }
+
+  /// An action's group: its name before the first `.` (`"driving"` for
+  /// `driving.throttle`, `"ui"` for `ui.confirm`), else `"game"`. A vector
+  /// or 1D action's parts are in their parent's (`move/up` is `"game"`).
+  pub fn group(name: &str) -> &str {
+    let parent = name.split_once('/').map_or(name, |(parent, _)| parent);
+    parent.split_once('.').map_or("game", |(group, _)| group)
+  }
+
+  /// The entry of the action `name`
+  pub(crate) fn index(&self, name: &str) -> Option<usize> {
+    self.entries.iter().position(|entry| entry.name == name)
+  }
+
+  /// How many actions there are, parts included
+  pub(crate) fn len(&self) -> usize {
+    self.entries.len()
+  }
+
+  /// Whether entry `index`'s group is on
+  pub(crate) fn enabled_at(&self, index: usize) -> bool {
+    self.disabled.is_empty()
+      || self
+        .entries
+        .get(index)
+        .is_some_and(|entry| self.group_enabled(Self::group(&entry.name)))
+  }
+
+  /// Entry `index`'s state from frame to frame
+  pub(crate) fn state(&self, index: usize) -> Option<&ActionState> {
+    self.entries.get(index).map(|entry| &entry.state)
+  }
+
+  pub(crate) fn state_mut(&mut self, index: usize) -> Option<&mut ActionState> {
+    self.entries.get_mut(index).map(|entry| &mut entry.state)
+  }
+
+  /// The entries of a vector or 1D action's parts
+  pub(crate) fn part_indices(&self, index: usize) -> [Option<usize>; 4] {
+    match self.entries.get(index).map(|entry| entry.shape) {
+      Some(Shape::Vector { parts, .. }) => parts.map(Some),
+      Some(Shape::Axis {
+        parts: [positive, negative],
+        ..
+      }) => [Some(positive), Some(negative), None, None],
+      _ => [None; 4],
+    }
+  }
+
+  /// Bindings changed: every action held when the frame began reads
+  /// released once while it is no longer held
+  fn release_held(&mut self) {
+    for entry in &mut self.entries {
+      entry.state.release_if_held();
+    }
+  }
+
+  /// Warn, once per name, that `name` was read but never bound, naming the
+  /// closest bound action
+  pub(crate) fn warn_unbound(&self, name: &str) {
+    crate::core::ui::theme::warn_once(format!("unbound action:{name}"), || {
+      let names = self.entries.iter().map(|entry| entry.name.as_str());
+      match closest(name, names) {
+        Some(closest) => format!(
+          "the action {name:?} was never bound, so it reads as nothing; the closest bound action is {closest:?}"
+        ),
+        None => format!("the action {name:?} was never bound, so it reads as nothing"),
+      }
+    });
   }
 
   /// An `Actions` with the UI's navigation actions bound
@@ -1142,6 +1262,7 @@ impl Actions {
         self.entries[index].fit_all(&mut bindings);
         self.entries[index].current = bindings;
         self.sync_saved(index);
+        self.release_held();
       }
     }
   }

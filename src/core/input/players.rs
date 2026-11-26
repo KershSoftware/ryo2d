@@ -121,6 +121,15 @@ impl<'a> PlayerInput<'a> {
       .map_or(Vec2::ZERO, |group| self.input.action_vector_in(name, group))
   }
 
+  /// Whether the action was pressed on this player's devices in the last
+  /// `seconds` of the game clock and not consumed since, as
+  /// `Input::action_pressed_within` reads player 0's
+  pub fn action_pressed_within(&self, name: &str, seconds: f32) -> bool {
+    self
+      .group()
+      .is_some_and(|group| self.input.action_pressed_within_in(name, group, seconds))
+  }
+
   /// The connected pads this player reads, in id order (player 0's include
   /// every unassigned pad)
   pub fn pads(&self) -> impl Iterator<Item = PadId> + 'a {
@@ -170,7 +179,37 @@ impl<'a> PlayerInput<'a> {
   }
 }
 
+/// One player's input, to consume what it read (`Input::player_mut`)
+#[derive(Debug)]
+pub struct PlayerInputMut<'a> {
+  input: &'a mut Input,
+  id: PlayerId,
+}
+
+impl PlayerInputMut<'_> {
+  pub fn id(&self) -> PlayerId {
+    self.id
+  }
+
+  /// This player's reads
+  pub fn reads(&self) -> PlayerInput<'_> {
+    self.input.player(self.id)
+  }
+
+  /// Take the action's press from this player, as `Input::consume_action`
+  /// takes player 0's: other players keep theirs
+  pub fn consume_action(&mut self, name: &str) {
+    self.input.consume_action_of(name, self.id.index());
+  }
+}
+
 impl Input {
+  /// One player's input, to consume what it read. A number past the last
+  /// player consumes nothing.
+  pub fn player_mut(&mut self, id: PlayerId) -> PlayerInputMut<'_> {
+    PlayerInputMut { input: self, id }
+  }
+
   /// One player's input. A number past the last player reads nothing.
   pub fn player(&self, id: PlayerId) -> PlayerInput<'_> {
     PlayerInput { input: self, id }

@@ -6,6 +6,7 @@ use winit::keyboard::KeyCode;
 use crate::core::ecs::Vec2;
 use crate::core::ecs::kernel::Resource;
 
+mod action_state;
 pub(crate) mod actions;
 mod analogue;
 mod consume;
@@ -24,12 +25,12 @@ pub(crate) use devices::sanitise_deadzone;
 pub use devices::{
   DEFAULT_STICK_DEADZONE, DEFAULT_TRIGGER_DEADZONE, GamepadButton, MAX_DEADZONE, Stick, Trigger,
 };
-use oneshot::{InputBlock, OneShots};
+use oneshot::{InputBlock, OneShots, one_shot_in};
 use pads::Group;
 use pads::Pads;
 pub use pads::{PadId, PadView, VIRTUAL_PADS};
 pub(crate) use players::PlayerEvent;
-pub use players::{PLAYERS, PlayerId, PlayerInput, PlayerJoined, PlayerPadLost};
+pub use players::{PLAYERS, PlayerId, PlayerInput, PlayerInputMut, PlayerJoined, PlayerPadLost};
 
 pub use actions::{
   Actions, AxisBinding, AxisSign, Binding, Direction, PadAxis, StickDirection, VectorBinding,
@@ -232,6 +233,11 @@ pub struct Input {
   /// Input hidden from queries until `unblock` or the next frame
   block: InputBlock,
 
+  /// The game clock in seconds, and whether it is paused, as the engine
+  /// set it this frame (`action_pressed_within` measures by it)
+  clock: f64,
+  clock_paused: bool,
+
   actions: Actions,
 }
 
@@ -251,6 +257,9 @@ impl Input {
   /// Start a frame: forget last frame's one-shots and consumptions, then
   /// apply everything queued since the previous frame.
   pub fn begin_frame(&mut self) {
+    // Last frame's presses, as gameplay saw them, are buffered first
+    self.fixed_step = None;
+    self.end_actions_frame();
     self.keys_pressed.clear();
     self.keys_released.clear();
     self.keys_repeated.clear();
@@ -279,6 +288,7 @@ impl Input {
       self.apply(event);
     }
     self.pending = pending;
+    self.begin_actions_frame();
   }
 
   fn apply(&mut self, event: InputEvent) {
@@ -370,7 +380,9 @@ impl Input {
   }
 
   /// Whether any binding of the action was just pressed (a one-shot), on
-  /// player 0's devices (`player` reads the others)
+  /// player 0's devices (`player` reads the others). Every action read is
+  /// false or zero while the action's group is off, and for a name never
+  /// bound, which warns once naming the closest bound action.
   pub fn action_pressed(&self, name: &str) -> bool {
     self.action_pressed_in(name, Group::Player(0))
   }
@@ -402,33 +414,33 @@ impl Input {
 
   pub(super) fn action_pressed_in(&self, name: &str, group: Group) -> bool {
     self
-      .actions
-      .any_binding(name, |binding| self.binding_pressed_in(binding, group))
+      .entry(name)
+      .is_some_and(|index| self.action_pressed_at(index, group, self.oneshots()))
   }
 
   pub(super) fn action_held_in(&self, name: &str, group: Group) -> bool {
     self
-      .actions
-      .any_binding(name, |binding| self.binding_held_in(binding, group))
+      .entry(name)
+      .is_some_and(|index| self.action_held_at(index, group))
   }
 
   pub(super) fn action_released_in(&self, name: &str, group: Group) -> bool {
     self
-      .actions
-      .any_binding(name, |binding| self.binding_released_in(binding, group))
+      .entry(name)
+      .is_some_and(|index| self.action_released_at(index, group))
   }
 
-  /// A binding's press on the group's devices: the keyboard and mouse are
-  /// player 0's (and every device's)
-  fn binding_pressed_in(&self, binding: &Binding, group: Group) -> bool {
+  /// A binding's press on the group's devices in the one-shot view `view`:
+  /// the keyboard and mouse are player 0's (and every device's)
+  fn binding_pressed_in(&self, binding: &Binding, group: Group, view: OneShots) -> bool {
     match *binding {
-      Binding::Key(key) => group.has_keyboard() && self.key_pressed(key),
-      Binding::Mouse(button) => group.has_keyboard() && self.mouse_pressed(button),
-      Binding::Pad(button) => self.pad_button_pressed_in(group, button),
-      Binding::Stick(dir) => self.stick_direction_pressed_in(group, dir),
+      Binding::Key(key) => group.has_keyboard() && self.key_pressed_in(view, key),
+      Binding::Mouse(button) => group.has_keyboard() && self.mouse_pressed_in(view, button),
+      Binding::Pad(button) => self.pad_button_pressed_view(view, group, button),
+      Binding::Stick(dir) => self.stick_direction_pressed_view(view, group, dir),
       Binding::Axis { axis, sign } => self.axis_digital(axis, sign, |half| match half {
-        AxisHalf::Stick(dir) => self.stick_direction_pressed_in(group, dir),
-        AxisHalf::Trigger(trigger) => self.trigger_pull_pressed_in(group, trigger),
+        AxisHalf::Stick(dir) => self.stick_direction_pressed_view(view, group, dir),
+        AxisHalf::Trigger(trigger) => self.trigger_pull_pressed_view(view, group, trigger),
       }),
     }
   }

@@ -11,7 +11,8 @@ impl Input {
   /// the others): a 1D action's positive side minus its negative side
   /// (`Actions::bind_axis`), the strongest of a plain action's bindings (a
   /// key or button 1 while held, an axis its value after the deadzone), a
-  /// vector action's length. 0 for an unknown action.
+  /// vector action's length. 0 for a name never bound (warned once) and
+  /// while its group is off.
   pub fn action_value(&self, name: &str) -> f32 {
     self.action_value_in(name, Group::Player(0))
   }
@@ -20,13 +21,13 @@ impl Input {
   /// others): the stronger of its directions (each the strongest of its
   /// bindings; diagonals normalised) and its stick (after the deadzone),
   /// clamped to length 1, +y up. A 1D or plain action reads as
-  /// `(action_value, 0)`; an unknown action zero.
+  /// `(action_value, 0)`; a name never bound (warned once) zero.
   pub fn action_vector(&self, name: &str) -> Vec2 {
     self.action_vector_in(name, Group::Player(0))
   }
 
   pub(super) fn action_value_in(&self, name: &str, group: Group) -> f32 {
-    match self.actions.analogue(name) {
+    match self.analogue(name) {
       None => 0.0,
       Some(Analogue::Plain(bindings)) => self.strongest(bindings, group, None),
       Some(Analogue::Axis {
@@ -43,11 +44,21 @@ impl Input {
   }
 
   pub(super) fn action_vector_in(&self, name: &str, group: Group) -> Vec2 {
-    match self.actions.analogue(name) {
+    match self.analogue(name) {
       None => Vec2::ZERO,
       Some(vector @ Analogue::Vector { .. }) => self.vector_of(vector, group),
       Some(_) => Vec2::new(self.action_value_in(name, group), 0.0),
     }
+  }
+
+  /// `name`'s bindings for the analogue reads: none for a name never bound
+  /// (warned) or while its group is off
+  fn analogue(&self, name: &str) -> Option<Analogue<'_>> {
+    let index = self.entry(name)?;
+    if !self.actions.enabled_at(index) {
+      return None;
+    }
+    self.actions.analogue_at(index)
   }
 
   /// A vector action's value: the stronger of its directions and its stick

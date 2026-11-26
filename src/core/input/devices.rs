@@ -255,11 +255,20 @@ impl Input {
   }
 
   pub(super) fn pad_button_pressed_in(&self, group: Group, button: GamepadButton) -> bool {
+    self.pad_button_pressed_view(self.oneshots(), group, button)
+  }
+
+  pub(super) fn pad_button_pressed_view(
+    &self,
+    view: OneShots,
+    group: Group,
+    button: GamepadButton,
+  ) -> bool {
     if self.keys_blocked() || self.consumed_gamepad.contains(&button) {
       return false;
     }
     let buttons = &self.pads.combined(group).buttons;
-    self.one_shot(&buttons.pressed, &buttons.pressed_fixed, &button)
+    one_shot_in(view, &buttons.pressed, &buttons.pressed_fixed, &button)
   }
 
   pub(super) fn pad_button_released_in(&self, group: Group, button: GamepadButton) -> bool {
@@ -274,11 +283,20 @@ impl Input {
   }
 
   pub(super) fn stick_direction_pressed_in(&self, group: Group, direction: StickDirection) -> bool {
+    self.stick_direction_pressed_view(self.oneshots(), group, direction)
+  }
+
+  pub(super) fn stick_direction_pressed_view(
+    &self,
+    view: OneShots,
+    group: Group,
+    direction: StickDirection,
+  ) -> bool {
     if self.keys_blocked() || self.consumed_stick_dirs.contains(&direction) {
       return false;
     }
     let dirs = &self.pads.combined(group).dirs;
-    self.one_shot(&dirs.pressed, &dirs.pressed_fixed, &direction)
+    one_shot_in(view, &dirs.pressed, &dirs.pressed_fixed, &direction)
   }
 
   pub(super) fn stick_direction_released_in(
@@ -417,12 +435,17 @@ impl Input {
       && self.pads.combined(group).pulls.down.contains(&trigger)
   }
 
-  pub(super) fn trigger_pull_pressed_in(&self, group: Group, trigger: Trigger) -> bool {
+  pub(super) fn trigger_pull_pressed_view(
+    &self,
+    view: OneShots,
+    group: Group,
+    trigger: Trigger,
+  ) -> bool {
     if self.keys_blocked() || self.consumed_pulls.contains(&trigger) {
       return false;
     }
     let pulls = &self.pads.combined(group).pulls;
-    self.one_shot(&pulls.pressed, &pulls.pressed_fixed, &trigger)
+    one_shot_in(view, &pulls.pressed, &pulls.pressed_fixed, &trigger)
   }
 
   pub(super) fn trigger_pull_released_in(&self, group: Group, trigger: Trigger) -> bool {

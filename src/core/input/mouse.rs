@@ -15,10 +15,16 @@ impl Input {
 
   /// Returns true if the mouse button was just pressed
   pub fn mouse_pressed(&self, button: MouseButton) -> bool {
+    self.mouse_pressed_in(self.oneshots(), button)
+  }
+
+  /// `mouse_pressed` in the one-shot view `view`
+  pub(super) fn mouse_pressed_in(&self, view: OneShots, button: MouseButton) -> bool {
     if self.pointer_blocked() || self.consumed_mouse.contains(&button) {
       return false;
     }
-    self.one_shot(
+    one_shot_in(
+      view,
       &self.mouse_buttons_pressed,
       &self.mouse_buttons_pressed_fixed,
       &button,

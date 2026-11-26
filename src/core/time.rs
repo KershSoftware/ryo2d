@@ -72,6 +72,10 @@ impl GameClock {
     self.elapsed.as_secs_f32()
   }
 
+  pub fn elapsed_duration(&self) -> Duration {
+    self.elapsed
+  }
+
   /// Multiplier on real time: 1 is normal, 0.5 is slow-mo, 0 freezes.
   pub fn speed(&self) -> f32 {
     self.speed

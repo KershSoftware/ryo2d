@@ -1083,14 +1083,22 @@ pub(crate) fn advance_clock_system(mut time: ResMut<Time>, pending: Option<Res<P
   }
 }
 
-/// `First`: apply the input queued since the last frame, and send the
-/// players' joins and lost pads it brought as messages.
+/// `First`: apply the input queued since the last frame, give it the game
+/// clock (which buffered presses are measured by), and send the players'
+/// joins and lost pads it brought as messages.
 pub(crate) fn publish_input_system(
   mut input: ResMut<Input>,
+  time: Option<Res<Time>>,
   mut joined: Option<ResMut<Messages<PlayerJoined>>>,
   mut lost: Option<ResMut<Messages<PlayerPadLost>>>,
 ) {
   input.begin_frame();
+  if let Some(time) = time {
+    input.set_clock(
+      time.game.elapsed_duration().as_secs_f64(),
+      time.game.is_paused(),
+    );
+  }
   for event in input.drain_player_events() {
     match event {
       PlayerEvent::Joined(message) => {

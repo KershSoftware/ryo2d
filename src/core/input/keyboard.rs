@@ -9,10 +9,15 @@ impl Input {
   /// Returns true if the key was just pressed (once per frame, and once in
   /// the first fixed step after the press)
   pub fn key_pressed(&self, key: KeyCode) -> bool {
+    self.key_pressed_in(self.oneshots(), key)
+  }
+
+  /// `key_pressed` in the one-shot view `view`
+  pub(super) fn key_pressed_in(&self, view: OneShots, key: KeyCode) -> bool {
     if self.keys_blocked() || self.consumed_keys.contains(&key) {
       return false;
     }
-    self.one_shot(&self.keys_pressed, &self.keys_pressed_fixed, &key)
+    one_shot_in(view, &self.keys_pressed, &self.keys_pressed_fixed, &key)
   }
 
   /// Whether a press of `key` is still waiting for a fixed step to see it
