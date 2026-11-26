@@ -827,6 +827,10 @@ impl Engine {
         .actions_mut()
         .load_saved(saved);
     }
+    let values = *world.resource::<Settings>().values();
+    world
+      .resource_mut::<Input>()
+      .set_player_deadzones(values.stick_deadzone, values.trigger_deadzone);
     world.insert_non_send(SceneHost {
       scenes: SceneManager::with_scene(initial_scene),
     });
@@ -1242,13 +1246,11 @@ impl Engine {
         audio.set_volume_setting(kind, volume);
       }
     }
+    let mut input = self.world.resource_mut::<Input>();
     if let Some(saved) = &bindings {
-      self
-        .world
-        .resource_mut::<Input>()
-        .actions_mut()
-        .load_saved(saved);
+      input.actions_mut().load_saved(saved);
     }
+    input.set_player_deadzones(values.stick_deadzone, values.trigger_deadzone);
     self.vsync = values.vsync;
     if !self.headless {
       let debug = &mut self.config.debug;
@@ -2648,6 +2650,9 @@ fn player_defaults(settings: &crate::core::config::resolve::ResolvedSettings) ->
     vsync: settings.vsync,
     show_fps: settings.show_fps,
     shadow_quality: settings.shadow_quality,
+    // The game sets its deadzones on `Input`; the player's override them
+    stick_deadzone: None,
+    trigger_deadzone: None,
   }
 }
 

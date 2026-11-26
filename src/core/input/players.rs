@@ -105,6 +105,22 @@ impl<'a> PlayerInput<'a> {
       .is_some_and(|group| self.input.action_released_in(name, group))
   }
 
+  /// A 1D action's value on this player's devices, -1 to 1, as
+  /// `Input::action_value` reads player 0's
+  pub fn action_value(&self, name: &str) -> f32 {
+    self
+      .group()
+      .map_or(0.0, |group| self.input.action_value_in(name, group))
+  }
+
+  /// A 2D action's value on this player's devices, clamped to length 1, as
+  /// `Input::action_vector` reads player 0's
+  pub fn action_vector(&self, name: &str) -> Vec2 {
+    self
+      .group()
+      .map_or(Vec2::ZERO, |group| self.input.action_vector_in(name, group))
+  }
+
   /// The connected pads this player reads, in id order (player 0's include
   /// every unassigned pad)
   pub fn pads(&self) -> impl Iterator<Item = PadId> + 'a {

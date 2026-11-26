@@ -2,7 +2,7 @@
 name: ryo-config-save
 description: Project configuration (Ryo.toml, and ryo2d::project!() for the web), the player's settings (ctx.settings(), the game's own sections, system.json) and game saves (ctx.saves(), slots, versions and upgrades, SaveFinished), with their limits.
 metadata:
-  version: 2.7.0
+  version: 2.8.0
 ---
 
 # Ryo2D Configuration, Settings and Saves
@@ -42,7 +42,7 @@ EngineBuilder::new()
   .run()
 ```
 
-`UserPreferenceFilter::all()`, `none()`, `only(..)`, or an array, `Vec` or slice of `UserPreference` (`MasterVolume`, `MusicVolume`, `SfxVolume`, `UiVolume`, `VoiceVolume`, `AmbienceVolume`, `Resolution`, `DisplayMode`, `Vsync`, `ShowFps`, `ShadowQuality`, `Bindings`). Repeated calls combine. `Resolution` is the player's window size; the game's own resolution (the pixel-art target or design area) always comes from `Ryo.toml` and the builder. A setting the game does not keep still changes for the session.
+`UserPreferenceFilter::all()`, `none()`, `only(..)`, or an array, `Vec` or slice of `UserPreference` (`MasterVolume`, `MusicVolume`, `SfxVolume`, `UiVolume`, `VoiceVolume`, `AmbienceVolume`, `Resolution`, `DisplayMode`, `Vsync`, `ShowFps`, `ShadowQuality`, `Bindings`, `Deadzones`). Repeated calls combine. `Resolution` is the player's window size; the game's own resolution (the pixel-art target or design area) always comes from `Ryo.toml` and the builder. A setting the game does not keep still changes for the session.
 
 The fixed update rate is builder-only: `EngineBuilder::fixed_hz(hz)` (default 60). There is no Ryo.toml key for it.
 
@@ -174,8 +174,11 @@ settings.set_shadow_quality(ShadowQuality::Medium);           // the shadow atla
 | Vsync | `vsync()` | `set_vsync(bool)` |
 | Shadow quality | `shadow_quality()` | `set_shadow_quality(ShadowQuality)`: `Low`, `Medium`, `High` (default) or `Ultra`, 256 to 2,048 texels across each quarter of a light's shadow map (`ryo-lighting`, Shadows) |
 | The FPS counter | `show_fps()` | `set_show_fps(bool)` |
+| The player's stick and trigger deadzones | `stick_deadzone()`, `trigger_deadzone()`: `Option<f32>`, `None` (the default) for the game's | `set_stick_deadzone(Option<f32>)`, `set_trigger_deadzone(..)`: 0 to 0.9, NaN is `None` |
 
-- **A change applies the same frame**, after the fixed steps: the volumes reach the mixer at once, the window size and display mode go to the window after the frame, vsync reconfigures the surface, the shadow quality reaches the next lit frame's shadow maps, and the FPS counter shows or hides. A change made in a scene's `update` or `ui` applies that frame; one from an `Update` or `PostUpdate` system, the next.
+- **Deadzones:** the player's value wins over the game's (`ctx.input.set_stick_deadzone(0.2)`, set in code at any time), which wins over the engine's (0.15 radial for sticks, 0.05 linear for triggers). A settings slider sets `Settings`; `ctx.input.stick_deadzone()` is the value in use (`ryo-controller`, Deadzones). Kept with `UserPreference::Deadzones`.
+
+- **A change applies the same frame**, after the fixed steps: the volumes reach the mixer at once, the window size and display mode go to the window after the frame, vsync reconfigures the surface, the shadow quality reaches the next lit frame's shadow maps, the deadzones reach `Input` at once, and the FPS counter shows or hides. A change made in a scene's `update` or `ui` applies that frame; one from an `Update` or `PostUpdate` system, the next.
 - **It saves itself** a second after the last change to a setting the game keeps, and at once when the game quits or its window is hidden or minimised (on the web, when the page is hidden). A slider dragged over 60 frames writes the file once. A setting set back to the game's default leaves the file.
 - **The window follows the player too:** a resize and a fullscreen toggle from the OS or F5 update `Settings`, so it always matches the window, and with `UserPreference::Resolution` kept the size the player drags the window to is saved.
 - `reset(UserPreference::MusicVolume)` puts one setting back to the game's default and `reset_all()` every one (and every game section to its `Default`); bindings reset with `ctx.actions().reset_defaults()`. `is_kept(preference)` says whether the game keeps it.
@@ -255,6 +258,7 @@ EngineBuilder::new()
 
 - At startup the engine loads the saved bindings: actions already bound switch to them at once, the rest when the game binds them (so `bind` in a scene's `on_enter` keeps the player's choice).
 - When the bindings change, the engine writes those that differ from the defaults with the settings, a second later, as action name to binding texts: `"bindings": { "jump": ["Key:KeyK", "Pad:South"] }`. Saved bindings of actions the game has not bound yet (a level's, while the player rebinds from the title screen) are written back as they were loaded, and an action the player rebinds back to its defaults leaves the file. `ctx.actions().reset_defaults()` empties the key, and the key is left out when nothing differs.
+- A vector action (`bind_vector("move", ..)`) saves each direction under its own name (`"move/up"`), and pad axes as `"Axis:LeftX"`, `"Axis:LeftX+"`, `"Axis:LeftX-"`, `"Axis:RightTrigger"`. Files written before axes existed load unchanged.
 - A rebind row captures only bindings that survive a save and load (`Binding::is_saveable()`); a saved text that no longer parses is skipped with a warning, and an action none of whose saved texts parse keeps its defaults.
 - Without `Bindings` in the filter, bindings last for the session.
 
@@ -274,7 +278,7 @@ EngineBuilder::new()
 }
 ```
 
-- The keys: `format_version` (3), the six volumes (`master_volume` .. `ambience_volume`, to two decimals), `resolution` (the window size, `"1280x720"`), `display_mode`, `vsync`, `show_fps`, `shadow_quality` (`"low"` .. `"ultra"`), `bindings` and `game`. Only the kept settings that differ from the game's defaults are there; a first run writes no file until the player changes something.
+- The keys: `format_version` (3), the six volumes (`master_volume` .. `ambience_volume`, to two decimals), `resolution` (the window size, `"1280x720"`), `display_mode`, `vsync`, `show_fps`, `shadow_quality` (`"low"` .. `"ultra"`), `input` (`{"stick_deadzone": 0.2, "trigger_deadzone": 0.1}`, to two decimals), `bindings` and `game`. Only the kept settings that differ from the game's defaults are there; a first run writes no file until the player changes something.
 - Keys the engine does not know (a newer build's, or added by hand) are kept as they are when it writes.
 - A bad value (the wrong type, a volume outside 0 to 1) falls back to the default with a warning, and the rest of the file applies.
 - A damaged file is set aside as `system.json.damaged` and the backup is used if it is whole, else the defaults, with a warning. A file from a newer engine is read for the keys this one knows and never overwritten in that run.

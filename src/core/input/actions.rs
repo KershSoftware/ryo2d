@@ -1,5 +1,8 @@
 //! Named, rebindable actions: a game binds "jump" to keys, mouse buttons,
-//! pad buttons and stick directions, and reads `input.action_pressed("jump")`.
+//! pad buttons, stick directions and pad axes, and reads
+//! `input.action_pressed("jump")`. A 2D action (`bind_vector`) and a 1D one
+//! (`bind_axis`) keep each direction or side as an action of its own
+//! (`move/up`, `throttle/positive`), which rebinds and saves as any other.
 //! The UI's own actions (`ui.*`) are bound here too.
 
 use std::collections::BTreeMap;
@@ -7,7 +10,7 @@ use std::collections::BTreeMap;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
-use super::{GamepadButton, Stick};
+use super::{GamepadButton, Stick, Trigger};
 
 macro_rules! key_table {
   ($($key:ident),* $(,)?) => {
@@ -298,6 +301,52 @@ pub struct StickDirection {
   pub direction: Direction,
 }
 
+/// A pad's analogue axis: a stick's x (+ right) or y (+ up), or a trigger
+/// (0 to 1)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PadAxis {
+  LeftX,
+  LeftY,
+  RightX,
+  RightY,
+  LeftTrigger,
+  RightTrigger,
+}
+
+impl PadAxis {
+  /// The stick, and the directions of its positive and negative halves; none
+  /// for a trigger
+  pub(crate) fn stick_halves(self) -> Option<(Stick, Direction, Direction)> {
+    match self {
+      PadAxis::LeftX => Some((Stick::Left, Direction::Right, Direction::Left)),
+      PadAxis::LeftY => Some((Stick::Left, Direction::Up, Direction::Down)),
+      PadAxis::RightX => Some((Stick::Right, Direction::Right, Direction::Left)),
+      PadAxis::RightY => Some((Stick::Right, Direction::Up, Direction::Down)),
+      PadAxis::LeftTrigger | PadAxis::RightTrigger => None,
+    }
+  }
+
+  /// The trigger it is; none for a stick axis
+  pub(crate) fn trigger(self) -> Option<Trigger> {
+    match self {
+      PadAxis::LeftTrigger => Some(Trigger::Left),
+      PadAxis::RightTrigger => Some(Trigger::Right),
+      _ => None,
+    }
+  }
+}
+
+/// Which part of an axis a binding reads
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AxisSign {
+  /// The whole axis, -1 to 1 (a trigger 0 to 1)
+  Full,
+  /// Its positive half, 0 to 1
+  Positive,
+  /// Its negative half, read as 0 to 1
+  Negative,
+}
+
 /// What can trigger an action
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Binding {
@@ -305,11 +354,38 @@ pub enum Binding {
   Mouse(MouseButton),
   Pad(GamepadButton),
   Stick(StickDirection),
+  /// A pad axis, read as a value by `action_value` and `action_vector`, and
+  /// as a button by the digital reads (down past 0.5 after the deadzone, up
+  /// below 0.4; a whole stick axis is down either way)
+  Axis {
+    axis: PadAxis,
+    sign: AxisSign,
+  },
 }
 
 impl Binding {
+  /// A whole pad axis
+  pub fn axis(axis: PadAxis) -> Binding {
+    Binding::Axis {
+      axis,
+      sign: AxisSign::Full,
+    }
+  }
+}
+
+const AXIS_NAMES: &[(&str, PadAxis)] = &[
+  ("LeftX", PadAxis::LeftX),
+  ("LeftY", PadAxis::LeftY),
+  ("RightX", PadAxis::RightX),
+  ("RightY", PadAxis::RightY),
+  ("LeftTrigger", PadAxis::LeftTrigger),
+  ("RightTrigger", PadAxis::RightTrigger),
+];
+
+impl Binding {
   /// Read a binding from its config text: "Key:Space", "Mouse:Left",
-  /// "Pad:South", "Stick:LeftUp"
+  /// "Pad:South", "Stick:LeftUp", "Axis:LeftX" (a whole axis), "Axis:LeftX+"
+  /// and "Axis:LeftX-" (its halves)
   pub fn parse(text: &str) -> Option<Binding> {
     let (kind, name) = text.split_once(':')?;
     match kind {
@@ -329,6 +405,17 @@ impl Binding {
           .find(|(known, _)| *known == direction)?;
         Some(Binding::Stick(StickDirection { stick, direction }))
       }),
+      "Axis" => {
+        let (name, sign) = if let Some(name) = name.strip_suffix('+') {
+          (name, AxisSign::Positive)
+        } else if let Some(name) = name.strip_suffix('-') {
+          (name, AxisSign::Negative)
+        } else {
+          (name, AxisSign::Full)
+        };
+        let &(_, axis) = AXIS_NAMES.iter().find(|(known, _)| *known == name)?;
+        Some(Binding::Axis { axis, sign })
+      }
       _ => None,
     }
   }
@@ -365,8 +452,204 @@ impl Binding {
           .map_or("Up", |&(name, _)| name);
         format!("Stick:{stick}{direction}")
       }
+      Binding::Axis { axis, sign } => {
+        let axis = AXIS_NAMES
+          .iter()
+          .find(|&&(_, known)| known == *axis)
+          .map_or("LeftX", |&(name, _)| name);
+        let sign = match sign {
+          AxisSign::Full => "",
+          AxisSign::Positive => "+",
+          AxisSign::Negative => "-",
+        };
+        format!("Axis:{axis}{sign}")
+      }
     }
   }
+}
+
+/// A 2D action's bindings (`Actions::bind_vector`): four lists of digital
+/// bindings (or axis halves), one per direction, and a stick. The action
+/// reads the stronger of the directions (diagonals normalised) and the
+/// stick, clamped to length 1.
+///
+/// Each direction is an action of its own, `"{name}/up"`, `"/down"`,
+/// `"/left"` and `"/right"`, which the player rebinds and saves like any
+/// other (`ui.rebind("move/up")`); the stick and the deadzone are the
+/// game's.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct VectorBinding {
+  pub up: Vec<Binding>,
+  pub down: Vec<Binding>,
+  pub left: Vec<Binding>,
+  pub right: Vec<Binding>,
+  pub stick: Option<Stick>,
+  /// This action's stick deadzone, over the game's and the player's
+  pub deadzone: Option<f32>,
+}
+
+impl VectorBinding {
+  /// No bindings
+  pub fn new() -> VectorBinding {
+    VectorBinding::default()
+  }
+
+  /// One key each way
+  pub fn keys(up: KeyCode, down: KeyCode, left: KeyCode, right: KeyCode) -> VectorBinding {
+    VectorBinding {
+      up: vec![Binding::Key(up)],
+      down: vec![Binding::Key(down)],
+      left: vec![Binding::Key(left)],
+      right: vec![Binding::Key(right)],
+      ..VectorBinding::default()
+    }
+  }
+
+  /// W, S, A and D
+  pub fn wasd() -> VectorBinding {
+    VectorBinding::keys(KeyCode::KeyW, KeyCode::KeyS, KeyCode::KeyA, KeyCode::KeyD)
+  }
+
+  /// The arrow keys
+  pub fn arrows() -> VectorBinding {
+    VectorBinding::keys(
+      KeyCode::ArrowUp,
+      KeyCode::ArrowDown,
+      KeyCode::ArrowLeft,
+      KeyCode::ArrowRight,
+    )
+  }
+
+  /// The pad's D-pad
+  pub fn dpad() -> VectorBinding {
+    VectorBinding {
+      up: vec![Binding::Pad(GamepadButton::DPadUp)],
+      down: vec![Binding::Pad(GamepadButton::DPadDown)],
+      left: vec![Binding::Pad(GamepadButton::DPadLeft)],
+      right: vec![Binding::Pad(GamepadButton::DPadRight)],
+      ..VectorBinding::default()
+    }
+  }
+
+  /// Read a stick too
+  pub fn with_stick(mut self, stick: Stick) -> VectorBinding {
+    self.stick = Some(stick);
+    self
+  }
+
+  /// This action's own stick deadzone (0 to 0.9)
+  pub fn with_deadzone(mut self, deadzone: f32) -> VectorBinding {
+    self.deadzone = Some(deadzone);
+    self
+  }
+
+  /// `other`'s directions after these (`wasd().and(VectorBinding::arrows())`),
+  /// and its stick and deadzone where these have none
+  pub fn and(mut self, other: VectorBinding) -> VectorBinding {
+    self.up.extend(other.up);
+    self.down.extend(other.down);
+    self.left.extend(other.left);
+    self.right.extend(other.right);
+    self.stick = self.stick.or(other.stick);
+    self.deadzone = self.deadzone.or(other.deadzone);
+    self
+  }
+}
+
+/// A 1D action's bindings (`Actions::bind_axis`): what pushes it positive
+/// and what pushes it negative. Its value is the strongest positive minus
+/// the strongest negative, from -1 to 1: two keys read -1, 0 or 1, a
+/// whole axis its own value.
+///
+/// Each side is an action of its own, `"{name}/positive"` and
+/// `"{name}/negative"`, which the player rebinds and saves like any other.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AxisBinding {
+  pub positive: Vec<Binding>,
+  pub negative: Vec<Binding>,
+  /// This action's deadzone for its axes (a stick's radial, a trigger's
+  /// linear), over the game's and the player's
+  pub deadzone: Option<f32>,
+}
+
+impl AxisBinding {
+  /// No bindings
+  pub fn new() -> AxisBinding {
+    AxisBinding::default()
+  }
+
+  /// A key for each side
+  pub fn keys(negative: KeyCode, positive: KeyCode) -> AxisBinding {
+    AxisBinding {
+      positive: vec![Binding::Key(positive)],
+      negative: vec![Binding::Key(negative)],
+      deadzone: None,
+    }
+  }
+
+  /// A whole pad axis (a stick's -1 to 1, a trigger's 0 to 1)
+  pub fn axis(axis: PadAxis) -> AxisBinding {
+    AxisBinding {
+      positive: vec![Binding::axis(axis)],
+      ..AxisBinding::default()
+    }
+  }
+
+  /// This action's own deadzone (0 to 0.9)
+  pub fn with_deadzone(mut self, deadzone: f32) -> AxisBinding {
+    self.deadzone = Some(deadzone);
+    self
+  }
+
+  /// `other`'s sides after these, and its deadzone where these have none
+  pub fn and(mut self, other: AxisBinding) -> AxisBinding {
+    self.positive.extend(other.positive);
+    self.negative.extend(other.negative);
+    self.deadzone = self.deadzone.or(other.deadzone);
+    self
+  }
+}
+
+/// The parts' names after a vector action's own
+const VECTOR_PARTS: [&str; 4] = ["up", "down", "left", "right"];
+/// The parts' names after a 1D action's own
+const AXIS_PARTS: [&str; 2] = ["positive", "negative"];
+
+/// What an action is made of: its own bindings, or parts that are actions
+/// of their own (by entry index)
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shape {
+  Plain,
+  Vector {
+    /// Up, down, left, right
+    parts: [usize; 4],
+    stick: Option<Stick>,
+    deadzone: Option<f32>,
+  },
+  Axis {
+    /// Positive, negative
+    parts: [usize; 2],
+    deadzone: Option<f32>,
+  },
+}
+
+/// An action's bindings as the analogue reads take them
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Analogue<'a> {
+  Plain(&'a [Binding]),
+  Vector {
+    up: &'a [Binding],
+    down: &'a [Binding],
+    left: &'a [Binding],
+    right: &'a [Binding],
+    stick: Option<Stick>,
+    deadzone: Option<f32>,
+  },
+  Axis {
+    positive: &'a [Binding],
+    negative: &'a [Binding],
+    deadzone: Option<f32>,
+  },
 }
 
 #[derive(Debug, Clone)]
@@ -374,6 +657,7 @@ struct Entry {
   name: String,
   defaults: Vec<Binding>,
   current: Vec<Binding>,
+  shape: Shape,
 }
 
 /// The game's actions and their bindings. Lives in `Input`; reach it with
@@ -396,6 +680,7 @@ impl Actions {
     let index = match self.entries.iter().position(|entry| entry.name == name) {
       Some(index) => {
         let entry = &mut self.entries[index];
+        entry.shape = Shape::Plain;
         // Bindings changed this session (rebound, set or loaded) stay
         if entry.current == entry.defaults {
           entry.current = self
@@ -417,12 +702,155 @@ impl Actions {
           name: name.to_string(),
           defaults,
           current,
+          shape: Shape::Plain,
         });
         self.entries.len() - 1
       }
     };
     self.sync_saved(index);
     self
+  }
+
+  /// Bind `name` as a 2D action read by `action_vector`: its directions
+  /// become the actions `"{name}/up"`, `"/down"`, `"/left"` and `"/right"`
+  /// (bound as [`bind`](Self::bind) binds, so a saved override of one
+  /// applies), and the stick and deadzone are kept with `name`. The digital
+  /// reads of `name` are any of its directions' and its stick's directions.
+  pub fn bind_vector(&mut self, name: &str, binding: VectorBinding) -> &mut Self {
+    let VectorBinding {
+      up,
+      down,
+      left,
+      right,
+      stick,
+      deadzone,
+    } = binding;
+    let mut parts = [0; 4];
+    for ((part, bindings), index) in VECTOR_PARTS
+      .iter()
+      .zip([up, down, left, right])
+      .zip(&mut parts)
+    {
+      *index = self.bind_part(name, part, bindings);
+    }
+    let index = self.composite(name);
+    self.entries[index].shape = Shape::Vector {
+      parts,
+      stick,
+      deadzone,
+    };
+    self
+  }
+
+  /// Bind `name` as a 1D action read by `action_value`: its sides become
+  /// the actions `"{name}/positive"` and `"{name}/negative"`, and the
+  /// deadzone is kept with `name`. The digital reads of `name` are any of
+  /// its sides'.
+  pub fn bind_axis(&mut self, name: &str, binding: AxisBinding) -> &mut Self {
+    let AxisBinding {
+      positive,
+      negative,
+      deadzone,
+    } = binding;
+    let mut parts = [0; 2];
+    for ((part, bindings), index) in AXIS_PARTS.iter().zip([positive, negative]).zip(&mut parts) {
+      *index = self.bind_part(name, part, bindings);
+    }
+    let index = self.composite(name);
+    self.entries[index].shape = Shape::Axis { parts, deadzone };
+    self
+  }
+
+  /// Bind the part `"{name}/{part}"`; its entry's index
+  fn bind_part(&mut self, name: &str, part: &str, bindings: Vec<Binding>) -> usize {
+    let part = format!("{name}/{part}");
+    self.bind(&part, bindings);
+    self
+      .entries
+      .iter()
+      .position(|entry| entry.name == part)
+      .unwrap_or(0)
+  }
+
+  /// The entry of a composite action (its own bindings none); its index
+  fn composite(&mut self, name: &str) -> usize {
+    match self.entries.iter().position(|entry| entry.name == name) {
+      Some(index) => {
+        let entry = &mut self.entries[index];
+        entry.defaults.clear();
+        entry.current.clear();
+        self.saved.remove(name);
+        index
+      }
+      None => {
+        self.entries.push(Entry {
+          name: name.to_string(),
+          defaults: Vec::new(),
+          current: Vec::new(),
+          shape: Shape::Plain,
+        });
+        self.entries.len() - 1
+      }
+    }
+  }
+
+  /// Whether any binding of `name`, or of its parts (a vector action's
+  /// stick as its four directions), passes `test`
+  pub(crate) fn any_binding(&self, name: &str, mut test: impl FnMut(&Binding) -> bool) -> bool {
+    let Some(entry) = self.entries.iter().find(|entry| entry.name == name) else {
+      return false;
+    };
+    let part = |index: usize| self.entries.get(index).map_or(&[][..], |e| &e.current);
+    if entry.current.iter().any(&mut test) {
+      return true;
+    }
+    match entry.shape {
+      Shape::Plain => false,
+      Shape::Vector { parts, stick, .. } => {
+        parts.iter().any(|&index| part(index).iter().any(&mut test))
+          || stick.is_some_and(|stick| {
+            [
+              Direction::Up,
+              Direction::Down,
+              Direction::Left,
+              Direction::Right,
+            ]
+            .into_iter()
+            .any(|direction| test(&Binding::Stick(StickDirection { stick, direction })))
+          })
+      }
+      Shape::Axis { parts, .. } => parts.iter().any(|&index| part(index).iter().any(&mut test)),
+    }
+  }
+
+  /// `name`'s bindings as the analogue reads take them; none for an
+  /// unknown action
+  pub(crate) fn analogue(&self, name: &str) -> Option<Analogue<'_>> {
+    let entry = self.entries.iter().find(|entry| entry.name == name)?;
+    let part = |index: usize| self.entries.get(index).map_or(&[][..], |e| &e.current[..]);
+    Some(match entry.shape {
+      Shape::Plain => Analogue::Plain(&entry.current),
+      Shape::Vector {
+        parts: [up, down, left, right],
+        stick,
+        deadzone,
+      } => Analogue::Vector {
+        up: part(up),
+        down: part(down),
+        left: part(left),
+        right: part(right),
+        stick,
+        deadzone,
+      },
+      Shape::Axis {
+        parts: [positive, negative],
+        deadzone,
+      } => Analogue::Axis {
+        positive: part(positive),
+        negative: part(negative),
+        deadzone,
+      },
+    })
   }
 
   /// Keep the overrides in step with entry `index`: its bindings while they
@@ -450,7 +878,9 @@ impl Actions {
   /// Replace all of `name`'s current bindings (saved if they differ from the
   /// defaults)
   pub fn set_bindings(&mut self, name: &str, bindings: Vec<Binding>) {
-    if let Some(index) = self.entries.iter().position(|entry| entry.name == name) {
+    if let Some(index) = self.entries.iter().position(|entry| entry.name == name)
+      && self.entries[index].shape == Shape::Plain
+    {
       self.entries[index].current = bindings;
       self.sync_saved(index);
       self.dirty = true;
@@ -458,9 +888,14 @@ impl Actions {
   }
 
   /// Bind `binding` in `slot` (appending past the end). If another action in
-  /// the same group has it, the two swap; returns that action's name
+  /// the same group has it, the two swap; returns that action's name. A
+  /// vector or 1D action rebinds by its parts (`rebind("move/up", ..)`): the
+  /// action itself has no slots, and rebinding it does nothing.
   pub fn rebind(&mut self, name: &str, slot: usize, binding: Binding) -> Option<String> {
-    let index = self.entries.iter().position(|entry| entry.name == name)?;
+    let index = self
+      .entries
+      .iter()
+      .position(|entry| entry.name == name && entry.shape == Shape::Plain)?;
     let group = Self::group(name);
     let old = self.entries[index].current.get(slot).copied();
     let mut swapped = None;
@@ -592,6 +1027,14 @@ impl Actions {
         }
       }
       if bindings.is_empty() && !texts.is_empty() {
+        continue;
+      }
+      // A vector or 1D action has no bindings of its own: its parts do
+      if self
+        .entries
+        .iter()
+        .any(|entry| entry.name == *name && entry.shape != Shape::Plain)
+      {
         continue;
       }
       self.saved.insert(name.clone(), bindings.clone());
@@ -858,6 +1301,214 @@ mod tests {
       "bound before it"
     );
     assert!(actions.saved_map().is_empty());
+  }
+
+  #[test]
+  fn axis_bindings_print_and_parse_back() {
+    for &(_, axis) in AXIS_NAMES {
+      for sign in [AxisSign::Full, AxisSign::Positive, AxisSign::Negative] {
+        let binding = Binding::Axis { axis, sign };
+        assert!(binding.is_saveable(), "{binding:?}");
+      }
+    }
+    assert_eq!(Binding::axis(PadAxis::LeftX).to_config(), "Axis:LeftX");
+    assert_eq!(
+      Binding::parse("Axis:RightTrigger+"),
+      Some(Binding::Axis {
+        axis: PadAxis::RightTrigger,
+        sign: AxisSign::Positive
+      })
+    );
+    assert_eq!(
+      Binding::parse("Axis:LeftY-"),
+      Some(Binding::Axis {
+        axis: PadAxis::LeftY,
+        sign: AxisSign::Negative
+      })
+    );
+    for bad in [
+      "Axis:",
+      "Axis:Middle",
+      "Axis:LeftX*",
+      "Axis:+",
+      "Axis:leftx",
+    ] {
+      assert_eq!(Binding::parse(bad), None, "{bad}");
+    }
+  }
+
+  /// The settings file `actions` would write, rendered and read back as the
+  /// engine does
+  fn through_system_json(actions: &Actions) -> BTreeMap<String, Vec<String>> {
+    use crate::core::settings::file::{self, Parsed, SettingsFile};
+    let written = file::render(&SettingsFile {
+      bindings: Some(actions.saved_map()),
+      ..SettingsFile::default()
+    });
+    match file::parse(&written, &serde_json::Map::new()) {
+      Parsed::Read { file, warnings } => {
+        assert!(warnings.is_empty(), "{warnings:?}");
+        file.bindings.unwrap_or_default()
+      }
+      other => panic!("not read back: {other:?}"),
+    }
+  }
+
+  /// The game's bindings of the round trip below
+  fn bind_driving(actions: &mut Actions) {
+    actions
+      .bind_vector("move", VectorBinding::wasd().with_stick(Stick::Left))
+      .bind("throttle", [Binding::axis(PadAxis::RightTrigger)])
+      .bind_axis("turn", AxisBinding::keys(KeyCode::KeyQ, KeyCode::KeyE));
+  }
+
+  #[test]
+  fn axis_and_vector_bindings_round_trip_through_system_json() {
+    let mut actions = Actions::default();
+    bind_driving(&mut actions);
+    let stick_left = Binding::Axis {
+      axis: PadAxis::LeftX,
+      sign: AxisSign::Negative,
+    };
+    let left_trigger = Binding::Axis {
+      axis: PadAxis::LeftTrigger,
+      sign: AxisSign::Positive,
+    };
+    actions.rebind("move/up", 0, Binding::Key(KeyCode::KeyI));
+    actions.rebind("move/left", 1, stick_left);
+    actions.rebind("throttle", 0, left_trigger);
+    actions.rebind("turn/positive", 1, Binding::axis(PadAxis::RightX));
+    let saved = through_system_json(&actions);
+    assert_eq!(
+      saved.get("move/left"),
+      Some(&vec!["Key:KeyA".to_string(), "Axis:LeftX-".to_string()])
+    );
+    assert!(
+      !saved.contains_key("move"),
+      "the vector has no bindings of its own"
+    );
+    assert!(
+      !saved.contains_key("move/down"),
+      "a direction at its defaults"
+    );
+
+    // Next run: the file loads before the game binds, and after
+    for load_first in [true, false] {
+      let mut again = Actions::default();
+      if load_first {
+        again.load_saved(&saved);
+        bind_driving(&mut again);
+      } else {
+        bind_driving(&mut again);
+        again.load_saved(&saved);
+      }
+      for name in [
+        "move/up",
+        "move/down",
+        "move/left",
+        "move/right",
+        "throttle",
+        "turn/positive",
+        "turn/negative",
+      ] {
+        assert_eq!(
+          again.bindings(name),
+          actions.bindings(name),
+          "{name}, loaded first: {load_first}"
+        );
+      }
+      assert_eq!(again.saved_map(), actions.saved_map());
+    }
+  }
+
+  #[test]
+  fn bindings_saved_before_this_change_still_load() {
+    use crate::core::settings::file::{self, Parsed, fixtures};
+    let Parsed::Read { file, warnings } =
+      file::parse(fixtures::FORMAT_3_BINDINGS, &serde_json::Map::new())
+    else {
+      panic!("the fixture reads");
+    };
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+      file::render(&file),
+      fixtures::FORMAT_3_BINDINGS,
+      "the fixture is in the form the settings file is written"
+    );
+    let saved = file.bindings.clone().unwrap_or_default();
+    let mut actions = Actions::with_ui_defaults();
+    actions
+      .bind("jump", [Binding::Key(KeyCode::Space)])
+      .bind("fire", [Binding::Key(KeyCode::KeyF)]);
+    actions.load_saved(&saved);
+    actions.bind_vector("move", VectorBinding::wasd());
+    assert_eq!(
+      actions.bindings("jump"),
+      &[
+        Binding::Key(KeyCode::KeyJ),
+        Binding::Pad(GamepadButton::North)
+      ]
+    );
+    assert_eq!(
+      actions.bindings("fire"),
+      &[
+        Binding::Mouse(MouseButton::Left),
+        Binding::Mouse(MouseButton::Other(7))
+      ]
+    );
+    assert_eq!(
+      actions.bindings("ui.confirm"),
+      &[Binding::Key(KeyCode::KeyK)]
+    );
+    // "left" is bound later in the run (its level), with the saved override
+    actions.bind("left", [Binding::Key(KeyCode::ArrowLeft)]);
+    assert_eq!(
+      actions.bindings("left"),
+      &[
+        Binding::Stick(StickDirection {
+          stick: Stick::Left,
+          direction: Direction::Left
+        }),
+        Binding::Key(KeyCode::KeyA)
+      ]
+    );
+    assert_eq!(actions.saved_map(), saved, "written back as it was");
+  }
+
+  #[test]
+  fn a_vector_action_rebinds_one_direction_at_a_time() {
+    let mut actions = Actions::default();
+    actions
+      .bind("jump", [Binding::Key(KeyCode::Space)])
+      .bind_vector("move", VectorBinding::wasd().with_stick(Stick::Left));
+    let names: Vec<&str> = actions.names().collect();
+    assert_eq!(
+      names,
+      [
+        "jump",
+        "move/up",
+        "move/down",
+        "move/left",
+        "move/right",
+        "move"
+      ]
+    );
+    // A direction swaps with another action of its group, as any action does
+    assert_eq!(
+      actions.rebind("move/up", 0, Binding::Key(KeyCode::Space)),
+      Some("jump".to_string())
+    );
+    assert_eq!(actions.bindings("move/up"), &[Binding::Key(KeyCode::Space)]);
+    assert_eq!(actions.bindings("jump"), &[Binding::Key(KeyCode::KeyW)]);
+    // The vector itself has no slots
+    assert_eq!(actions.rebind("move", 0, Binding::Key(KeyCode::KeyK)), None);
+    actions.set_bindings("move", vec![Binding::Key(KeyCode::KeyK)]);
+    assert!(actions.bindings("move").is_empty());
+    // Binding it again keeps the player's direction
+    actions.bind_vector("move", VectorBinding::wasd().with_stick(Stick::Left));
+    assert_eq!(actions.bindings("move/up"), &[Binding::Key(KeyCode::Space)]);
+    actions.reset_defaults();
+    assert_eq!(actions.bindings("move/up"), &[Binding::Key(KeyCode::KeyW)]);
   }
 
   #[test]

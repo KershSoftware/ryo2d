@@ -733,7 +733,9 @@ fn headless_input_addresses_pads_by_number() {
   assert_eq!(pads.len(), 3);
   let one = input.pad(pads[1]).expect("pad 1");
   assert!(one.button_down(GamepadButton::South));
-  assert_eq!(one.trigger(Trigger::Left), 0.6);
+  assert_eq!(one.trigger_raw(Trigger::Left), 0.6);
+  // After the trigger's 0.05 deadzone
+  assert!((one.trigger(Trigger::Left) - 0.55 / 0.95).abs() < 1e-6);
   assert!(input.pad(pads[2]).expect("pad 2").stick(Stick::Right).x > 0.99);
   assert!(
     !input

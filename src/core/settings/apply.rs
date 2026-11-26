@@ -42,6 +42,8 @@ pub(crate) struct SettingsChanges {
   pub(crate) window_size: Option<(u32, u32)>,
   pub(crate) vsync: Option<bool>,
   pub(crate) show_fps: Option<bool>,
+  /// The player's stick and trigger deadzones, when either changed
+  pub(crate) deadzones: Option<(Option<f32>, Option<f32>)>,
 }
 
 /// The settings in `now` that differ from `applied`, with their new values
@@ -56,6 +58,10 @@ pub(crate) fn diff(applied: &EngineValues, now: &EngineValues) -> SettingsChange
     window_size: differs(applied.window_size, now.window_size),
     vsync: differs(applied.vsync, now.vsync),
     show_fps: differs(applied.show_fps, now.show_fps),
+    deadzones: differs(
+      (applied.stick_deadzone, applied.trigger_deadzone),
+      (now.stick_deadzone, now.trigger_deadzone),
+    ),
   }
 }
 
@@ -98,6 +104,18 @@ mod tests {
         window_size: Some((800, 600)),
         vsync: Some(false),
         show_fps: Some(true),
+        deadzones: None,
+      }
+    );
+    let now = EngineValues {
+      trigger_deadzone: Some(0.2),
+      ..applied
+    };
+    assert_eq!(
+      diff(&applied, &now),
+      SettingsChanges {
+        deadzones: Some((None, Some(0.2))),
+        ..SettingsChanges::default()
       }
     );
   }

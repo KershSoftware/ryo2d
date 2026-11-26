@@ -1673,6 +1673,66 @@ fn a_binding_set_back_to_its_default_leaves_the_file() {
   );
 }
 
+#[test]
+fn the_player_s_deadzones_come_from_settings_and_are_saved() {
+  let store = MemorySaves::new();
+  store.put(
+    "system.json",
+    r#"{"format_version": 3, "input": {"stick_deadzone": 0.3}}"#,
+  );
+  let mut engine = keeping_all(&store);
+  assert_eq!(
+    engine.world.resource::<Settings>().stick_deadzone(),
+    Some(0.3)
+  );
+  let deadzones = |engine: &Engine| {
+    let input = engine.world.resource::<Input>();
+    (input.stick_deadzone(), input.trigger_deadzone())
+  };
+  assert_eq!(deadzones(&engine), (0.3, 0.05), "applied at start");
+  // The game's default: the player's saved value wins over it
+  engine.world.resource_mut::<Input>().set_stick_deadzone(0.2);
+  assert_eq!(deadzones(&engine), (0.3, 0.05));
+
+  engine
+    .world
+    .resource_mut::<Settings>()
+    .set_trigger_deadzone(Some(0.1));
+  engine.apply_settings();
+  assert_eq!(
+    deadzones(&engine),
+    (0.3, 0.1),
+    "a change applies that frame"
+  );
+  let now = Instant::now();
+  engine.save_settings(now);
+  engine.save_settings(now + DEBOUNCE);
+  engine.flush_saves();
+  assert_eq!(
+    settings_written(&store),
+    serde_json::json!({
+      "format_version": 3,
+      "input": {"stick_deadzone": 0.3, "trigger_deadzone": 0.1}
+    })
+  );
+
+  // Back to the game's: it leaves the file
+  engine
+    .world
+    .resource_mut::<Settings>()
+    .set_stick_deadzone(None);
+  engine.apply_settings();
+  assert_eq!(deadzones(&engine), (0.2, 0.1), "the game's again");
+  let now = now + DEBOUNCE * 2;
+  engine.save_settings(now);
+  engine.save_settings(now + DEBOUNCE);
+  engine.flush_saves();
+  assert_eq!(
+    settings_written(&store),
+    serde_json::json!({"format_version": 3, "input": {"trigger_deadzone": 0.1}})
+  );
+}
+
 /// Turns the music down in its first update, and quits
 struct MusicDownAndQuit;
 

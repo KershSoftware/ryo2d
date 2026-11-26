@@ -78,23 +78,87 @@ impl GamepadButton {
   }
 }
 
-/// Deadzone for analog sticks (radial deadzone).
-const STICK_DEADZONE: f32 = 0.15;
-/// A stick direction goes down past this deflection and up below the release one
-pub(super) const STICK_DIGITAL_PRESS: f32 = 0.5;
-pub(super) const STICK_DIGITAL_RELEASE: f32 = 0.4;
+/// The engine's stick deadzone: radial, rescaled from its edge
+pub const DEFAULT_STICK_DEADZONE: f32 = 0.15;
+/// The engine's trigger deadzone: linear, rescaled from its edge
+pub const DEFAULT_TRIGGER_DEADZONE: f32 = 0.05;
+/// The largest deadzone a game or player can set (a whole stick's would
+/// leave nothing to rescale)
+pub const MAX_DEADZONE: f32 = 0.9;
+/// A stick direction or a trigger goes down past this value, measured after
+/// the deadzone, and up below the release one
+pub(super) const DIGITAL_PRESS: f32 = 0.5;
+pub(super) const DIGITAL_RELEASE: f32 = 0.4;
 /// A stick or trigger past this is a use: it picks the pad the reads follow
 pub(super) const IN_USE: f32 = 0.5;
 
-/// Apply radial deadzone to stick input and rescale to use full range.
-pub(super) fn apply_deadzone(x: f32, y: f32) -> (f32, f32) {
-  let magnitude = (x * x + y * y).sqrt();
-  if magnitude < STICK_DEADZONE {
-    (0.0, 0.0)
+/// A radial deadzone with rescaling: inside `deadzone` the stick reads 0;
+/// outside, its length is rescaled so the zone's edge is 0 and full tilt 1
+/// (capped at 1, as a square stick's corners go past it), keeping its
+/// direction
+pub(super) fn apply_deadzone(x: f32, y: f32, deadzone: f32) -> (f32, f32) {
+  let magnitude = x.hypot(y);
+  if magnitude <= deadzone || magnitude == 0.0 {
+    return (0.0, 0.0);
+  }
+  let length = ((magnitude - deadzone) / (1.0 - deadzone)).min(1.0);
+  let scale = length / magnitude;
+  (x * scale, y * scale)
+}
+
+/// A linear deadzone with rescaling, for a trigger (0 to 1)
+pub(super) fn apply_trigger_deadzone(value: f32, deadzone: f32) -> f32 {
+  if value <= deadzone {
+    0.0
   } else {
-    // Rescale to use full range after deadzone
-    let scale = (magnitude - STICK_DEADZONE) / (1.0 - STICK_DEADZONE) / magnitude;
-    (x * scale, y * scale)
+    ((value - deadzone) / (1.0 - deadzone)).min(1.0)
+  }
+}
+
+/// A deadzone as the game or the player sets it: 0 to [`MAX_DEADZONE`];
+/// NaN is none (the next layer's)
+pub(crate) fn sanitise_deadzone(deadzone: f32) -> Option<f32> {
+  (!deadzone.is_nan()).then(|| deadzone.clamp(0.0, MAX_DEADZONE))
+}
+
+/// The deadzones the reads use
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Deadzones {
+  pub(super) stick: f32,
+  pub(super) trigger: f32,
+}
+
+impl Default for Deadzones {
+  fn default() -> Self {
+    Deadzones {
+      stick: DEFAULT_STICK_DEADZONE,
+      trigger: DEFAULT_TRIGGER_DEADZONE,
+    }
+  }
+}
+
+/// Who set each deadzone: the player's (from the settings) wins over the
+/// game's, which wins over the engine's
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(super) struct DeadzoneLayers {
+  pub(super) game_stick: Option<f32>,
+  pub(super) game_trigger: Option<f32>,
+  pub(super) player_stick: Option<f32>,
+  pub(super) player_trigger: Option<f32>,
+}
+
+impl DeadzoneLayers {
+  pub(super) fn resolve(&self) -> Deadzones {
+    Deadzones {
+      stick: self
+        .player_stick
+        .or(self.game_stick)
+        .unwrap_or(DEFAULT_STICK_DEADZONE),
+      trigger: self
+        .player_trigger
+        .or(self.game_trigger)
+        .unwrap_or(DEFAULT_TRIGGER_DEADZONE),
+    }
   }
 }
 
@@ -309,6 +373,61 @@ impl Input {
   pub fn right_trigger(&self) -> f32 {
     self.trigger_of(Trigger::Right)
   }
+
+  /// Sets the game's stick deadzone (radial, rescaled from its edge; 0 to
+  /// 0.9, NaN clears it): the engine's 0.15 until set. The player's own
+  /// value, saved in the settings (`Settings::set_stick_deadzone`), wins
+  /// over it.
+  pub fn set_stick_deadzone(&mut self, deadzone: f32) {
+    self.deadzones.game_stick = sanitise_deadzone(deadzone);
+    self.pads.set_deadzones(self.deadzones.resolve());
+  }
+
+  /// Sets the game's trigger deadzone (linear, rescaled from its edge; 0 to
+  /// 0.9, NaN clears it): the engine's 0.05 until set. The player's own
+  /// value wins over it.
+  pub fn set_trigger_deadzone(&mut self, deadzone: f32) {
+    self.deadzones.game_trigger = sanitise_deadzone(deadzone);
+    self.pads.set_deadzones(self.deadzones.resolve());
+  }
+
+  /// The stick deadzone the reads use: the player's, else the game's, else
+  /// the engine's 0.15
+  pub fn stick_deadzone(&self) -> f32 {
+    self.pads.deadzones.stick
+  }
+
+  /// The trigger deadzone the reads use: the player's, else the game's,
+  /// else the engine's 0.05
+  pub fn trigger_deadzone(&self) -> f32 {
+    self.pads.deadzones.trigger
+  }
+
+  /// The player's deadzones from the settings (`None`: the game's)
+  pub(crate) fn set_player_deadzones(&mut self, stick: Option<f32>, trigger: Option<f32>) {
+    self.deadzones.player_stick = stick.and_then(sanitise_deadzone);
+    self.deadzones.player_trigger = trigger.and_then(sanitise_deadzone);
+    self.pads.set_deadzones(self.deadzones.resolve());
+  }
+
+  pub(super) fn trigger_pull_down_in(&self, group: Group, trigger: Trigger) -> bool {
+    !self.keys_blocked()
+      && !self.consumed_pulls.contains(&trigger)
+      && self.pads.combined(group).pulls.down.contains(&trigger)
+  }
+
+  pub(super) fn trigger_pull_pressed_in(&self, group: Group, trigger: Trigger) -> bool {
+    if self.keys_blocked() || self.consumed_pulls.contains(&trigger) {
+      return false;
+    }
+    let pulls = &self.pads.combined(group).pulls;
+    self.one_shot(&pulls.pressed, &pulls.pressed_fixed, &trigger)
+  }
+
+  pub(super) fn trigger_pull_released_in(&self, group: Group, trigger: Trigger) -> bool {
+    let pulls = &self.pads.combined(group).pulls;
+    self.one_shot(&pulls.released, &pulls.released_fixed, &trigger)
+  }
 }
 
 #[cfg(test)]
@@ -321,25 +440,89 @@ mod tests {
   // ─────────────────────────────────────────────────────────────────────────────
 
   #[test]
-  fn deadzone_filters_small_values() {
-    let (x, y) = apply_deadzone(0.1, 0.05);
-    assert_eq!((x, y), (0.0, 0.0));
+  fn a_radial_deadzone_rescales_from_its_edge() {
+    let dz = DEFAULT_STICK_DEADZONE;
+    let close = |(x, y): (f32, f32), (ex, ey): (f32, f32)| {
+      assert!(
+        (x - ex).abs() < 1e-5 && (y - ey).abs() < 1e-5,
+        "({x}, {y}) is not ({ex}, {ey})"
+      );
+    };
+    // Along any direction: the length is rescaled, the direction kept
+    for angle in [0.0_f32, 0.7, 1.9, 3.3, 5.0] {
+      let (c, s) = (angle.cos(), angle.sin());
+      let at = |length: f32| apply_deadzone(c * length, s * length, dz);
+      close(at(0.1), (0.0, 0.0));
+      close(at(0.15), (0.0, 0.0));
+      close(at(1.0), (c, s));
+      close(at(0.575), (c * 0.5, s * 0.5));
+    }
+    // A square stick's corner goes past full tilt: capped at 1
+    let (x, y) = apply_deadzone(1.0, 1.0, dz);
+    assert!((x.hypot(y) - 1.0).abs() < 1e-5);
+    close(apply_deadzone(0.5, 0.0, 0.0), (0.5, 0.0));
   }
 
   #[test]
-  fn deadzone_passes_large_values() {
-    let (x, y) = apply_deadzone(1.0, 0.0);
-    // Should be close to 1.0 after rescaling
-    assert!((x - 1.0).abs() < 0.01);
-    assert_eq!(y, 0.0);
+  fn a_trigger_deadzone_is_linear() {
+    let dz = DEFAULT_TRIGGER_DEADZONE;
+    let close = |value: f32, expected: f32| {
+      assert!((value - expected).abs() < 1e-5, "{value} is not {expected}");
+    };
+    close(apply_trigger_deadzone(0.03, dz), 0.0);
+    close(apply_trigger_deadzone(0.05, dz), 0.0);
+    close(apply_trigger_deadzone(0.525, dz), 0.5);
+    close(apply_trigger_deadzone(1.0, dz), 1.0);
+    // Linear: equal steps outside the zone are equal steps out
+    let step = apply_trigger_deadzone(0.6, dz) - apply_trigger_deadzone(0.4, dz);
+    close(
+      apply_trigger_deadzone(0.9, dz) - apply_trigger_deadzone(0.7, dz),
+      step,
+    );
   }
 
   #[test]
-  fn deadzone_rescales_values() {
-    // Value just above deadzone should be close to 0
-    let (x, _) = apply_deadzone(STICK_DEADZONE + 0.01, 0.0);
-    assert!(x > 0.0);
-    assert!(x < 0.02); // Small value just above deadzone
+  fn the_player_s_deadzone_wins_over_the_game_s_over_the_engine_s() {
+    let mut input = Input::new();
+    assert_eq!(input.stick_deadzone(), DEFAULT_STICK_DEADZONE);
+    assert_eq!(input.trigger_deadzone(), DEFAULT_TRIGGER_DEADZONE);
+    frame(
+      &mut input,
+      vec![InputEvent::PadStick {
+        stick: Stick::Left,
+        x: 0.2,
+        y: 0.0,
+      }],
+    );
+    assert!(input.left_stick_x() > 0.0, "outside the engine's 0.15");
+    input.set_stick_deadzone(0.25);
+    input.set_trigger_deadzone(0.1);
+    assert_eq!(input.stick_deadzone(), 0.25);
+    assert_eq!(input.trigger_deadzone(), 0.1);
+    assert_eq!(
+      input.left_stick(),
+      (0.0, 0.0),
+      "a held stick is read again with the game's deadzone"
+    );
+    input.set_player_deadzones(Some(0.1), None);
+    assert_eq!(input.stick_deadzone(), 0.1, "the player's wins");
+    assert_eq!(
+      input.trigger_deadzone(),
+      0.1,
+      "the game's where it has none"
+    );
+    input.set_stick_deadzone(0.3);
+    assert_eq!(
+      input.stick_deadzone(),
+      0.1,
+      "the game changing it later too"
+    );
+    input.set_player_deadzones(None, None);
+    assert_eq!(input.stick_deadzone(), 0.3);
+    input.set_stick_deadzone(f32::NAN);
+    assert_eq!(input.stick_deadzone(), DEFAULT_STICK_DEADZONE, "NaN clears");
+    input.set_stick_deadzone(2.0);
+    assert_eq!(input.stick_deadzone(), MAX_DEADZONE);
   }
 
   #[test]
@@ -455,11 +638,12 @@ mod tests {
       x: 0.0,
       y,
     };
-    frame(&mut input, vec![push(0.45)]);
+    // Measured after the deadzone: 0.55 reads 0.47, 0.7 reads 0.65
+    frame(&mut input, vec![push(0.55)]);
     assert!(!input.stick_direction_down(up));
     frame(&mut input, vec![push(0.7)]);
     assert!(input.stick_direction_pressed(up) && input.stick_direction_down(up));
-    frame(&mut input, vec![push(0.45)]);
+    frame(&mut input, vec![push(0.55)]);
     assert!(
       input.stick_direction_down(up),
       "hysteresis: still down above 0.4"

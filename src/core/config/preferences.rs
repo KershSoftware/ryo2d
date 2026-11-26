@@ -39,6 +39,9 @@ pub enum UserPreference {
   ShadowQuality,
   /// Input action bindings the player changed
   Bindings,
+  /// The stick and trigger deadzones (`input.stick_deadzone`,
+  /// `input.trigger_deadzone`)
+  Deadzones,
 }
 
 impl UserPreference {
@@ -57,6 +60,7 @@ impl UserPreference {
       UserPreference::ShowFps,
       UserPreference::ShadowQuality,
       UserPreference::Bindings,
+      UserPreference::Deadzones,
     ]
   }
 }
@@ -330,7 +334,8 @@ mod tests {
     assert!(filter.contains(UserPreference::Vsync));
     assert!(filter.contains(UserPreference::ShowFps));
     assert!(filter.contains(UserPreference::Bindings));
-    assert_eq!(filter.len(), 12);
+    assert!(filter.contains(UserPreference::Deadzones));
+    assert_eq!(filter.len(), 13);
     assert!(!filter.is_empty());
   }
 
@@ -393,7 +398,7 @@ mod tests {
   fn user_preference_filter_default_is_all() {
     let filter = UserPreferenceFilter::default();
 
-    assert_eq!(filter.len(), 12);
+    assert_eq!(filter.len(), 13);
     assert!(filter.contains(UserPreference::MasterVolume));
     assert!(filter.contains(UserPreference::Resolution));
   }
@@ -402,7 +407,7 @@ mod tests {
   fn user_preference_all_returns_all_variants() {
     let all = UserPreference::all();
 
-    assert_eq!(all.len(), 12);
+    assert_eq!(all.len(), 13);
     assert!(all.contains(&UserPreference::MasterVolume));
     assert!(all.contains(&UserPreference::MusicVolume));
     assert!(all.contains(&UserPreference::SfxVolume));

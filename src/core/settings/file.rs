@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value};
 
 use crate::core::config::DisplayMode;
+use crate::core::input::MAX_DEADZONE;
 use crate::core::lighting::ShadowQuality;
 
 /// The format this engine writes
@@ -32,6 +33,9 @@ pub(crate) struct FileValues {
   pub(crate) vsync: Option<bool>,
   pub(crate) show_fps: Option<bool>,
   pub(crate) shadow_quality: Option<ShadowQuality>,
+  /// `input.stick_deadzone` and `input.trigger_deadzone`
+  pub(crate) stick_deadzone: Option<f32>,
+  pub(crate) trigger_deadzone: Option<f32>,
 }
 
 /// A game section as the file stores it
@@ -115,6 +119,14 @@ pub(crate) fn parse(bytes: &[u8], project_env: &Map<String, Value>) -> Parsed {
   values.vsync = take(&mut object, "", "vsync", w, read_bool);
   values.show_fps = take(&mut object, "", "show_fps", w, read_bool);
   values.shadow_quality = take(&mut object, "", "shadow_quality", w, read_shadow_quality);
+  let mut input = take(&mut object, "", INPUT_KEY, w, read_object).unwrap_or_default();
+  values.stick_deadzone = take(&mut input, "input.", "stick_deadzone", w, read_deadzone);
+  values.trigger_deadzone = take(&mut input, "input.", "trigger_deadzone", w, read_deadzone);
+  // The `input` keys this engine does not know are kept, and written back
+  // in the section
+  if !input.is_empty() {
+    object.insert(INPUT_KEY.to_string(), Value::Object(input));
+  }
   let bindings = match object.remove("bindings") {
     None | Some(Value::Null) => None,
     Some(value) => read_bindings(value, w),
@@ -212,6 +224,23 @@ pub(crate) fn render(file: &SettingsFile) -> Vec<u8> {
   if let Some(quality) = values.shadow_quality {
     add("shadow_quality", Value::from(quality.config_name()));
   }
+  let mut input = Map::new();
+  for (key, deadzone) in [
+    ("stick_deadzone", values.stick_deadzone),
+    ("trigger_deadzone", values.trigger_deadzone),
+  ] {
+    if let Some(deadzone) = deadzone {
+      input.insert(key.to_string(), Value::from(two_decimals(deadzone)));
+    }
+  }
+  if let Some(Value::Object(unknown)) = file.unknown.get(INPUT_KEY) {
+    for (key, value) in unknown {
+      input.entry(key.clone()).or_insert_with(|| value.clone());
+    }
+  }
+  if !input.is_empty() {
+    add(INPUT_KEY, Value::Object(input));
+  }
   if let Some(bindings) = file
     .bindings
     .as_ref()
@@ -238,7 +267,8 @@ pub(crate) fn render(file: &SettingsFile) -> Vec<u8> {
       .collect();
     entries.push(("game".to_string(), object(sections, 1)));
   }
-  for (key, value) in &file.unknown {
+  // The `input` section's unknown keys were written with it
+  for (key, value) in file.unknown.iter().filter(|(key, _)| *key != INPUT_KEY) {
     entries.push((key.clone(), pretty(value, 1)));
   }
   let mut text = object(entries, 0);
@@ -257,6 +287,8 @@ pub(crate) fn two_decimals(value: f32) -> f64 {
 }
 
 const FORMAT_KEY: &str = "format_version";
+/// The input settings' section: the deadzones
+const INPUT_KEY: &str = "input";
 
 /// The volumes' keys, in `VolumeKind::ALL` order
 const VOLUME_KEYS: [&str; 6] = [
@@ -346,6 +378,16 @@ fn read_shadow_quality(value: &Value) -> Result<ShadowQuality, String> {
     .as_str()
     .and_then(ShadowQuality::from_config_name)
     .ok_or_else(|| format!("{} is not low, medium, high or ultra", shown(value)))
+}
+
+fn read_deadzone(value: &Value) -> Result<f32, String> {
+  match value.as_f64() {
+    Some(deadzone) if (0.0..=f64::from(MAX_DEADZONE)).contains(&deadzone) => Ok(deadzone as f32),
+    _ => Err(format!(
+      "{} is not a number from 0 to {MAX_DEADZONE}",
+      shown(value)
+    )),
+  }
 }
 
 fn read_bool(value: &Value) -> Result<bool, String> {
@@ -472,6 +514,12 @@ pub(crate) mod fixtures {
     env!("CARGO_MANIFEST_DIR"),
     "/tests/fixtures/saves/system-format2.json"
   ));
+  /// `system.json` at format 3 with bindings, from before pad axes and
+  /// vector actions
+  pub(crate) const FORMAT_3_BINDINGS: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/saves/system-format3-bindings.json"
+  ));
 }
 
 #[cfg(test)]
@@ -498,6 +546,26 @@ mod tests {
     assert_eq!(file.unknown.get("hdr"), Some(&json!(true)));
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("format 4"), "{warnings:?}");
+  }
+
+  #[test]
+  fn the_input_section_reads_its_deadzones_and_keeps_the_rest() {
+    let (file, warnings) = read(
+      r#"{"format_version": 3, "input": {"stick_deadzone": 0.2, "trigger_deadzone": 2, "haptics": 0.5}}"#,
+    );
+    assert_eq!(file.values.stick_deadzone, Some(0.2));
+    assert_eq!(file.values.trigger_deadzone, None, "out of range");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+      warnings[0].contains("`input.trigger_deadzone` has a bad value"),
+      "{warnings:?}"
+    );
+    let written: Value = serde_json::from_slice(&render(&file)).unwrap();
+    assert_eq!(
+      written,
+      json!({"format_version": 3, "input": {"stick_deadzone": 0.2, "haptics": 0.5}}),
+      "a newer engine's key in the section survives"
+    );
   }
 
   #[test]

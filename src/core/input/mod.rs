@@ -7,6 +7,7 @@ use crate::core::ecs::Vec2;
 use crate::core::ecs::kernel::Resource;
 
 pub(crate) mod actions;
+mod analogue;
 mod consume;
 mod devices;
 mod keyboard;
@@ -18,7 +19,11 @@ mod players;
 mod scroll;
 mod text;
 
-pub use devices::{GamepadButton, Stick, Trigger};
+use devices::DeadzoneLayers;
+pub(crate) use devices::sanitise_deadzone;
+pub use devices::{
+  DEFAULT_STICK_DEADZONE, DEFAULT_TRIGGER_DEADZONE, GamepadButton, MAX_DEADZONE, Stick, Trigger,
+};
 use oneshot::{InputBlock, OneShots};
 use pads::Group;
 use pads::Pads;
@@ -26,7 +31,9 @@ pub use pads::{PadId, PadView, VIRTUAL_PADS};
 pub(crate) use players::PlayerEvent;
 pub use players::{PLAYERS, PlayerId, PlayerInput, PlayerJoined, PlayerPadLost};
 
-pub use actions::{Actions, Binding, Direction, StickDirection};
+pub use actions::{
+  Actions, AxisBinding, AxisSign, Binding, Direction, PadAxis, StickDirection, VectorBinding,
+};
 pub use labels::PadFamily;
 
 /// The kind of device the player used last: prompts and the focus ring follow it
@@ -214,6 +221,9 @@ pub struct Input {
   /// Pad buttons and stick directions consumed this frame, on every pad
   consumed_gamepad: HashSet<GamepadButton>,
   consumed_stick_dirs: HashSet<StickDirection>,
+  consumed_pulls: HashSet<Trigger>,
+  /// The game's and the player's deadzones (the pads keep the ones in use)
+  deadzones: DeadzoneLayers,
 
   /// `Some(i)` while fixed step `i` of the frame runs; one-shots then read
   /// the fixed view (step 0) or nothing (later steps)
@@ -260,6 +270,7 @@ impl Input {
     self.pads.end_frame();
     self.consumed_gamepad.clear();
     self.consumed_stick_dirs.clear();
+    self.consumed_pulls.clear();
     self.fixed_step = None;
     self.block = InputBlock::None;
     // The queue keeps its capacity: a steady stream of events allocates nothing
@@ -392,25 +403,19 @@ impl Input {
   pub(super) fn action_pressed_in(&self, name: &str, group: Group) -> bool {
     self
       .actions
-      .bindings(name)
-      .iter()
-      .any(|binding| self.binding_pressed_in(binding, group))
+      .any_binding(name, |binding| self.binding_pressed_in(binding, group))
   }
 
   pub(super) fn action_held_in(&self, name: &str, group: Group) -> bool {
     self
       .actions
-      .bindings(name)
-      .iter()
-      .any(|binding| self.binding_held_in(binding, group))
+      .any_binding(name, |binding| self.binding_held_in(binding, group))
   }
 
   pub(super) fn action_released_in(&self, name: &str, group: Group) -> bool {
     self
       .actions
-      .bindings(name)
-      .iter()
-      .any(|binding| self.binding_released_in(binding, group))
+      .any_binding(name, |binding| self.binding_released_in(binding, group))
   }
 
   /// A binding's press on the group's devices: the keyboard and mouse are
@@ -421,6 +426,10 @@ impl Input {
       Binding::Mouse(button) => group.has_keyboard() && self.mouse_pressed(button),
       Binding::Pad(button) => self.pad_button_pressed_in(group, button),
       Binding::Stick(dir) => self.stick_direction_pressed_in(group, dir),
+      Binding::Axis { axis, sign } => self.axis_digital(axis, sign, |half| match half {
+        AxisHalf::Stick(dir) => self.stick_direction_pressed_in(group, dir),
+        AxisHalf::Trigger(trigger) => self.trigger_pull_pressed_in(group, trigger),
+      }),
     }
   }
 
@@ -430,6 +439,10 @@ impl Input {
       Binding::Mouse(button) => group.has_keyboard() && self.mouse_down(button),
       Binding::Pad(button) => self.pad_button_down_in(group, button),
       Binding::Stick(dir) => self.stick_direction_down_in(group, dir),
+      Binding::Axis { axis, sign } => self.axis_digital(axis, sign, |half| match half {
+        AxisHalf::Stick(dir) => self.stick_direction_down_in(group, dir),
+        AxisHalf::Trigger(trigger) => self.trigger_pull_down_in(group, trigger),
+      }),
     }
   }
 
@@ -439,6 +452,10 @@ impl Input {
       Binding::Mouse(button) => group.has_keyboard() && self.mouse_released(button),
       Binding::Pad(button) => self.pad_button_released_in(group, button),
       Binding::Stick(dir) => self.stick_direction_released_in(group, dir),
+      Binding::Axis { axis, sign } => self.axis_digital(axis, sign, |half| match half {
+        AxisHalf::Stick(dir) => self.stick_direction_released_in(group, dir),
+        AxisHalf::Trigger(trigger) => self.trigger_pull_released_in(group, trigger),
+      }),
     }
   }
 
@@ -451,9 +468,40 @@ impl Input {
       Binding::Mouse(button) => self.mouse_buttons_down.contains(&button),
       Binding::Pad(button) => self.pads.every.buttons.down.contains(&button),
       Binding::Stick(dir) => self.pads.every.dirs.down.contains(&dir),
+      Binding::Axis { axis, sign } => self.axis_digital(axis, sign, |half| match half {
+        AxisHalf::Stick(dir) => self.pads.every.dirs.down.contains(&dir),
+        AxisHalf::Trigger(trigger) => self.pads.every.pulls.down.contains(&trigger),
+      }),
+    }
+  }
+
+  /// An axis binding read as a button: a stick axis as its halves' stick
+  /// directions (a whole axis either), a trigger as its pull (its negative
+  /// half never)
+  fn axis_digital(&self, axis: PadAxis, sign: AxisSign, read: impl Fn(AxisHalf) -> bool) -> bool {
+    if let Some((stick, positive, negative)) = axis.stick_halves() {
+      let half = |direction| read(AxisHalf::Stick(StickDirection { stick, direction }));
+      return match sign {
+        AxisSign::Full => half(positive) || half(negative),
+        AxisSign::Positive => half(positive),
+        AxisSign::Negative => half(negative),
+      };
+    }
+    match (axis.trigger(), sign) {
+      (Some(trigger), AxisSign::Full | AxisSign::Positive) => read(AxisHalf::Trigger(trigger)),
+      _ => false,
     }
   }
 }
+
+/// What an axis binding's digital read reads
+#[derive(Debug, Clone, Copy)]
+enum AxisHalf {
+  Stick(StickDirection),
+  Trigger(Trigger),
+}
+
+impl Input {}
 
 /// This frame's input as the UI pass sees it: every set filtered through the
 /// same blocks, suppression and consumption the read methods apply.

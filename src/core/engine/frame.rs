@@ -203,6 +203,14 @@ impl Engine {
     }
     applied.volumes = now.volumes;
 
+    if let Some((stick, trigger)) = changes.deadzones {
+      if let Some(mut input) = self.world.get_resource_mut::<Input>() {
+        input.set_player_deadzones(stick, trigger);
+      }
+      applied.stick_deadzone = stick;
+      applied.trigger_deadzone = trigger;
+    }
+
     let mut request = self.world.resource_mut::<WindowRequest>();
     if let Some(mode) = changes.display_mode {
       request.display_mode = Some(mode);

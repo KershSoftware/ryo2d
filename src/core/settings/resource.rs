@@ -9,6 +9,7 @@ use super::sections::SectionRegistry;
 use crate::core::audio::VolumeKind;
 use crate::core::config::{DisplayMode, UserPreference, UserPreferenceFilter};
 use crate::core::ecs::Resource;
+use crate::core::input::sanitise_deadzone;
 use crate::core::lighting::ShadowQuality;
 
 /// The preference that keeps each volume, in [`VolumeKind::ALL`] order
@@ -108,6 +109,31 @@ impl Settings {
     self.values.shadow_quality = quality;
   }
 
+  /// The player's stick deadzone; `None` (the default) is the game's
+  /// (`Input::set_stick_deadzone`, else the engine's 0.15). `Input::stick_deadzone`
+  /// is the one in use.
+  pub fn stick_deadzone(&self) -> Option<f32> {
+    self.values.stick_deadzone
+  }
+
+  /// Sets the player's stick deadzone, 0 to 0.9 (NaN is `None`): it wins
+  /// over the game's and is saved with the settings
+  pub fn set_stick_deadzone(&mut self, deadzone: Option<f32>) {
+    self.values.stick_deadzone = deadzone.and_then(sanitise_deadzone);
+  }
+
+  /// The player's trigger deadzone; `None` (the default) is the game's
+  /// (`Input::set_trigger_deadzone`, else the engine's 0.05)
+  pub fn trigger_deadzone(&self) -> Option<f32> {
+    self.values.trigger_deadzone
+  }
+
+  /// Sets the player's trigger deadzone, 0 to 0.9 (NaN is `None`): it wins
+  /// over the game's and is saved with the settings
+  pub fn set_trigger_deadzone(&mut self, deadzone: Option<f32>) {
+    self.values.trigger_deadzone = deadzone.and_then(sanitise_deadzone);
+  }
+
   /// Puts one setting back to the game's default. Bindings live with the
   /// actions: `ctx.actions().reset_defaults()` resets them, and
   /// `reset(UserPreference::Bindings)` does nothing.
@@ -120,6 +146,10 @@ impl Settings {
       UserPreference::ShowFps => self.values.show_fps = defaults.show_fps,
       UserPreference::ShadowQuality => self.values.shadow_quality = defaults.shadow_quality,
       UserPreference::Bindings => {}
+      UserPreference::Deadzones => {
+        self.values.stick_deadzone = defaults.stick_deadzone;
+        self.values.trigger_deadzone = defaults.trigger_deadzone;
+      }
       volume @ (UserPreference::MasterVolume
       | UserPreference::MusicVolume
       | UserPreference::SfxVolume
@@ -243,6 +273,14 @@ impl Settings {
     {
       self.values.shadow_quality = quality;
     }
+    if self.is_kept(UserPreference::Deadzones) {
+      if values.stick_deadzone.is_some() {
+        self.set_stick_deadzone(values.stick_deadzone);
+      }
+      if values.trigger_deadzone.is_some() {
+        self.set_trigger_deadzone(values.trigger_deadzone);
+      }
+    }
     self.sections.apply(&file.sections, warnings);
   }
 
@@ -271,6 +309,15 @@ impl Settings {
     let differs = now.shadow_quality != defaults.shadow_quality;
     values.shadow_quality =
       kept(UserPreference::ShadowQuality, differs).then_some(now.shadow_quality);
+    // A deadzone compared as the file keeps it, to two decimals
+    let deadzone = |now: Option<f32>, default: Option<f32>| {
+      let differs = now.map(two_decimals) != default.map(two_decimals);
+      kept(UserPreference::Deadzones, differs)
+        .then_some(now)
+        .flatten()
+    };
+    values.stick_deadzone = deadzone(now.stick_deadzone, defaults.stick_deadzone);
+    values.trigger_deadzone = deadzone(now.trigger_deadzone, defaults.trigger_deadzone);
 
     SettingsFile {
       format: FORMAT,
@@ -848,6 +895,8 @@ mod tests {
       vsync: false,
       show_fps: true,
       shadow_quality: ShadowQuality::Medium,
+      stick_deadzone: None,
+      trigger_deadzone: None,
     };
     let mut settings = with_video(defaults);
     for kind in VolumeKind::ALL {

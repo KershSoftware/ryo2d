@@ -350,6 +350,42 @@ mod tests {
   }
 
   #[test]
+  fn a_vector_action_is_rebound_one_direction_per_row() {
+    use crate::core::input::{Actions, PadFamily, VectorBinding};
+    use crate::core::ui::immediate::PromptContext;
+    let mut actions = Actions::default();
+    actions.bind_vector("move", VectorBinding::wasd());
+    let mut prompts = PromptContext::default();
+    prompts.sync_input(InputDevice::Keyboard, PadFamily::Xbox, &actions);
+    let mut d = UiDriver::new((300.0, 200.0)).prompts(prompts);
+    let rows = |ui: &mut UiContext<'_>| {
+      ui.column().focus_scope().show(|ui| {
+        ui.rebind("move/up").label("Up").default_focus().show();
+        ui.rebind("move/down").label("Down").show();
+      });
+    };
+    for _ in 0..2 {
+      d.frame(rows);
+    }
+    d.confirm();
+    d.frame(rows);
+    d.key(KeyCode::KeyI);
+    d.frame(rows);
+    assert_eq!(
+      d.pending_rebinds(),
+      vec![("move/up".to_string(), 0, Binding::Key(KeyCode::KeyI))]
+    );
+    for (action, slot, binding) in d.pending_rebinds() {
+      actions.rebind(&action, slot, binding);
+    }
+    assert_eq!(actions.bindings("move/up"), &[Binding::Key(KeyCode::KeyI)]);
+    assert_eq!(
+      actions.bindings("move/down"),
+      &[Binding::Key(KeyCode::KeyS)]
+    );
+  }
+
+  #[test]
   fn arrows_and_the_east_button_are_captured_not_navigated() {
     let mut d = driver();
     for _ in 0..2 {

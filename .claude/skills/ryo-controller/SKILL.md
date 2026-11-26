@@ -1,6 +1,6 @@
 ---
 name: ryo-controller
-description: Gamepad/controller input with gilrs - buttons, sticks, triggers, actions and stick directions, pad families and button prompts, the last-used device, and scripted or headless pad input.
+description: Gamepad/controller input with gilrs - buttons, sticks, triggers, actions and stick directions, analogue actions (vectors, axes) and deadzones the game and the player set, pad families and button prompts, the last-used device, and scripted or headless pad input.
 metadata:
   version: 2.3.0
 ---
@@ -18,7 +18,8 @@ Ryo2D uses the `gilrs` crate for cross-platform gamepad support:
 - **Automatic detection** - Controllers are detected on plug/unplug
 - **Every gamepad** - each connected pad has its own state by a `PadId`; the `gamepad_*` reads see every pad together, so a one-player game works with whichever pad is picked up (see [Every Pad](#every-pad))
 - **Graceful fallback** - Games work without a controller (keyboard fallback)
-- **Radial deadzone** - 15% deadzone on analog sticks, automatically applied
+- **Deadzones** - a radial 0.15 on sticks and a linear 0.05 on triggers, applied automatically; the game and the player can change them (see [Deadzones](#deadzones))
+- **Analogue actions** - `action_vector("move")` and `action_value("throttle")` read keys, the D-pad, sticks and triggers under one name (see [Analogue Actions](#analogue-actions-vectors-and-values))
 
 ## GamepadButton Enum
 
@@ -71,9 +72,70 @@ fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
 ```
 
 - `action_pressed` / `action_held` / `action_released` follow the one-shot rules of what they bind (seen by the first fixed step of a frame).
-- **Stick directions** are digital: `StickDirection { stick: Stick::Left | Stick::Right, direction: Direction::Up | Down | Left | Right }` goes down past 0.5 deflection and comes up below 0.4, so a stick flick is one press. Read one directly with `ctx.input.stick_direction_pressed(dir)` (`_down`, `_released`).
+- **Stick directions** are digital: `StickDirection { stick: Stick::Left | Stick::Right, direction: Direction::Up | Down | Left | Right }` goes down past 0.5 and comes up below 0.4, measured after the deadzone (a raw 0.55 reads 0.47), so a stick flick is one press. Read one directly with `ctx.input.stick_direction_pressed(dir)` (`_down`, `_released`).
 - **Rebinding:** `ctx.actions().rebind("jump", 0, Binding::Pad(GamepadButton::North))` replaces slot 0 (past the end it adds one); if another action of the same group (`ui.*` or the game's) had that binding, the two swap and the other's name is returned. `reset_defaults()` puts every action back. `Binding::to_config()` / `parse` are the saved text (`"Pad:South"`, `"Stick:LeftUp"`). With `EngineBuilder::with_user_preferences([UserPreference::Bindings])` the bindings that differ from the defaults are kept in `system.json`: written with the player's settings a second after they change, and loaded at startup (`ryo-config-save`).
 - **The UI's actions** are pre-bound: `ui.up/down/left/right` (arrows, D-pad, left stick), `ui.confirm` (Enter, Space, South), `ui.back` (Escape, East), `ui.next` (Tab), `ui.tab_next` / `ui.tab_prev` (E / Q and the bumpers). Menus inside a focus scope are played with them; with no scope on screen the D-pad, the stick and A stay gameplay's (`ryo-ui`, Focus and Navigation).
+
+## Analogue Actions: Vectors and Values
+
+A 2D action (movement, aiming) is bound with `bind_vector` and read as a `Vec2`; a 1D action (a throttle, steering) with `bind_axis` or a plain `bind` of a pad axis, read as an `f32`:
+
+<!-- with: const SPEED: f32 = 200.0; -->
+<!-- self: player: Entity -->
+```rust
+fn on_enter(&mut self, ctx: &mut SceneContext) {
+    ctx.actions()
+        .bind_vector(
+            "move",
+            VectorBinding::wasd()
+                .and(VectorBinding::arrows())
+                .and(VectorBinding::dpad())
+                .with_stick(Stick::Left),
+        )
+        .bind("throttle", [Binding::axis(PadAxis::RightTrigger)])
+        .bind_axis(
+            "steer",
+            AxisBinding::keys(KeyCode::KeyA, KeyCode::KeyD).and(AxisBinding::axis(PadAxis::LeftX)),
+        );
+}
+
+fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
+    let movement = ctx.input.action_vector("move"); // length 0 to 1, +y up
+    if let Some(mut velocity) = ctx.world.get_mut::<Velocity>(self.player) {
+        velocity.dx = movement.x * SPEED;
+        velocity.dy = -movement.y * SPEED; // screen y grows downward
+    }
+    let _throttle = ctx.input.action_value("throttle"); // 0 to 1
+    let _steer = ctx.input.action_value("steer"); // -1 to 1
+    SceneAction::Continue
+}
+```
+
+- **`action_vector`** is the stronger of the directions (W and D make a diagonal of length 1, never 1.41) and the stick (after its deadzone), clamped to length 1. A gentle stick beats no keys; a held key beats a gentle stick.
+- **`action_value`**: a 1D action's positive side minus its negative (two keys read -1, 0 or 1; a whole axis its value), a plain action's strongest binding (a key 1, an axis its value), a vector action's length. A plain or 1D action's `action_vector` is `(value, 0)`; an unknown name reads 0.
+- **`Binding::Axis { axis: PadAxis, sign: AxisSign }`**: `PadAxis::LeftX`, `LeftY`, `RightX`, `RightY` (stick y +up), `LeftTrigger`, `RightTrigger`; `AxisSign::Full` (`Binding::axis(..)`), `Positive` or `Negative` for a half (read 0 to 1). Its saved text is `"Axis:LeftX"`, `"Axis:LeftX+"`, `"Axis:LeftX-"`.
+- **Digital reads of analogue bindings** use the thresholds after the deadzone: `action_pressed("throttle")` presses when the trigger passes 0.5 and releases below 0.4; a stick axis half is its stick direction. The digital reads of a vector or 1D action are any of its parts' bindings.
+- **Each part is an action**: `bind_vector("move", ..)` makes `move/up`, `move/down`, `move/left` and `move/right`; `bind_axis("steer", ..)` makes `steer/positive` and `steer/negative`. The player rebinds a direction with a `ui.rebind("move/up")` row (one row per direction) or `ctx.actions().rebind("move/up", 0, ..)`, and each is saved under its own name. The stick and the deadzone stay the game's; `rebind("move", ..)` does nothing.
+- **Players**: `ctx.input.player(p).action_vector("move")` / `.action_value(..)` read that player's pads (player 0's include the keyboard).
+
+## Deadzones
+
+Sticks use a **radial** deadzone with rescaling: inside it the stick reads (0, 0); outside, its length is rescaled so the edge of the zone is 0 and full tilt 1 (capped at 1), keeping the direction. Default 0.15: a stick pushed 0.575 reads 0.5. Triggers use a **linear** deadzone, default 0.05.
+
+```rust
+// The game's default, at any time (0 to 0.9)
+ctx.input.set_stick_deadzone(0.2);
+ctx.input.set_trigger_deadzone(0.1);
+// The player's own, from a settings slider: wins over the game's and is saved
+ctx.settings().set_stick_deadzone(Some(0.25));
+ctx.settings().set_stick_deadzone(None); // back to the game's
+let _in_use = ctx.input.stick_deadzone(); // the one the reads use
+```
+
+- **Precedence:** the player's (`Settings`, kept in `system.json`'s `input` section with `UserPreference::Deadzones`, applied at start and when changed) > the game's (`Input::set_stick_deadzone` / `set_trigger_deadzone`) > the engine's (`DEFAULT_STICK_DEADZONE` 0.15, `DEFAULT_TRIGGER_DEADZONE` 0.05). Each is clamped to 0 to `MAX_DEADZONE` (0.9); NaN clears the game's.
+- **One action's own:** `VectorBinding::with_deadzone(0.3)` / `AxisBinding::with_deadzone(..)` wins over all three for that action's analogue reads (a precise aim stick beside a loose movement one).
+- The digital thresholds (0.5 press, 0.4 release) are measured after the deadzone, for stick directions and trigger pulls alike.
+- `left_stick_raw()`, `PadView::stick_raw` and `PadView::trigger_raw` read the values before the deadzone.
 
 ## Prompts and Pad Families
 
@@ -84,7 +146,7 @@ ui.text(RichText::markup("Press [prompt=jump] to jump")); // the same inside tex
 ```
 
 - `ctx.input.last_device()` is the device the player used last (`InputDevice::Keyboard`, `Mouse` or `Gamepad`): a key press, a mouse press, wheel or motion, or a pad press or stick past 0.5. Prompts follow it, and so does the UI's focus ring (shown for the keyboard and the pad only).
-- `ctx.input.pad_family()` is `PadFamily::Xbox` (the default), `PlayStation` or `Nintendo`, from the pad's name (`PadFamily::from_name`: "dualsense", "dualshock", "playstation", "sony", "ps4", "ps5"; "nintendo", "switch", "pro controller", "joy-con"). `Binding::label(family)` is what a prompt shows: South is "A" on Xbox, "×" on PlayStation, "B" on Nintendo; a stick direction is "L↑".
+- `ctx.input.pad_family()` is `PadFamily::Xbox` (the default), `PlayStation` or `Nintendo`, from the pad's name (`PadFamily::from_name`: "dualsense", "dualshock", "playstation", "sony", "ps4", "ps5"; "nintendo", "switch", "pro controller", "joy-con"). `Binding::label(family)` is what a prompt shows: South is "A" on Xbox, "×" on PlayStation, "B" on Nintendo; a stick direction (or axis half) is "L↑", a whole stick axis "L↔" or "L↕", a trigger axis its button ("LT", "L2", "ZL").
 - **Glyphs:** register an image per button in `TextIcons` (it holds the image) under `prompt.pad.<xbox|playstation|nintendo>.<GamepadButton>` (`prompt.pad.xbox.South`), `prompt.key.<KeyCode>` (`prompt.key.Space`) or `prompt.stick.<Stick><Direction>` (`prompt.stick.LeftUp`), and prompts draw it instead of the text label.
 
 ```rust
@@ -145,7 +207,7 @@ let (aim_x, aim_y) = ctx.input.right_stick();
 
 ### Triggers
 
-Values range from 0.0 (released) to 1.0 (fully pressed):
+Values range from 0.0 (released) to 1.0 (fully pressed), after the trigger's deadzone:
 
 <!-- given: mut player_speed: f32, base_speed: f32, boost_speed: f32 -->
 ```rust
@@ -162,7 +224,7 @@ player_speed = base_speed + (ctx.input.right_trigger() * boost_speed);
 
 - The `gamepad_*` reads see every pad together (player 0's pads, once players are assigned; Players, below): a button is down while any pad holds it, pressed when the first pad presses it, released when the last lets go; stick directions the same. The sticks read the pad whose stick was last pushed past half (or one moved gently while that pad's sticks rest), the triggers the pad whose trigger was last pulled past half (else the primary pad's). So a second pad plugged into a one-player game changes nothing until it is used.
 - `ctx.input.primary_pad()` is the last used pad (a press or a stick past half), else the first connected; `gamepad_name()` and `pad_family()` are its, and when `last_device()` is `Gamepad`, it is the pad.
-- `ctx.input.pads()` lists the connected pads; `ctx.input.pad(id)` is one pad's view (`PadView`: `name()`, `family()`, `connected()`, `button_down/pressed/released`, `stick_direction_down/pressed/released`, `stick(Stick) -> Vec2`, `stick_raw(Stick)`, `trigger(Trigger) -> f32`), read through the same one-shot, consume and block rules.
+- `ctx.input.pads()` lists the connected pads; `ctx.input.pad(id)` is one pad's view (`PadView`: `name()`, `family()`, `connected()`, `button_down/pressed/released`, `stick_direction_down/pressed/released`, `stick(Stick) -> Vec2`, `stick_raw(Stick)`, `trigger(Trigger) -> f32`, `trigger_raw(Trigger)`), read through the same one-shot, consume and block rules.
 - A pad that disconnects releases what it held once (its view still reads the releases that frame, with `connected()` false), then reads nothing.
 
 ```rust
@@ -184,7 +246,7 @@ Up to four local players, player 0 to player 3 (`PlayerId(0)` to `PlayerId(3)`; 
 - `ctx.input.assign_pad(pad, player)` gives a pad to a player, `unassign_pad(pad)` gives it back to player 0, and `player_of(pad)` says whose it is. A pad assigned to players 1 to 3 is left out of player 0's reads (`action_*` and `gamepad_*`).
 - `ctx.input.join_on_press(n)` lets players join: the first button press on an unassigned pad gives it to the next free player of the first `n` and sends `PlayerJoined { player, pad }`. A free player has no pad; player 0 is free until a key or mouse button is pressed while joining, so with pads alone the first pad pressed is player 0's, and once the keyboard has been used pads join from player 1. `join_on_press_from(PlayerId(1), n)` keeps player 0 for the keyboard from the start. The joining press presses nothing: the new player's actions and the UI see it held, never pressed, so joining neither jumps nor clicks a focused button. Once each player is taken, another pad's press joins no one and the pad stays player 0's, with no message. Sticks and triggers never join. `stop_joining()` ends it.
 - A pad that disconnects sends `PlayerPadLost { player, pad }` and releases what it held once for its player; the same pad reconnecting goes back to that player.
-- `ctx.input.player(p)` reads one player: `action_pressed/held/released`, `pads()`, `button_down/pressed/released`, `stick(Stick)`, `trigger(Trigger)`, with the same one-shot rule per player.
+- `ctx.input.player(p)` reads one player: `action_pressed/held/released`, `action_vector`, `action_value`, `pads()`, `button_down/pressed/released`, `stick(Stick)`, `trigger(Trigger)`, with the same one-shot rule per player.
 - The UI reads every device, whoever has it, and hides a binding it used from every player until it is released.
 
 ```rust
@@ -214,47 +276,7 @@ let (raw_rx, raw_ry) = ctx.input.right_stick_raw();
 
 ### Combined Keyboard + Gamepad Movement
 
-For a character, `MoveBindings` does this for you (keys, the left stick and the d-pad into a `MoveIntent` the movement presets read; see `ryo-character`). By hand:
-
-<!-- with: const PLAYER_SPEED: f32 = 200.0; -->
-<!-- self: player: Entity -->
-```rust
-fn update(&mut self, ctx: &mut SceneContext, dt: f32) -> SceneAction {
-    let mut move_x = 0.0;
-    let mut move_y = 0.0;
-
-    // Keyboard input
-    if ctx.input.key_down(KeyCode::KeyA) { move_x -= 1.0; }
-    if ctx.input.key_down(KeyCode::KeyD) { move_x += 1.0; }
-    if ctx.input.key_down(KeyCode::KeyW) { move_y -= 1.0; }
-    if ctx.input.key_down(KeyCode::KeyS) { move_y += 1.0; }
-
-    // Gamepad stick (additive; stick Y is up-positive, so negate it)
-    move_x += ctx.input.left_stick_x();
-    move_y -= ctx.input.left_stick_y();
-
-    // Gamepad D-pad (additive)
-    if ctx.input.gamepad_button_down(GamepadButton::DPadLeft) { move_x -= 1.0; }
-    if ctx.input.gamepad_button_down(GamepadButton::DPadRight) { move_x += 1.0; }
-    if ctx.input.gamepad_button_down(GamepadButton::DPadUp) { move_y -= 1.0; }
-    if ctx.input.gamepad_button_down(GamepadButton::DPadDown) { move_y += 1.0; }
-
-    // Clamp to unit circle to prevent diagonal speed boost
-    let len = (move_x * move_x + move_y * move_y).sqrt();
-    if len > 1.0 {
-        move_x /= len;
-        move_y /= len;
-    }
-
-    // Apply movement
-    if let Some(mut vel) = ctx.world.get_mut::<Velocity>(self.player) {
-        vel.dx = move_x * PLAYER_SPEED;
-        vel.dy = move_y * PLAYER_SPEED;
-    }
-
-    SceneAction::Continue
-}
-```
+For a character, `MoveBindings` does this for you (keys, the left stick and the d-pad into a `MoveIntent` the movement presets read; see `ryo-character`). For anything else, a vector action (above) is the whole job: `ctx.input.action_vector("move")` combines the keys, the D-pad and the stick, normalises diagonals and follows the player's rebinds.
 
 ### Jump and Pause
 
@@ -290,29 +312,6 @@ if ctx.input.right_trigger() > 0.8 && !self.was_firing {
     self.was_firing = false;
 }
 ```
-
-## Deadzone Explained
-
-The 15% radial deadzone prevents stick drift:
-
-```
-         1.0
-          |
-    ------+------
-   /      |      \
-  /   deadzone    \
- |    (0 output)   |
-  \       |       /
-   \      |      /
-    ------+------
-          |
-        -1.0
-
-- Inside deadzone (magnitude < 0.15): outputs (0, 0)
-- Outside deadzone: rescaled to use full 0.0-1.0 range
-```
-
-The deadzone is applied radially (to the combined x,y magnitude), not per-axis, which feels more natural for circular stick movement.
 
 ## Hot-Plugging
 

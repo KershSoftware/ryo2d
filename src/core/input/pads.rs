@@ -1,4 +1,6 @@
-use super::devices::{IN_USE, STICK_DIGITAL_PRESS, STICK_DIGITAL_RELEASE, apply_deadzone};
+use super::devices::{
+  DIGITAL_PRESS, DIGITAL_RELEASE, Deadzones, IN_USE, apply_deadzone, apply_trigger_deadzone,
+};
 use super::players::PLAYERS;
 use super::*;
 
@@ -90,9 +92,13 @@ pub(super) struct Pad {
   pub(super) name: String,
   buttons: Edges<GamepadButton>,
   dirs: Edges<StickDirection>,
+  /// The triggers read as buttons: down past 0.5 after the deadzone, up
+  /// again below 0.4
+  pulls: Edges<Trigger>,
   /// Left then right: as the pad reports them, and deadzoned
   pub(super) raw: [(f32, f32); 2],
   pub(super) sticks: [(f32, f32); 2],
+  pub(super) raw_triggers: [f32; 2],
   pub(super) triggers: [f32; 2],
 }
 
@@ -124,6 +130,7 @@ impl Group {
 pub(super) struct Combined {
   pub(super) buttons: Edges<GamepadButton>,
   pub(super) dirs: Edges<StickDirection>,
+  pub(super) pulls: Edges<Trigger>,
   last_used: Option<PadId>,
   stick_pad: Option<PadId>,
   trigger_pad: Option<PadId>,
@@ -133,11 +140,13 @@ impl Combined {
   fn end_frame(&mut self) {
     self.buttons.end_frame();
     self.dirs.end_frame();
+    self.pulls.end_frame();
   }
 
   fn end_fixed(&mut self) {
     self.buttons.end_fixed();
     self.dirs.end_fixed();
+    self.pulls.end_fixed();
   }
 
   /// Stop following a pad that left the group
@@ -163,6 +172,8 @@ pub(super) struct Pads {
   pub(super) list: Vec<Pad>,
   pub(super) every: Combined,
   pub(super) players: [Combined; PLAYERS as usize],
+  /// The deadzones every pad's sticks and triggers are read with
+  pub(super) deadzones: Deadzones,
 }
 
 impl Pads {
@@ -322,8 +333,10 @@ impl Pads {
           name: name(),
           buttons: Edges::default(),
           dirs: Edges::default(),
+          pulls: Edges::default(),
           raw: [(0.0, 0.0); 2],
           sticks: [(0.0, 0.0); 2],
+          raw_triggers: [0.0; 2],
           triggers: [0.0; 2],
         });
         (PadId(self.list.len() - 1), true)
@@ -341,44 +354,45 @@ impl Pads {
     pad.connected = false;
     pad.raw = [(0.0, 0.0); 2];
     pad.sticks = [(0.0, 0.0); 2];
+    pad.raw_triggers = [0.0; 2];
     pad.triggers = [0.0; 2];
-    let buttons = std::mem::take(&mut pad.buttons.down);
-    let dirs = std::mem::take(&mut pad.dirs.down);
-    for &button in &buttons {
+    let held = Held::take(pad);
+    for &button in &held.buttons {
       pad.buttons.release(button);
     }
-    for &dir in &dirs {
+    for &dir in &held.dirs {
       pad.dirs.release(dir);
     }
+    for &pull in &held.pulls {
+      pad.pulls.release(pull);
+    }
     for group in self.groups_of(id) {
-      self.release_in(group, &buttons, &dirs);
+      self.release_in(group, &held);
       self.combined_mut(group).forget(id);
       self.follow_another_stick(group, id);
     }
     // Hand the emptied sets back so a reconnect does not allocate them again
-    let pad = &mut self.list[id.0];
-    pad.buttons.down = buttons;
-    pad.buttons.down.clear();
-    pad.dirs.down = dirs;
-    pad.dirs.down.clear();
+    let mut held = held;
+    held.clear();
+    held.put_back(&mut self.list[id.0]);
   }
 
   /// Release in a group what a pad no longer holds there, unless another of
   /// its pads holds it
-  fn release_in(
-    &mut self,
-    group: Group,
-    buttons: &HashSet<GamepadButton>,
-    dirs: &HashSet<StickDirection>,
-  ) {
-    for &button in buttons {
+  fn release_in(&mut self, group: Group, held: &Held) {
+    for &button in &held.buttons {
       if !self.button_held(group, button) {
         self.combined_mut(group).buttons.release(button);
       }
     }
-    for &dir in dirs {
+    for &dir in &held.dirs {
       if !self.dir_held(group, dir) {
         self.combined_mut(group).dirs.release(dir);
+      }
+    }
+    for &pull in &held.pulls {
+      if !self.pull_held(group, pull) {
+        self.combined_mut(group).pulls.release(pull);
       }
     }
   }
@@ -396,24 +410,22 @@ impl Pads {
     if from == to || !pad.connected {
       return;
     }
-    let buttons = std::mem::take(&mut pad.buttons.down);
-    let dirs = std::mem::take(&mut pad.dirs.down);
+    let held = Held::take(pad);
     let old = Group::Player(from);
-    self.release_in(old, &buttons, &dirs);
+    self.release_in(old, &held);
     self.combined_mut(old).forget(id);
     self.follow_another_stick(old, id);
     let new = self.combined_mut(Group::Player(to));
-    new.buttons.down.extend(buttons.iter().copied());
-    new.dirs.down.extend(dirs.iter().copied());
+    new.buttons.down.extend(held.buttons.iter().copied());
+    new.dirs.down.extend(held.dirs.iter().copied());
+    new.pulls.down.extend(held.pulls.iter().copied());
     if self.off_centre(id) {
       let new = self.combined_mut(Group::Player(to));
       if new.stick_pad.is_none() {
         new.stick_pad = Some(id);
       }
     }
-    let pad = &mut self.list[id.0];
-    pad.buttons.down = buttons;
-    pad.dirs.down = dirs;
+    held.put_back(&mut self.list[id.0]);
   }
 
   fn button_held(&self, group: Group, button: GamepadButton) -> bool {
@@ -425,6 +437,12 @@ impl Pads {
   fn dir_held(&self, group: Group, dir: StickDirection) -> bool {
     self.list.iter().enumerate().any(|(index, pad)| {
       pad.connected && pad.dirs.down.contains(&dir) && self.in_group(PadId(index), group)
+    })
+  }
+
+  fn pull_held(&self, group: Group, pull: Trigger) -> bool {
+    self.list.iter().enumerate().any(|(index, pad)| {
+      pad.connected && pad.pulls.down.contains(&pull) && self.in_group(PadId(index), group)
     })
   }
 
@@ -473,21 +491,16 @@ impl Pads {
     let Some(pad) = self.list.get_mut(id.0).filter(|pad| pad.connected) else {
       return false;
     };
-    let (dx, dy) = apply_deadzone(x, y);
+    let (dx, dy) = apply_deadzone(x, y, self.deadzones.stick);
     pad.raw[stick.index()] = (x, y);
     pad.sticks[stick.index()] = (dx, dy);
-    // Digital directions read the raw position, gated by the deadzone, so the
-    // 0.5 and 0.4 thresholds are the stick's real deflection
-    let (rx, ry) = if dx == 0.0 && dy == 0.0 {
-      (0.0, 0.0)
-    } else {
-      (x, y)
-    };
+    // Digital directions read the deadzoned position: the 0.5 and 0.4
+    // thresholds are measured after the deadzone
     for (direction, value) in [
-      (Direction::Up, ry),
-      (Direction::Down, -ry),
-      (Direction::Right, rx),
-      (Direction::Left, -rx),
+      (Direction::Up, dy),
+      (Direction::Down, -dy),
+      (Direction::Right, dx),
+      (Direction::Left, -dx),
     ] {
       self.set_stick_direction(id, StickDirection { stick, direction }, value);
     }
@@ -534,12 +547,12 @@ impl Pads {
   fn set_stick_direction(&mut self, id: PadId, dir: StickDirection, value: f32) {
     let pad = &mut self.list[id.0];
     let down = pad.dirs.down.contains(&dir);
-    if !down && value > STICK_DIGITAL_PRESS {
+    if !down && value > DIGITAL_PRESS {
       pad.dirs.press(dir);
       for group in self.groups_of(id) {
         self.combined_mut(group).dirs.press(dir);
       }
-    } else if down && value < STICK_DIGITAL_RELEASE {
+    } else if down && value < DIGITAL_RELEASE {
       pad.dirs.release(dir);
       for group in self.groups_of(id) {
         if !self.dir_held(group, dir) {
@@ -549,14 +562,48 @@ impl Pads {
     }
   }
 
+  /// Store a trigger's raw value and its deadzoned one, and update its
+  /// pull (down past 0.5 after the deadzone, up below 0.4); a pull past half
+  /// makes the pad the one its groups' triggers read
   fn set_trigger(&mut self, id: PadId, trigger: Trigger, value: f32) {
+    let deadzone = self.deadzones.trigger;
     let Some(pad) = self.list.get_mut(id.0).filter(|pad| pad.connected) else {
       return;
     };
-    pad.triggers[trigger.index()] = value;
-    if value > IN_USE {
+    let pulled = apply_trigger_deadzone(value, deadzone);
+    pad.raw_triggers[trigger.index()] = value;
+    pad.triggers[trigger.index()] = pulled;
+    let down = pad.pulls.down.contains(&trigger);
+    if !down && pulled > DIGITAL_PRESS {
+      pad.pulls.press(trigger);
+      for group in self.groups_of(id) {
+        self.combined_mut(group).pulls.press(trigger);
+      }
+    } else if down && pulled < DIGITAL_RELEASE {
+      pad.pulls.release(trigger);
+      for group in self.groups_of(id) {
+        if !self.pull_held(group, trigger) {
+          self.combined_mut(group).pulls.release(trigger);
+        }
+      }
+    }
+    if pulled > IN_USE {
       for group in self.groups_of(id) {
         self.combined_mut(group).trigger_pad = Some(id);
+      }
+    }
+  }
+
+  /// Read every pad's sticks and triggers again with new deadzones. The
+  /// digital directions and pulls follow at each one's next movement
+  pub(super) fn set_deadzones(&mut self, deadzones: Deadzones) {
+    self.deadzones = deadzones;
+    for pad in &mut self.list {
+      for (stick, &(x, y)) in pad.sticks.iter_mut().zip(&pad.raw) {
+        *stick = apply_deadzone(x, y, deadzones.stick);
+      }
+      for (trigger, &raw) in pad.triggers.iter_mut().zip(&pad.raw_triggers) {
+        *trigger = apply_trigger_deadzone(raw, deadzones.trigger);
       }
     }
   }
@@ -573,6 +620,7 @@ impl Pads {
     for pad in &mut self.list {
       pad.buttons.end_frame();
       pad.dirs.end_frame();
+      pad.pulls.end_frame();
     }
   }
 
@@ -584,6 +632,7 @@ impl Pads {
     for pad in &mut self.list {
       pad.buttons.end_fixed();
       pad.dirs.end_fixed();
+      pad.pulls.end_fixed();
     }
   }
 
@@ -606,6 +655,46 @@ impl Pads {
     for pad in &mut self.list {
       pad.dirs.hide_press(&dir);
     }
+  }
+
+  /// Take a trigger pull's press back from every pad, every group and both
+  /// views
+  pub(super) fn hide_pull_press(&mut self, pull: Trigger) {
+    for combined in self.all_combined_mut() {
+      combined.pulls.hide_press(&pull);
+    }
+    for pad in &mut self.list {
+      pad.pulls.hide_press(&pull);
+    }
+  }
+}
+
+/// What a pad holds, taken out of it while its groups are updated
+struct Held {
+  buttons: HashSet<GamepadButton>,
+  dirs: HashSet<StickDirection>,
+  pulls: HashSet<Trigger>,
+}
+
+impl Held {
+  fn take(pad: &mut Pad) -> Held {
+    Held {
+      buttons: std::mem::take(&mut pad.buttons.down),
+      dirs: std::mem::take(&mut pad.dirs.down),
+      pulls: std::mem::take(&mut pad.pulls.down),
+    }
+  }
+
+  fn clear(&mut self) {
+    self.buttons.clear();
+    self.dirs.clear();
+    self.pulls.clear();
+  }
+
+  fn put_back(self, pad: &mut Pad) {
+    pad.buttons.down = self.buttons;
+    pad.dirs.down = self.dirs;
+    pad.pulls.down = self.pulls;
   }
 }
 
@@ -705,12 +794,20 @@ impl PadView<'_> {
     Vec2::from(self.pad.raw[stick.index()])
   }
 
-  /// A trigger's value, 0 to 1
+  /// A trigger's value with the deadzone applied, 0 to 1
   pub fn trigger(&self, trigger: Trigger) -> f32 {
     if self.input.keys_blocked() {
       return 0.0;
     }
     self.pad.triggers[trigger.index()]
+  }
+
+  /// A trigger's value as the pad reports it
+  pub fn trigger_raw(&self, trigger: Trigger) -> f32 {
+    if self.input.keys_blocked() {
+      return 0.0;
+    }
+    self.pad.raw_triggers[trigger.index()]
   }
 }
 
@@ -982,7 +1079,9 @@ mod tests {
       panic!("pad 2 is connected");
     };
     assert!((two.stick(Stick::Left).y - 1.0).abs() < 1e-5);
-    assert_eq!(two.trigger(Trigger::Right), 0.75);
+    // After the trigger's 0.05 deadzone
+    assert!((two.trigger(Trigger::Right) - 0.7 / 0.95).abs() < 1e-6);
+    assert_eq!(two.trigger_raw(Trigger::Right), 0.75);
 
     // The one-shot rule holds per pad
     input.set_fixed_step(0);
@@ -1179,6 +1278,36 @@ mod tests {
     assert!(!input.gamepad_button_released(GamepadButton::South));
     frame(&mut input, vec![button(1, GamepadButton::South, false)]);
     assert!(input.gamepad_button_released(GamepadButton::South));
+  }
+
+  #[test]
+  fn a_pulled_trigger_moves_with_its_pad_and_is_released_when_it_goes() {
+    let mut input = Input::new();
+    input.actions_mut().bind(
+      "fire",
+      [Binding::Axis {
+        axis: PadAxis::RightTrigger,
+        sign: AxisSign::Positive,
+      }],
+    );
+    let pull = |value| InputEvent::VirtualPadTrigger {
+      pad: 1,
+      trigger: Trigger::Right,
+      value,
+    };
+    frame(
+      &mut input,
+      vec![InputEvent::VirtualPadConnected(0), pull(0.9)],
+    );
+    assert!(input.action_held("fire"), "player 0 has the unassigned pad");
+    let pads: Vec<PadId> = input.pads().collect();
+    input.assign_pad(pads[1], PlayerId::TWO);
+    assert!(input.action_released("fire") && !input.action_held("fire"));
+    let two = input.player(PlayerId::TWO);
+    assert!(two.action_held("fire") && !two.action_pressed("fire"));
+    frame(&mut input, vec![InputEvent::VirtualPadDisconnected(1)]);
+    let two = input.player(PlayerId::TWO);
+    assert!(two.action_released("fire") && !two.action_held("fire"));
   }
 
   #[test]

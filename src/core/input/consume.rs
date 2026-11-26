@@ -47,6 +47,28 @@ impl Input {
         self.pads.hide_dir_press(dir);
         self.consumed_stick_dirs.insert(dir);
       }
+      Binding::Axis { axis, sign } => {
+        if self.keys_blocked() {
+          return;
+        }
+        if let Some((stick, positive, negative)) = axis.stick_halves() {
+          let halves = match sign {
+            AxisSign::Full => [Some(positive), Some(negative)],
+            AxisSign::Positive => [Some(positive), None],
+            AxisSign::Negative => [Some(negative), None],
+          };
+          for direction in halves.into_iter().flatten() {
+            let dir = StickDirection { stick, direction };
+            self.pads.hide_dir_press(dir);
+            self.consumed_stick_dirs.insert(dir);
+          }
+        } else if let Some(trigger) = axis.trigger()
+          && sign != AxisSign::Negative
+        {
+          self.pads.hide_pull_press(trigger);
+          self.consumed_pulls.insert(trigger);
+        }
+      }
     }
   }
 

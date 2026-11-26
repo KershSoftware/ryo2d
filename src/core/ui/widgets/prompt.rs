@@ -29,14 +29,17 @@ const CHIP_PADDING: Edges = Edges {
 };
 
 /// The binding a prompt shows for `device`: on the keyboard or the mouse
-/// the first key or mouse button, on a gamepad the first pad button or
-/// stick direction, otherwise the first binding
+/// the first key or mouse button, on a gamepad the first pad button, stick
+/// direction or axis, otherwise the first binding
 pub(crate) fn binding_for_device(bindings: &[Binding], device: InputDevice) -> Option<&Binding> {
   let fits = |binding: &&Binding| match device {
     InputDevice::Keyboard | InputDevice::Mouse => {
       matches!(binding, Binding::Key(_) | Binding::Mouse(_))
     }
-    InputDevice::Gamepad => matches!(binding, Binding::Pad(_) | Binding::Stick(_)),
+    InputDevice::Gamepad => matches!(
+      binding,
+      Binding::Pad(_) | Binding::Stick(_) | Binding::Axis { .. }
+    ),
   };
   bindings.iter().find(fits).or_else(|| bindings.first())
 }
@@ -375,6 +378,24 @@ mod tests {
       .map(|mark| mark.span.clone())
       .expect("a span over the label");
     (resolved.as_str().to_string(), span)
+  }
+
+  #[test]
+  fn a_gamepad_prompt_shows_an_axis_binding() {
+    use crate::core::input::{AxisSign, PadAxis};
+    let throttle = Binding::Axis {
+      axis: PadAxis::RightTrigger,
+      sign: AxisSign::Full,
+    };
+    let bindings = [Binding::Key(KeyCode::KeyW), throttle];
+    assert_eq!(
+      binding_for_device(&bindings, InputDevice::Gamepad),
+      Some(&throttle)
+    );
+    assert_eq!(
+      binding_for_device(&bindings, InputDevice::Keyboard),
+      Some(&Binding::Key(KeyCode::KeyW))
+    );
   }
 
   #[test]

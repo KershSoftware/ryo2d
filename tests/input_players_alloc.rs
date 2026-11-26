@@ -1,5 +1,6 @@
 //! Allocations of input frames that read the actions for four players, each
-//! on its own pad, counted by a global allocator in this test binary
+//! on its own pad (digital, 1D and 2D reads), counted by a global allocator
+//! in this test binary
 // This test binary must hold exactly one test: the allocator is global,
 // and a second test on another thread would count into it
 
@@ -28,7 +29,17 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static GLOBAL: Counting = Counting;
 
-const ACTIONS: [&str; 5] = ["jump", "fire", "left", "right", "ui.confirm"];
+const ACTIONS: [&str; 7] = [
+  "jump",
+  "fire",
+  "left",
+  "right",
+  "ui.confirm",
+  "move",
+  "throttle",
+];
+/// Read as values and vectors too
+const ANALOGUE: [&str; 3] = ["move", "throttle", "turn"];
 
 /// One frame: every pad presses or releases South and pushes its stick one
 /// way or the other, then each player's actions are read in the frame view
@@ -46,6 +57,11 @@ fn frame(input: &mut Input, n: u32) -> usize {
       stick: Stick::Left,
       x: if down { -0.9 } else { 0.9 },
       y: 0.0,
+    });
+    input.queue(InputEvent::VirtualPadTrigger {
+      pad,
+      trigger: Trigger::Right,
+      value: if down { 0.8 } else { 0.1 },
     });
   }
   input.begin_frame();
@@ -65,6 +81,10 @@ fn frame(input: &mut Input, n: u32) -> usize {
         seen += usize::from(player.action_pressed(action));
         seen += usize::from(player.action_held(action));
         seen += usize::from(player.action_released(action));
+      }
+      for action in ANALOGUE {
+        seen += usize::from(player.action_value(action) != 0.0);
+        seen += usize::from(player.action_vector(action) != Vec2::ZERO);
       }
       seen += usize::from(player.button_down(GamepadButton::South));
       seen += usize::from(player.stick(Stick::Left).x != 0.0);
@@ -94,6 +114,19 @@ fn reading_actions_for_four_players_allocates_nothing() {
         stick: Stick::Left,
         direction: Direction::Right,
       })],
+    )
+    .bind_vector(
+      "move",
+      VectorBinding::wasd()
+        .and(VectorBinding::dpad())
+        .with_stick(Stick::Left),
+    )
+    .bind("throttle", [Binding::axis(PadAxis::RightTrigger)])
+    .bind_axis(
+      "turn",
+      AxisBinding::keys(KeyCode::KeyA, KeyCode::KeyD)
+        .and(AxisBinding::axis(PadAxis::LeftX))
+        .with_deadzone(0.2),
     );
   for pad in 0..4 {
     input.queue(InputEvent::VirtualPadConnected(pad));

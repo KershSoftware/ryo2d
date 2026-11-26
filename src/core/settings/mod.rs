@@ -31,6 +31,9 @@ pub(crate) struct EngineValues {
   pub(crate) vsync: bool,
   pub(crate) show_fps: bool,
   pub(crate) shadow_quality: ShadowQuality,
+  /// The player's stick and trigger deadzones; `None` is the game's
+  pub(crate) stick_deadzone: Option<f32>,
+  pub(crate) trigger_deadzone: Option<f32>,
 }
 
 impl Default for EngineValues {
@@ -42,6 +45,8 @@ impl Default for EngineValues {
       vsync: true,
       show_fps: false,
       shadow_quality: ShadowQuality::default(),
+      stick_deadzone: None,
+      trigger_deadzone: None,
     }
   }
 }

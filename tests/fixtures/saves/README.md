@@ -52,3 +52,12 @@ The settings file at format 1, from before `format_version`: its volumes are
 amplitudes, heard at `20·log10(v)` dB. It holds `master_volume` 0.25,
 `music_volume` 1.0, `resolution` `"1600x900"`, `display_mode` `"windowed"`,
 `vsync` true and `env` `{"difficulty": "hard"}`.
+
+## `system-format3-bindings.json`
+
+The settings file at format 3 with saved bindings, from before pad axes and
+vector actions (engine commit `6c29b693`): a binding of every kind that
+engine saved (`Key:`, `Mouse:` named and numbered, `Pad:`, `Stick:`), for a
+game action, an action the game binds later and a `ui.*` action. Hand-written
+in the form `render` wrote it (two-space JSON, keys in order, a line feed at
+the end).

@@ -5,7 +5,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use super::actions::key_name;
-use super::{Binding, Direction, GamepadButton, Stick};
+use super::{AxisSign, Binding, Direction, GamepadButton, Stick, Trigger};
 
 /// The face-button layout a pad's labels follow, from its name
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -149,7 +149,8 @@ fn pad_label(button: GamepadButton, family: PadFamily) -> &'static str {
 impl Binding {
   /// What a prompt shows for the binding: "J", "Enter", "↑", "LMB", or a
   /// pad button as `family` labels it ("A" on Xbox, "×" on PlayStation),
-  /// "L↑" for a stick direction
+  /// "L↑" for a stick direction or half axis, "L↔" for a whole stick axis,
+  /// a trigger as `family` labels it ("LT", "L2", "ZL")
   pub fn label(&self, family: PadFamily) -> String {
     match *self {
       Binding::Key(key) => key_label(key),
@@ -168,6 +169,28 @@ impl Binding {
           Stick::Right => 'R',
         };
         format!("{stick}{}", arrow(direction.direction))
+      }
+      Binding::Axis { axis, sign } => {
+        if let Some(trigger) = axis.trigger() {
+          let button = match trigger {
+            Trigger::Left => GamepadButton::LeftTrigger,
+            Trigger::Right => GamepadButton::RightTrigger,
+          };
+          return pad_label(button, family).to_string();
+        }
+        let Some((stick, positive, negative)) = axis.stick_halves() else {
+          return String::new();
+        };
+        let stick = match stick {
+          Stick::Left => 'L',
+          Stick::Right => 'R',
+        };
+        match sign {
+          AxisSign::Positive => format!("{stick}{}", arrow(positive)),
+          AxisSign::Negative => format!("{stick}{}", arrow(negative)),
+          AxisSign::Full if positive == Direction::Up => format!("{stick}↕"),
+          AxisSign::Full => format!("{stick}↔"),
+        }
       }
     }
   }
