@@ -2,7 +2,7 @@
 name: ryo-controller
 description: Gamepad/controller input with gilrs - buttons, sticks, triggers, actions and stick directions, pad families and button prompts, the last-used device, and scripted or headless pad input.
 metadata:
-  version: 2.2.0
+  version: 2.3.0
 ---
 
 # Ryo2D Gamepad/Controller Specialist
@@ -16,7 +16,7 @@ You help users implement gamepad and controller input in their Ryo2D games. This
 Ryo2D uses the `gilrs` crate for cross-platform gamepad support:
 
 - **Automatic detection** - Controllers are detected on plug/unplug
-- **First gamepad only** - Currently supports single player (first connected gamepad)
+- **Every gamepad** - each connected pad has its own state by a `PadId`; the `gamepad_*` reads see every pad together, so a one-player game works with whichever pad is picked up (see [Every Pad](#every-pad))
 - **Graceful fallback** - Games work without a controller (keyboard fallback)
 - **Radial deadzone** - 15% deadzone on analog sticks, automatically applied
 
@@ -156,6 +156,27 @@ let right = ctx.input.right_trigger(); // 0.0 to 1.0
 player_speed = base_speed + (ctx.input.right_trigger() * boost_speed);
 ```
 
+### Every Pad
+
+`Input` tracks every connected pad. `PadId` numbers pads from 0 in the order they connect, and a pad that disconnects and comes back gets its old id (matched by gilrs' id for it, else by its UUID: two pads of one model share a UUID, so on macOS, where a reconnect gets a new gilrs id, such a pad takes the first gone id of its model).
+
+- The `gamepad_*` reads see every pad together: a button is down while any pad holds it, pressed when the first pad presses it, released when the last lets go; stick directions the same. The sticks read the pad whose stick was last pushed past half, the triggers the pad whose trigger was last pulled past half (else the primary pad's). So a second pad plugged into a one-player game changes nothing until it is used.
+- `ctx.input.primary_pad()` is the last used pad (a press or a stick past half), else the first connected; `gamepad_name()` and `pad_family()` are its, and when `last_device()` is `Gamepad`, it is the pad.
+- `ctx.input.pads()` lists the connected pads; `ctx.input.pad(id)` is one pad's view (`PadView`: `name()`, `family()`, `connected()`, `button_down/pressed/released`, `stick_direction_down/pressed/released`, `stick(Stick) -> Vec2`, `stick_raw(Stick)`, `trigger(Trigger) -> f32`), read through the same one-shot, consume and block rules.
+- A pad that disconnects releases what it held once (its view still reads the releases that frame, with `connected()` false), then reads nothing.
+
+```rust
+for id in ctx.input.pads() {
+    if let Some(pad) = ctx.input.pad(id) {
+        if pad.button_pressed(GamepadButton::Start) {
+            println!("{} (pad {}) pressed Start", pad.name(), id.index());
+        }
+        let _aim = pad.stick(Stick::Right);
+        let _throttle = pad.trigger(Trigger::Right);
+    }
+}
+```
+
 ### Raw Stick Values (Debug)
 
 For visualization/debugging, get raw values without deadzone:
@@ -293,7 +314,7 @@ fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
 
 ## Testing and Scripting Pad Input
 
-Headless tests and scripted runs drive a **virtual pad** ("Virtual pad"), connected on first use when no real pad is (`InputEvent::PadButton` and `InputEvent::PadStick`, which carry no gilrs id).
+Headless tests and scripted runs drive up to four numbered **virtual pads** (0 to 3, named "Virtual pad", "Virtual pad 1", ...), each connected on first use, beside any real pad. `InputEvent::PadButton` and `PadStick` are pad 0; `VirtualPadButton`, `VirtualPadStick` and `VirtualPadTrigger` take a pad number, and `VirtualPadConnected(n)` / `VirtualPadDisconnected(n)` plug and unplug one (it keeps its `PadId`).
 
 <!-- given: builder: EngineBuilder -->
 ```rust
@@ -307,10 +328,18 @@ engine.press_pad(GamepadButton::South);     // held until release_pad
 engine.set_stick(Stick::Left, 0.0, 1.0);    // held at (x, y), +y up, until set again
 engine.step_frames(2).unwrap();
 assert!(engine.ui_focused().is_some());     // the UI's focus after the last step
+
+// Numbered pads: press_pad_n, release_pad_n, tap_pad_n, set_stick_n,
+// set_trigger_n, connect_pad_n and disconnect_pad_n
+engine.press_pad_n(1, GamepadButton::Start);
+engine.set_trigger_n(1, Trigger::Right, 0.8);
+engine.step().unwrap();
+engine.disconnect_pad_n(1);                 // what pad 1 held is released
+engine.step().unwrap();
 ```
 
 - `ui_focusables()` lists what the D-pad can reach now and `focus_ui(id)` moves the focus, so a test can walk every widget of a menu with the pad (`ryo-ui`, Testing UI).
-- `RYO_INPUT` scripts the pad in dev runs (`ryo-cli`): `N:PadSouth` taps a button (`Pad` + a `GamepadButton` name), `A-B:PadDPadDown` holds one, `A-B:LeftStick@0x-1` / `A-B:RightStick@XxY` hold a stick and centre it before frame B.
+- `RYO_INPUT` scripts the pad in dev runs (`ryo-cli`): `N:PadSouth` taps a button (`Pad` + a `GamepadButton` name), `A-B:PadDPadDown` holds one, `A-B:LeftStick@0x-1` / `A-B:RightStick@XxY` hold a stick and centre it before frame B. `padN:` in front addresses virtual pad N (`60:pad1:South`, `60-90:pad2:LeftStick@1x0`); without it, pad 0.
 
 ```bash
 RYO_HEADLESS=1 RYO_INPUT="60:PadDPadDown 90:PadSouth 120-180:LeftStick@0x-1" \

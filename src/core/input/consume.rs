@@ -29,8 +29,7 @@ impl Input {
     if self.keys_blocked() {
       return;
     }
-    self.gamepad_buttons_pressed.remove(&button);
-    self.gamepad_buttons_pressed_fixed.remove(&button);
+    self.pads.hide_button_press(button);
     self.consumed_gamepad.insert(button);
   }
 
@@ -45,8 +44,7 @@ impl Input {
         if self.keys_blocked() {
           return;
         }
-        self.stick_dirs_pressed.remove(&dir);
-        self.stick_dirs_pressed_fixed.remove(&dir);
+        self.pads.hide_dir_press(dir);
         self.consumed_stick_dirs.insert(dir);
       }
     }

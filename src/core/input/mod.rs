@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use winit::event::{ElementState, MouseButton, MouseScrollDelta};
 use winit::keyboard::KeyCode;
 
+use crate::core::ecs::Vec2;
 use crate::core::ecs::kernel::Resource;
 
 pub(crate) mod actions;
@@ -15,7 +16,8 @@ mod oneshot;
 mod scroll;
 mod text;
 
-pub use devices::{GamepadButton, Stick};
+use devices::Pads;
+pub use devices::{GamepadButton, PadId, PadView, Stick, Trigger, VIRTUAL_PADS};
 use oneshot::{InputBlock, OneShots};
 
 pub use actions::{Actions, Binding, Direction, StickDirection};
@@ -67,9 +69,12 @@ pub enum InputEvent {
     cursor: Option<(usize, usize)>,
   },
   ImeCommit(String),
+  /// A gilrs pad connected; its UUID finds its old `PadId` when gilrs gives
+  /// a reconnect a new id
   GamepadConnected {
     id: gilrs::GamepadId,
     name: String,
+    uuid: [u8; 16],
   },
   GamepadDisconnected(gilrs::GamepadId),
   GamepadButton {
@@ -87,18 +92,41 @@ pub enum InputEvent {
     axis: gilrs::Axis,
     value: f32,
   },
-  /// A gamepad button with no gilrs id: scripted and headless input. Applies
-  /// to the tracked pad, or connects a virtual one
+  /// A button on virtual pad 0 (scripted and headless input, with no gilrs
+  /// id): `VirtualPadButton` with pad 0
   PadButton {
     button: GamepadButton,
     pressed: bool,
   },
-  /// A stick position (-1..1 each axis, +y up) with no gilrs id
+  /// A stick position (-1..1 each axis, +y up) on virtual pad 0
   PadStick {
     stick: Stick,
     x: f32,
     y: f32,
   },
+  /// A button on virtual pad `pad` (0 to 3), which connects on first use
+  VirtualPadButton {
+    pad: u8,
+    button: GamepadButton,
+    pressed: bool,
+  },
+  /// A stick position (-1..1 each axis, +y up) on virtual pad `pad`
+  VirtualPadStick {
+    pad: u8,
+    stick: Stick,
+    x: f32,
+    y: f32,
+  },
+  /// A trigger's value (0..1) on virtual pad `pad`
+  VirtualPadTrigger {
+    pad: u8,
+    trigger: Trigger,
+    value: f32,
+  },
+  /// Connect virtual pad `pad` (it keeps its `PadId` across a disconnect)
+  VirtualPadConnected(u8),
+  /// Disconnect virtual pad `pad`: what it held is released
+  VirtualPadDisconnected(u8),
 }
 
 /// Input state for the frame, a resource and `SceneContext::input`.
@@ -170,33 +198,11 @@ pub struct Input {
   /// Whether text_input has been consumed this frame (first reader wins)
   text_input_consumed: AtomicBool,
 
-  // Gamepad state (first connected gamepad only)
-  gamepad_connected: bool,
-  gamepad_name: String,
-  gamepad_id: Option<gilrs::GamepadId>,
-  gamepad_buttons_down: HashSet<GamepadButton>,
-  gamepad_buttons_pressed: HashSet<GamepadButton>,
-  gamepad_buttons_released: HashSet<GamepadButton>,
-  gamepad_buttons_pressed_fixed: HashSet<GamepadButton>,
-  gamepad_buttons_released_fixed: HashSet<GamepadButton>,
+  /// Every gamepad, and what the `gamepad_*` reads see of them together
+  pads: Pads,
+  /// Pad buttons and stick directions consumed this frame, on every pad
   consumed_gamepad: HashSet<GamepadButton>,
-  /// Stick directions held past the digital threshold
-  stick_dirs_down: HashSet<StickDirection>,
-  stick_dirs_pressed: HashSet<StickDirection>,
-  stick_dirs_released: HashSet<StickDirection>,
-  stick_dirs_pressed_fixed: HashSet<StickDirection>,
-  stick_dirs_released_fixed: HashSet<StickDirection>,
   consumed_stick_dirs: HashSet<StickDirection>,
-  left_stick_x: f32,
-  left_stick_y: f32,
-  right_stick_x: f32,
-  right_stick_y: f32,
-  left_stick_x_raw: f32,
-  left_stick_y_raw: f32,
-  right_stick_x_raw: f32,
-  right_stick_y_raw: f32,
-  left_trigger: f32,
-  right_trigger: f32,
 
   /// `Some(i)` while fixed step `i` of the frame runs; one-shots then read
   /// the fixed view (step 0) or nothing (later steps)
@@ -240,11 +246,8 @@ impl Input {
     self.ime_committed_this_frame = false;
     self.keyboard_text_len = 0;
     self.text_input_consumed.store(false, Ordering::Relaxed);
-    self.gamepad_buttons_pressed.clear();
-    self.gamepad_buttons_released.clear();
+    self.pads.end_frame();
     self.consumed_gamepad.clear();
-    self.stick_dirs_pressed.clear();
-    self.stick_dirs_released.clear();
     self.consumed_stick_dirs.clear();
     self.fixed_step = None;
     self.block = InputBlock::None;
@@ -281,7 +284,9 @@ impl Input {
       InputEvent::ImeDisabled => self.handle_ime_disabled(),
       InputEvent::ImePreedit { text, cursor } => self.handle_ime_preedit(text, cursor),
       InputEvent::ImeCommit(text) => self.handle_ime_commit(text),
-      InputEvent::GamepadConnected { id, name } => self.handle_gamepad_connected(id, name),
+      InputEvent::GamepadConnected { id, name, uuid } => {
+        self.handle_gamepad_connected(id, name, uuid)
+      }
       InputEvent::GamepadDisconnected(id) => self.handle_gamepad_disconnected(id),
       InputEvent::GamepadButton {
         id,
@@ -292,18 +297,28 @@ impl Input {
         self.handle_gamepad_trigger(id, button, value)
       }
       InputEvent::GamepadAxis { id, axis, value } => self.handle_gamepad_axis(id, axis, value),
-      InputEvent::PadButton { button, pressed } => {
-        self.connect_virtual_pad();
-        self.set_gamepad_button(button, pressed);
+      InputEvent::PadButton { button, pressed } => self.virtual_pad_button(0, button, pressed),
+      InputEvent::PadStick { stick, x, y } => self.virtual_pad_stick(0, stick, x, y),
+      InputEvent::VirtualPadButton {
+        pad,
+        button,
+        pressed,
+      } => self.virtual_pad_button(pad, button, pressed),
+      InputEvent::VirtualPadStick { pad, stick, x, y } => self.virtual_pad_stick(pad, stick, x, y),
+      InputEvent::VirtualPadTrigger {
+        pad,
+        trigger,
+        value,
+      } => self.virtual_pad_trigger(pad, trigger, value),
+      InputEvent::VirtualPadConnected(pad) => {
+        self.connect_virtual_pad(pad);
       }
-      InputEvent::PadStick { stick, x, y } => {
-        self.connect_virtual_pad();
-        self.set_stick_raw(stick, x, y);
-      }
+      InputEvent::VirtualPadDisconnected(pad) => self.virtual_pad_disconnected(pad),
     }
   }
 
-  /// The player's last-used device (keyboard, mouse or gamepad)
+  /// The player's last-used device (keyboard, mouse or gamepad); for a
+  /// gamepad, `primary_pad()` names which
   pub fn last_device(&self) -> InputDevice {
     self.last_device
   }
@@ -369,8 +384,8 @@ impl Input {
     match *binding {
       Binding::Key(key) => self.keys_down.contains(&key),
       Binding::Mouse(button) => self.mouse_buttons_down.contains(&button),
-      Binding::Pad(button) => self.gamepad_buttons_down.contains(&button),
-      Binding::Stick(dir) => self.stick_dirs_down.contains(&dir),
+      Binding::Pad(button) => self.pads.buttons.down.contains(&button),
+      Binding::Stick(dir) => self.pads.dirs.down.contains(&dir),
     }
   }
 
@@ -439,7 +454,7 @@ impl Input {
       ime_preedit_cursor: self.ime_preedit_cursor(),
       ime_composing: self.ime_composing(),
       ime_enabled: self.ime_enabled(),
-      gamepad_pressed: keep(&self.gamepad_buttons_pressed, |button| {
+      gamepad_pressed: keep(&self.pads.buttons.pressed, |button| {
         self.gamepad_button_pressed(button)
       }),
       left_stick: self.left_stick(),

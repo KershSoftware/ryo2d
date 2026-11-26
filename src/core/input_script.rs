@@ -18,9 +18,12 @@
 //!   range drags.
 //! - `N:Wheel@DXxDY` scrolls the wheel by `DX`,`DY` lines on frame `N`.
 //! - `Pad<Button>` (`PadSouth`, `PadDPadDown`, `PadLeftBumper`...) presses a
-//!   gamepad button on a virtual pad, like a key (tap or `A-B` hold).
+//!   gamepad button on virtual pad 0, like a key (tap or `A-B` hold).
 //! - `A-B:LeftStick@XxY` and `A-B:RightStick@XxY` hold a stick position (-1..1,
 //!   +y up) from frame `A` and centre it before frame `B`.
+//! - `padN:` before a pad button or a stick addresses virtual pad `N` (0 to
+//!   3), each connecting on first use: `60:pad1:South`,
+//!   `60-90:pad2:LeftStick@1x0`. Without it, pad 0.
 //! - Entries are separated by spaces or commas.
 //!
 //! Read in dev builds only; `HeadlessEngine` tests ignore it.
@@ -29,7 +32,7 @@ use winit::event::{ElementState, MouseButton, MouseScrollDelta};
 use winit::keyboard::KeyCode;
 
 use crate::core::input::actions::{key_from_name, pad_button_from_name};
-use crate::core::input::{GamepadButton, Input, InputEvent, Stick};
+use crate::core::input::{GamepadButton, Input, InputEvent, Stick, VIRTUAL_PADS};
 
 /// When a scripted press comes back up
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,9 +48,10 @@ enum Release {
 enum Control {
   Key(KeyCode),
   Button(MouseButton),
-  Pad(GamepadButton),
-  /// A stick held at a position
-  Stick(Stick, f32, f32),
+  /// A button on a numbered virtual pad
+  Pad(u8, GamepadButton),
+  /// A numbered virtual pad's stick held at a position
+  Stick(u8, Stick, f32, f32),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -108,7 +112,7 @@ impl InputScript {
     for token in tokens {
       let entry = parse_entry(token).ok_or_else(|| {
         format!(
-          "RYO_INPUT entry {token:?} is invalid (expected FRAME:Input or FROM-TO:Input, where Input is a winit KeyCode name, Click[@XxY], RightClick[@XxY], Mouse@XxY, Wheel@DXxDY, Pad<Button> (e.g. PadSouth, PadDPadDown), LeftStick@XxY or RightStick@XxY, e.g. \"60:Digit2\", \"60-90:ArrowUp\", \"60:Click@320x180\" or \"90:Wheel@0x-1\"); scripted input disabled"
+          "RYO_INPUT entry {token:?} is invalid (expected FRAME:Input or FROM-TO:Input, where Input is a winit KeyCode name, Click[@XxY], RightClick[@XxY], Mouse@XxY, Wheel@DXxDY, Pad<Button> (e.g. PadSouth, PadDPadDown), LeftStick@XxY or RightStick@XxY, each pad input optionally after padN: (N 0 to 3, e.g. pad1:South), e.g. \"60:Digit2\", \"60-90:ArrowUp\", \"60:Click@320x180\" or \"90:Wheel@0x-1\"); scripted input disabled"
         )
       })?;
       entries.push(entry);
@@ -199,10 +203,14 @@ fn set(input: &mut Input, control: Control, state: ElementState) {
   input.queue(match control {
     Control::Key(key) => InputEvent::Key { key, pressed },
     Control::Button(button) => InputEvent::MouseButton { button, pressed },
-    Control::Pad(button) => InputEvent::PadButton { button, pressed },
-    Control::Stick(stick, x, y) => {
+    Control::Pad(pad, button) => InputEvent::VirtualPadButton {
+      pad,
+      button,
+      pressed,
+    },
+    Control::Stick(pad, stick, x, y) => {
       let (x, y) = if pressed { (x, y) } else { (0.0, 0.0) };
-      InputEvent::PadStick { stick, x, y }
+      InputEvent::VirtualPadStick { pad, stick, x, y }
     }
   });
 }
@@ -211,7 +219,7 @@ fn press_pending(input: &Input, control: Control) -> bool {
   match control {
     Control::Key(key) => input.key_press_pending(key),
     Control::Button(button) => input.mouse_press_pending(button),
-    Control::Pad(button) => input.gamepad_press_pending(button),
+    Control::Pad(pad, button) => input.virtual_pad_press_pending(pad, button),
     // A stick has no press to wait for: a tap centres before the next frame
     Control::Stick(..) => false,
   }
@@ -234,6 +242,18 @@ fn parse_entry(token: &str) -> Option<Entry> {
     Some((name, point)) => (name, Some(parse_point(point)?)),
     None => (input, None),
   };
+  // `padN:` addresses a numbered pad, and only a pad button or stick follows
+  let (pad, name) = match numbered_pad(name) {
+    Some((pad, rest)) => (Some(pad?), rest),
+    None => (None, name),
+  };
+  if pad.is_some()
+    && ["Wheel", "Mouse", "Click", "RightClick"]
+      .iter()
+      .any(|n| name.eq_ignore_ascii_case(n))
+  {
+    return None;
+  }
   let action = if name.eq_ignore_ascii_case("Wheel") {
     // A wheel step happens once, so it takes a delta and no range
     let (dx, dy) = at?;
@@ -249,16 +269,20 @@ fn parse_entry(token: &str) -> Option<Entry> {
       Control::Button(MouseButton::Right)
     } else if name.eq_ignore_ascii_case("LeftStick") {
       let (x, y) = at?;
-      Control::Stick(Stick::Left, x, y)
+      Control::Stick(pad.unwrap_or(0), Stick::Left, x, y)
     } else if name.eq_ignore_ascii_case("RightStick") {
       let (x, y) = at?;
-      Control::Stick(Stick::Right, x, y)
-    } else if let Some(pad) = pad_prefix(name) {
+      Control::Stick(pad.unwrap_or(0), Stick::Right, x, y)
+    } else if let Some(button) = pad
+      .and_then(|_| pad_button_from_name(name))
+      .or_else(|| pad_prefix(name).and_then(pad_button_from_name))
+    {
       if at.is_some() {
         return None;
       }
-      let button = pad_button_from_name(pad)?;
-      Control::Pad(button)
+      Control::Pad(pad.unwrap_or(0), button)
+    } else if pad.is_some() || pad_prefix(name).is_some() {
+      return None;
     } else if at.is_none() {
       let key = key_from_name(name)?;
       Control::Key(key)
@@ -278,6 +302,18 @@ fn parse_entry(token: &str) -> Option<Entry> {
     }
   };
   Some(Entry { frame, action })
+}
+
+/// `padN:rest` as the pad's number (`None` past the last virtual pad) and
+/// the rest; `None` when `name` has no `padN:` prefix
+fn numbered_pad(name: &str) -> Option<(Option<u8>, &str)> {
+  let (head, rest) = name.split_once(':')?;
+  let number = pad_prefix(head)?;
+  if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+    return Some((None, rest));
+  }
+  let pad = number.parse().ok().filter(|&n| n < VIRTUAL_PADS);
+  Some((pad, rest))
 }
 
 /// The part of `name` after a case-insensitive `Pad` prefix
@@ -577,6 +613,60 @@ mod tests {
     finish(&mut s, &mut input, true);
     start(&mut s, &mut input, 3);
     assert_eq!(input.left_stick_raw(), (0.0, 0.0));
+  }
+
+  #[test]
+  fn scripted_input_addresses_pads_by_number() {
+    let mut s = script("1:pad1:South 1-3:pad2:LeftStick@1x0 2:PadEast 2:pad0:North");
+    let mut input = Input::new();
+    start(&mut s, &mut input, 1);
+    let (Some(one), Some(two)) = (input.virtual_pad(1), input.virtual_pad(2)) else {
+      panic!("pads 1 and 2 connect on first use");
+    };
+    assert_eq!(input.virtual_pad(0), None, "pad 0 is not used yet");
+    assert!(
+      input
+        .pad(one)
+        .is_some_and(|p| p.button_pressed(GamepadButton::South))
+    );
+    assert!(
+      input
+        .pad(two)
+        .is_some_and(|p| p.stick_raw(Stick::Left).x == 1.0)
+    );
+    finish(&mut s, &mut input, true);
+
+    start(&mut s, &mut input, 2);
+    assert!(
+      input
+        .pad(one)
+        .is_some_and(|p| !p.button_down(GamepadButton::South)),
+      "a numbered tap comes up once an update saw it"
+    );
+    let Some(zero) = input.virtual_pad(0) else {
+      panic!("PadEast and pad0:North are pad 0");
+    };
+    assert!(input.pad(zero).is_some_and(
+      |p| p.button_pressed(GamepadButton::East) && p.button_pressed(GamepadButton::North)
+    ));
+    finish(&mut s, &mut input, true);
+    start(&mut s, &mut input, 3);
+    assert!(
+      input
+        .pad(two)
+        .is_some_and(|p| p.stick_raw(Stick::Left).x == 0.0)
+    );
+
+    for bad in [
+      "1:pad4:South",
+      "1:pad1:Nope",
+      "1:padx:South",
+      "1:pad1:",
+      "1:pad1:Wheel@0x1",
+    ] {
+      assert!(InputScript::parse(bad).is_err(), "{bad} must be rejected");
+    }
+    assert!(InputScript::parse("1:PAD3:dpadup 1-2:pad3:RightStick@0x1").is_ok());
   }
 
   #[test]

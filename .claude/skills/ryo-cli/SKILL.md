@@ -2,7 +2,7 @@
 name: ryo-cli
 description: Using the ryo2d CLI for building, running and developing games - init, dev (and -p for the profiler), build (a release without developer tools; --dev-tools keeps them), run, export, check-ui, sheet (a skeleton's animations as a contact sheet PNG), netplay, the release bundle, RYO_LOG, frame capture and scripted headless runs (RYO_CAPTURE_*, RYO_INPUT, RYO_HEADLESS).
 metadata:
-  version: 1.7.0
+  version: 1.8.0
 ---
 
 # Ryo2D CLI Specialist
@@ -258,7 +258,7 @@ Save frames as PNGs to check rendering without watching the window. Works with `
 | `RYO_CAPTURE_DIR=captures` | Output directory (default `captures/`) |
 | `RYO_CAPTURE_EXIT=1` | Quit after the last capture; exit code 1 if one failed |
 | `RYO_INPUT="60:Digit2 200-260:ArrowUp 300:Click@320x180"` | Dev builds: tap a key on a frame (`N:Key`), hold it from frame A until just before B (`A-B:Key`), move or click the mouse, turn the wheel, press pad buttons and hold sticks |
-| `RYO_HEADLESS=1` | Dev builds: no window; render offscreen one fixed timestep per frame, as fast as possible rather than paced to the clock, with sound played silently on kira's mock backend (picks seeded, so runs repeat), and no real gamepads (`RYO_INPUT`'s pad entries drive a virtual one), saved preferences, debug keys (F1, F9, F10, F12) or timing overlays |
+| `RYO_HEADLESS=1` | Dev builds: no window; render offscreen one fixed timestep per frame, as fast as possible rather than paced to the clock, with sound played silently on kira's mock backend (picks seeded, so runs repeat), and no real gamepads (`RYO_INPUT`'s pad entries drive virtual ones), saved preferences, debug keys (F1, F9, F10, F12) or timing overlays |
 | `RYO_HEADLESS_HZ=60` | With `RYO_HEADLESS`: each step takes at least its share of a second of wall time (a step that finishes early sleeps out the rest), so work off the main thread (a big map's landing, an asset loaded with `load`) gets the wall time a window would give it by the same frame. The game still advances one fixed timestep a step, so a run that waits on nothing captures the same frames; unset, empty or `0` runs as fast as it can. Any number from 1 to 10000 (`59.94` too); a smaller one is refused. The demo tour runs at 60 |
 
 Files are named `frame-000060.png` at game resolution (no letterboxing). In dev builds, F12 or the console command `debug:capture [path]` saves the next frame.
@@ -270,8 +270,9 @@ Files are named `frame-000060.png` at game resolution (no letterboxing). In dev 
 | `N:Wheel@DXxDY` | turns the mouse wheel by `DX`, `DY` lines on frame `N` (+y up: `Wheel@0x-3` scrolls down) |
 | `N:PadSouth`, `A-B:PadDPadDown` | taps or holds a gamepad button: `Pad` followed by a `GamepadButton` name (`PadSouth`, `PadEast`, `PadStart`, `PadLeftBumper`, `PadDPadUp`, ...) |
 | `A-B:LeftStick@XxY`, `A-B:RightStick@XxY` | holds a stick at `X`, `Y` (-1..1, +y up) from frame `A`, centred again before frame `B` |
+| `N:pad1:South`, `A-B:pad2:LeftStick@1x0` | `padN:` (N 0 to 3) in front of a pad button or a stick addresses virtual pad `N`; without it, pad 0 |
 
-Pad entries drive the connected pad, or a virtual one ("Virtual pad") when none is, so a menu can be played and captured with the D-pad and A alone:
+Pad entries drive virtual pads ("Virtual pad", "Virtual pad 1", ...), each connected on first use beside any real pad, so a menu can be played and captured with the D-pad and A alone:
 
 ```bash
 # Down twice through a pad menu, open the third item, hold the left stick down, turn the wheel

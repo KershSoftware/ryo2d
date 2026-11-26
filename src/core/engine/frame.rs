@@ -258,19 +258,21 @@ impl Engine {
     });
   }
 
-  /// Queue gamepad connections, buttons, triggers and sticks from gilrs.
+  /// Queue every gamepad's connection, buttons, triggers and sticks from gilrs.
   fn poll_gamepads(&mut self) {
     let Some(gilrs) = self.gilrs.as_mut() else {
       return;
     };
     let mut input = self.world.resource_mut::<Input>();
-    if !input.gamepad_connected()
-      && let Some((id, gamepad)) = gilrs.gamepads().find(|(_, g)| g.is_connected())
-    {
-      input.queue(InputEvent::GamepadConnected {
-        id,
-        name: gamepad.name().to_string(),
-      });
+    // Pads already connected when gilrs started send no event
+    for (id, gamepad) in gilrs.gamepads() {
+      if gamepad.is_connected() && !input.tracks_gilrs_pad(id) {
+        input.queue(InputEvent::GamepadConnected {
+          id,
+          name: gamepad.name().to_string(),
+          uuid: gamepad.uuid(),
+        });
+      }
     }
     while let Some(gilrs::Event { id, event, .. }) = gilrs.next_event() {
       let event = match event {
@@ -280,6 +282,7 @@ impl Engine {
             .map(|gamepad| InputEvent::GamepadConnected {
               id,
               name: gamepad.name().to_string(),
+              uuid: gamepad.uuid(),
             })
         }
         gilrs::EventType::Disconnected => Some(InputEvent::GamepadDisconnected(id)),

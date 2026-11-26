@@ -33,10 +33,7 @@ impl Input {
       self.keys_released_fixed.clear();
       self.mouse_buttons_pressed_fixed.clear();
       self.mouse_buttons_released_fixed.clear();
-      self.gamepad_buttons_pressed_fixed.clear();
-      self.gamepad_buttons_released_fixed.clear();
-      self.stick_dirs_pressed_fixed.clear();
-      self.stick_dirs_released_fixed.clear();
+      self.pads.end_fixed();
       self.scroll_lines_fixed = (0.0, 0.0);
       self.scroll_px_fixed = (0.0, 0.0);
     }
@@ -394,8 +391,8 @@ mod tests {
   fn gamepad_button_pressed_and_consume_returns_true_and_consumes() {
     let mut input = Input::new();
     // Manually insert a gamepad button press (since we can't easily simulate gilrs)
-    input.gamepad_buttons_pressed.insert(GamepadButton::South);
-    input.gamepad_buttons_down.insert(GamepadButton::South);
+    input.pads.buttons.pressed.insert(GamepadButton::South);
+    input.pads.buttons.down.insert(GamepadButton::South);
 
     // First call returns true and consumes
     assert!(input.gamepad_button_pressed_and_consume(GamepadButton::South));
@@ -413,7 +410,7 @@ mod tests {
   #[test]
   fn consume_gamepad_button_press_removes_without_return() {
     let mut input = Input::new();
-    input.gamepad_buttons_pressed.insert(GamepadButton::East);
+    input.pads.buttons.pressed.insert(GamepadButton::East);
 
     assert!(input.gamepad_button_pressed(GamepadButton::East));
     input.consume_gamepad_button_press(GamepadButton::East);
@@ -517,7 +514,7 @@ mod tests {
     let mut input = Input::new();
     input.handle_keyboard(KeyCode::Escape, ElementState::Pressed);
     input.handle_mouse_button(MouseButton::Left, ElementState::Pressed);
-    input.gamepad_buttons_pressed.insert(GamepadButton::South);
+    input.pads.buttons.pressed.insert(GamepadButton::South);
 
     input.suppress_oneshots();
 
@@ -533,7 +530,7 @@ mod tests {
     input.handle_keyboard(KeyCode::Escape, ElementState::Released);
     input.handle_mouse_button(MouseButton::Left, ElementState::Pressed);
     input.handle_mouse_button(MouseButton::Left, ElementState::Released);
-    input.gamepad_buttons_released.insert(GamepadButton::South);
+    input.pads.buttons.released.insert(GamepadButton::South);
 
     input.suppress_oneshots();
 
@@ -576,7 +573,7 @@ mod tests {
     let mut input = Input::new();
     input.handle_keyboard(KeyCode::KeyW, ElementState::Pressed);
     input.handle_mouse_button(MouseButton::Left, ElementState::Pressed);
-    input.gamepad_buttons_down.insert(GamepadButton::South);
+    input.pads.buttons.down.insert(GamepadButton::South);
 
     input.suppress_oneshots();
 
@@ -590,7 +587,7 @@ mod tests {
     let mut input = Input::new();
     input.handle_keyboard(KeyCode::Escape, ElementState::Pressed);
     input.handle_mouse_button(MouseButton::Left, ElementState::Pressed);
-    input.gamepad_buttons_pressed.insert(GamepadButton::South);
+    input.pads.buttons.pressed.insert(GamepadButton::South);
 
     input.suppress_oneshots();
 
@@ -843,12 +840,24 @@ mod tests {
     input.handle_keyboard(KeyCode::KeyS, ElementState::Released);
     input.handle_text_input("w");
     input.handle_mouse_button(MouseButton::Left, ElementState::Pressed);
-    input.gamepad_buttons_pressed.insert(GamepadButton::South);
-    input.gamepad_buttons_down.insert(GamepadButton::South);
-    input.gamepad_buttons_released.insert(GamepadButton::East);
-    input.left_stick_x = 0.5;
-    input.right_stick_y = -0.5;
-    input.left_trigger = 1.0;
+    input.pads.buttons.pressed.insert(GamepadButton::South);
+    input.pads.buttons.down.insert(GamepadButton::South);
+    input.pads.buttons.released.insert(GamepadButton::East);
+    input.apply(InputEvent::PadStick {
+      stick: Stick::Left,
+      x: 0.9,
+      y: 0.0,
+    });
+    input.apply(InputEvent::PadStick {
+      stick: Stick::Right,
+      x: 0.0,
+      y: -0.9,
+    });
+    input.apply(InputEvent::VirtualPadTrigger {
+      pad: 0,
+      trigger: Trigger::Left,
+      value: 1.0,
+    });
 
     input.block_all();
 

@@ -709,6 +709,49 @@ fn pad_and_wheel_helpers_reach_input() {
   );
 }
 
+#[test]
+fn headless_input_addresses_pads_by_number() {
+  #[derive(Default)]
+  struct Watch;
+  impl Scene for Watch {
+    fn update(&mut self, _ctx: &mut SceneContext, _dt: f32) -> SceneAction {
+      SceneAction::Continue
+    }
+  }
+  let Some(mut engine) =
+    HeadlessEngine::new_or_skip(EngineBuilder::new().resolution(64, 64).start_scene(Watch))
+  else {
+    return;
+  };
+  engine.connect_pad_n(0);
+  engine.press_pad_n(1, GamepadButton::South);
+  engine.set_stick_n(2, Stick::Right, 1.0, 0.0);
+  engine.set_trigger_n(1, Trigger::Left, 0.6);
+  engine.step().unwrap();
+  let input = engine.world().resource::<Input>();
+  let pads: Vec<PadId> = input.pads().collect();
+  assert_eq!(pads.len(), 3);
+  let one = input.pad(pads[1]).expect("pad 1");
+  assert!(one.button_down(GamepadButton::South));
+  assert_eq!(one.trigger(Trigger::Left), 0.6);
+  assert!(input.pad(pads[2]).expect("pad 2").stick(Stick::Right).x > 0.99);
+  assert!(
+    !input
+      .pad(pads[0])
+      .expect("pad 0")
+      .button_down(GamepadButton::South)
+  );
+
+  engine.disconnect_pad_n(1);
+  engine.step().unwrap();
+  let input = engine.world().resource::<Input>();
+  assert_eq!(input.pads().count(), 2);
+  assert!(
+    !input.gamepad_button_down(GamepadButton::South),
+    "released with its pad"
+  );
+}
+
 /// A menu whose button switches, with a fade, to a scene that records which
 /// click asked for it
 struct FadingMenu {

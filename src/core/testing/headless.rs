@@ -17,7 +17,7 @@ use crate::core::ecs::kernel::{IntoSystem, Messages, ScheduleSystem};
 use crate::core::ecs::{Entity, World};
 use crate::core::engine::{Engine, EngineBuilder, FrameOutcome};
 use crate::core::graphics::{ScreenMapping, WgpuRenderer};
-use crate::core::input::{GamepadButton, InputEvent, Stick};
+use crate::core::input::{GamepadButton, InputEvent, Stick, Trigger};
 use crate::core::particles::StepState;
 use crate::core::render::UiRenderStats;
 use crate::core::saves::MemorySaves;
@@ -63,7 +63,8 @@ pub struct HeadlessEngine {
   presented: u64,
   quit: bool,
   pending_releases: Vec<KeyCode>,
-  pending_pad_releases: Vec<GamepadButton>,
+  /// Tapped buttons, each with its virtual pad's number
+  pending_pad_releases: Vec<(u8, GamepadButton)>,
   /// The node cache's debug spot checks, set before each step when asked
   /// for (`None`: as the engine has them, on in debug builds)
   ui_spot_check: Option<bool>,
@@ -205,8 +206,9 @@ impl HeadlessEngine {
         pressed: false,
       });
     }
-    for button in self.pending_pad_releases.drain(..) {
-      self.engine.input_mut().queue(InputEvent::PadButton {
+    for (pad, button) in self.pending_pad_releases.drain(..) {
+      self.engine.input_mut().queue(InputEvent::VirtualPadButton {
+        pad,
         button,
         pressed: false,
       });
@@ -351,34 +353,89 @@ impl HeadlessEngine {
     });
   }
 
-  /// Hold a gamepad button down from the next step (a virtual pad connects if none is).
+  /// Hold a button of virtual pad 0 down from the next step (the pad
+  /// connects on first use).
   pub fn press_pad(&mut self, button: GamepadButton) {
-    self.engine.input_mut().queue(InputEvent::PadButton {
+    self.press_pad_n(0, button);
+  }
+
+  /// Release a button of virtual pad 0.
+  pub fn release_pad(&mut self, button: GamepadButton) {
+    self.release_pad_n(0, button);
+  }
+
+  /// Press a button of virtual pad 0 for the next step only; it is released
+  /// after that step.
+  pub fn tap_pad(&mut self, button: GamepadButton) {
+    self.tap_pad_n(0, button);
+  }
+
+  /// Hold a stick of virtual pad 0 at `(x, y)` (-1..1 each axis, +y up)
+  /// until set again.
+  pub fn set_stick(&mut self, stick: Stick, x: f32, y: f32) {
+    self.set_stick_n(0, stick, x, y);
+  }
+
+  /// Hold a button of virtual pad `pad` (0 to 3) down from the next step;
+  /// the pad connects on first use.
+  pub fn press_pad_n(&mut self, pad: u8, button: GamepadButton) {
+    self.engine.input_mut().queue(InputEvent::VirtualPadButton {
+      pad,
       button,
       pressed: true,
     });
   }
 
-  /// Release a gamepad button.
-  pub fn release_pad(&mut self, button: GamepadButton) {
-    self.engine.input_mut().queue(InputEvent::PadButton {
+  /// Release a button of virtual pad `pad`.
+  pub fn release_pad_n(&mut self, pad: u8, button: GamepadButton) {
+    self.engine.input_mut().queue(InputEvent::VirtualPadButton {
+      pad,
       button,
       pressed: false,
     });
   }
 
-  /// Press a gamepad button for the next step only; it is released after that step.
-  pub fn tap_pad(&mut self, button: GamepadButton) {
-    self.press_pad(button);
-    self.pending_pad_releases.push(button);
+  /// Press a button of virtual pad `pad` for the next step only.
+  pub fn tap_pad_n(&mut self, pad: u8, button: GamepadButton) {
+    self.press_pad_n(pad, button);
+    self.pending_pad_releases.push((pad, button));
   }
 
-  /// Hold a stick at `(x, y)` (-1..1 each axis, +y up) until set again.
-  pub fn set_stick(&mut self, stick: Stick, x: f32, y: f32) {
+  /// Hold a stick of virtual pad `pad` at `(x, y)` until set again.
+  pub fn set_stick_n(&mut self, pad: u8, stick: Stick, x: f32, y: f32) {
     self
       .engine
       .input_mut()
-      .queue(InputEvent::PadStick { stick, x, y });
+      .queue(InputEvent::VirtualPadStick { pad, stick, x, y });
+  }
+
+  /// Hold a trigger of virtual pad `pad` at `value` (0..1) until set again.
+  pub fn set_trigger_n(&mut self, pad: u8, trigger: Trigger, value: f32) {
+    self
+      .engine
+      .input_mut()
+      .queue(InputEvent::VirtualPadTrigger {
+        pad,
+        trigger,
+        value,
+      });
+  }
+
+  /// Connect virtual pad `pad` from the next step (it would on first use).
+  pub fn connect_pad_n(&mut self, pad: u8) {
+    self
+      .engine
+      .input_mut()
+      .queue(InputEvent::VirtualPadConnected(pad));
+  }
+
+  /// Disconnect virtual pad `pad` from the next step: what it held is
+  /// released, and connecting it again gives it back its `PadId`.
+  pub fn disconnect_pad_n(&mut self, pad: u8) {
+    self
+      .engine
+      .input_mut()
+      .queue(InputEvent::VirtualPadDisconnected(pad));
   }
 
   /// Turn the mouse wheel by `(dx, dy)` lines in the next step.
