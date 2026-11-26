@@ -178,6 +178,30 @@ impl<'a> PlayerInput<'a> {
       .group()
       .map_or(0.0, |group| self.input.trigger_in(group, trigger))
   }
+
+  /// Whether a stick of this player's pads is held past the digital
+  /// threshold in a direction
+  pub fn stick_direction_down(&self, direction: StickDirection) -> bool {
+    self
+      .group()
+      .is_some_and(|group| self.input.stick_direction_down_in(group, direction))
+  }
+
+  /// Whether a stick direction just went down on this player's pads (a
+  /// one-shot)
+  pub fn stick_direction_pressed(&self, direction: StickDirection) -> bool {
+    self
+      .group()
+      .is_some_and(|group| self.input.stick_direction_pressed_in(group, direction))
+  }
+
+  /// Whether a stick direction just came up on this player's pads (a
+  /// one-shot)
+  pub fn stick_direction_released(&self, direction: StickDirection) -> bool {
+    self
+      .group()
+      .is_some_and(|group| self.input.stick_direction_released_in(group, direction))
+  }
 }
 
 /// One player's input, to consume what it read (`Input::player_mut`)
@@ -192,9 +216,40 @@ impl PlayerInputMut<'_> {
     self.id
   }
 
-  /// This player's reads
+  /// This player's reads (each read below is one of them, so code that
+  /// reads and then consumes needs only this view)
   pub fn reads(&self) -> PlayerInput<'_> {
     self.input.player(self.id)
+  }
+
+  /// `PlayerInput::action_pressed`
+  pub fn action_pressed(&self, name: &str) -> bool {
+    self.reads().action_pressed(name)
+  }
+
+  /// `PlayerInput::action_held`
+  pub fn action_held(&self, name: &str) -> bool {
+    self.reads().action_held(name)
+  }
+
+  /// `PlayerInput::action_released`
+  pub fn action_released(&self, name: &str) -> bool {
+    self.reads().action_released(name)
+  }
+
+  /// `PlayerInput::action_pressed_within`
+  pub fn action_pressed_within(&self, name: &str, seconds: f32) -> bool {
+    self.reads().action_pressed_within(name, seconds)
+  }
+
+  /// `PlayerInput::action_value`
+  pub fn action_value(&self, name: &str) -> f32 {
+    self.reads().action_value(name)
+  }
+
+  /// `PlayerInput::action_vector`
+  pub fn action_vector(&self, name: &str) -> Vec2 {
+    self.reads().action_vector(name)
   }
 
   /// Take the action's press from this player, as `Input::consume_action`
@@ -427,6 +482,41 @@ mod tests {
       !input.player(PlayerId(7)).action_held("jump"),
       "a player past the last reads nothing"
     );
+  }
+
+  #[test]
+  fn a_player_reads_its_stick_directions_and_its_mutable_view_reads_too() {
+    let mut input = bound();
+    frame(
+      &mut input,
+      vec![
+        InputEvent::VirtualPadConnected(0),
+        InputEvent::VirtualPadConnected(1),
+      ],
+    );
+    let pads: Vec<PadId> = input.pads().collect();
+    input.assign_pad(pads[1], PlayerId(1));
+    frame(
+      &mut input,
+      vec![button(1, GamepadButton::South, true), stick(1, -1.0, 0.0)],
+    );
+    let left = StickDirection {
+      stick: Stick::Left,
+      direction: Direction::Left,
+    };
+    let two = input.player(PlayerId(1));
+    assert!(two.stick_direction_down(left) && two.stick_direction_pressed(left));
+    assert!(!input.player(PlayerId(0)).stick_direction_down(left));
+    // Read and consume through one borrow
+    let mut two = input.player_mut(PlayerId(1));
+    assert!(two.action_pressed("jump") && two.action_pressed_within("jump", 1.0));
+    two.consume_action("jump");
+    assert!(!two.action_pressed("jump") && two.action_held("jump"));
+    assert!(two.action_value("left").abs() > 0.99);
+    assert!(two.action_vector("left").length() > 0.99);
+    frame(&mut input, vec![stick(1, 0.0, 0.0)]);
+    assert!(input.player(PlayerId(1)).stick_direction_released(left));
+    assert!(input.player_mut(PlayerId(1)).action_released("left"));
   }
 
   #[test]
