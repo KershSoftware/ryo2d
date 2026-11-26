@@ -13,12 +13,14 @@ mod keyboard;
 mod labels;
 mod mouse;
 mod oneshot;
+mod pads;
 mod scroll;
 mod text;
 
-use devices::Pads;
-pub use devices::{GamepadButton, PadId, PadView, Stick, Trigger, VIRTUAL_PADS};
+pub use devices::{GamepadButton, Stick, Trigger};
 use oneshot::{InputBlock, OneShots};
+use pads::Pads;
+pub use pads::{PadId, PadView, VIRTUAL_PADS};
 
 pub use actions::{Actions, Binding, Direction, StickDirection};
 pub use labels::PadFamily;
