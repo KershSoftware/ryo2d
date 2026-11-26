@@ -309,9 +309,10 @@ impl Scene for GameScene {
   }
 
   fn update(&mut self, ctx: &mut SceneContext, dt: f32) -> SceneAction {
-    // Pause: push overlay scene
+    // Pause: push the overlay, taking the press and its keys so the
+    // overlay's back (the same key) does not close it as it opens
     if ctx.input.action_pressed("pause") {
-      ctx.input.consume_action("pause");
+      ctx.input.consume_action_and_bindings("pause");
       return SceneAction::Push(Box::new(PauseScene::new()));
     }
 
