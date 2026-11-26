@@ -703,6 +703,57 @@ impl Entry {
   }
 }
 
+/// What a rebind moved ([`Actions::rebind`]), for the player to be told
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Rebound {
+  /// The action that lost the new binding and took the one the slot held
+  pub swapped_with: Option<String>,
+  /// The other actions that lost the new binding, the game's own first
+  pub taken_from: Vec<String>,
+  /// Actions of the game's left with no binding of the new binding's kind
+  /// (no key or mouse button, or no pad input)
+  pub left_without: Vec<String>,
+  /// The new binding is a key or a mouse button
+  keyboard: bool,
+}
+
+impl Rebound {
+  /// The sentence a rebind row shows, `None` when nothing moved:
+  /// "Swapped with launch", "Swapped with launch; also taken from
+  /// continue, jump", "Taken from move/right", and after either "; launch
+  /// has no key now" ("no button" for a pad's binding; "have" for more
+  /// than one)
+  pub fn note(&self) -> Option<String> {
+    let mut note = match (&self.swapped_with, self.taken_from.is_empty()) {
+      (None, true) => return None,
+      (Some(taker), true) => format!("Swapped with {taker}"),
+      (Some(taker), false) => format!(
+        "Swapped with {taker}; also taken from {}",
+        self.taken_from.join(", ")
+      ),
+      (None, false) => format!("Taken from {}", self.taken_from.join(", ")),
+    };
+    if !self.left_without.is_empty() {
+      let verb = if self.left_without.len() == 1 {
+        "has"
+      } else {
+        "have"
+      };
+      let kind = if self.keyboard { "key" } else { "button" };
+      note.push_str(&format!(
+        "; {} {verb} no {kind} now",
+        self.left_without.join(", ")
+      ));
+    }
+    Some(note)
+  }
+}
+
+/// Whether a binding is the keyboard's or mouse's (else a pad's)
+fn is_keyboard(binding: &Binding) -> bool {
+  matches!(binding, Binding::Key(_) | Binding::Mouse(_))
+}
+
 /// The game's actions and their bindings. Lives in `Input`; reach it with
 /// `ctx.actions()`
 #[derive(Debug, Clone, Default)]
@@ -1027,17 +1078,30 @@ impl Actions {
     }
   }
 
-  /// Bind `binding` in `slot` (appending past the end). Every other action
-  /// in the same group that has it loses it, and one of them takes the
-  /// binding `slot` held: the first the game bound itself, else the first
-  /// engine default (`move/*`, `jump`, `dash`) the game never bound.
-  /// Returns that action's name. Another of them left with no binding is
-  /// warned about, naming it. A binding the action already has in another
-  /// slot swaps slots with `slot`'s, so no binding is in two slots. A
-  /// vector or 1D action rebinds by its parts (`rebind("move/up", ..)`): the
-  /// action itself has no slots, and rebinding it does nothing. A name never
-  /// bound does nothing and warns once, naming the closest bound action.
-  pub fn rebind(&mut self, name: &str, slot: usize, binding: Binding) -> Option<String> {
+  /// Bind `binding` in `slot` (appending past the end), and say what moved.
+  ///
+  /// - A binding the action already has in another slot swaps slots with
+  ///   `slot`'s, and nothing is taken from other actions (a reorder).
+  /// - Otherwise every other action of the same group that has it loses it
+  ///   ([`Rebound::taken_from`]). One of them takes the binding `slot` held
+  ///   ([`Rebound::swapped_with`]): the first the game bound itself, else an
+  ///   engine default (`move/*`, `jump`, `dash`) the game never bound, but
+  ///   only one the old binding would not double up on: none takes it while
+  ///   another action of the game's (or another direction of the same
+  ///   vector) still has it. An engine default the game never bound is not
+  ///   counted, as the engine's `move` shares the game's own keys from the
+  ///   start (A on a game's `left` and on `move/left`). Past the end there is
+  ///   no old binding, and nothing is swapped.
+  /// - An action of the game's left with no binding of the new binding's
+  ///   kind (a key or mouse button, or a pad's) is named in
+  ///   [`Rebound::left_without`] and warned. [`Rebound::note`] is the
+  ///   sentence a rebind row shows.
+  ///
+  /// A vector or 1D action rebinds by its parts (`rebind("move/up", ..)`):
+  /// the action itself has no slots, and rebinding it does nothing. A name
+  /// never bound does nothing and warns once, naming the closest bound
+  /// action.
+  pub fn rebind(&mut self, name: &str, slot: usize, binding: Binding) -> Rebound {
     let Some(index) = self.index(name) else {
       // A rebind row for an action not bound yet would lose the player's key
       if !self.warned_rebind.iter().any(|warned| warned == name) {
@@ -1052,53 +1116,79 @@ impl Actions {
           }
         }
       }
-      return None;
+      return Rebound::default();
     };
     if self.entries[index].shape != Shape::Plain {
-      return None;
+      return Rebound::default();
     }
     let binding = self.entries[index].fit(binding);
     let group = Self::group(name);
     let old = self.entries[index].current.get(slot).copied();
-    // Every other action in the group holding the binding loses it; the old
-    // binding goes to one of them, the game's own before an engine default
-    // the game never bound (a game reading its own `right` does not read
-    // `move/right`)
-    let holder = |entry: &Entry| entry.current.contains(&binding);
-    let in_group =
-      |other: usize, entry: &Entry| other != index && Self::group(&entry.name) == group;
-    let swapped = self
-      .entries
-      .iter()
-      .enumerate()
-      .filter(|&(other, entry)| in_group(other, entry) && holder(entry))
-      .min_by_key(|&(other, entry)| (entry.engine, other))
-      .map(|(other, entry)| (other, entry.name.clone()));
-    let mut losers = Vec::new();
-    for (other, entry) in self.entries.iter_mut().enumerate() {
-      if old == Some(binding) || !in_group(other, entry) || !holder(entry) {
-        continue;
-      }
-      let takes = swapped.as_ref().is_some_and(|(taker, _)| *taker == other);
-      match (
-        old.map(|old| entry.fit(old)),
-        entry.current.iter().position(|b| *b == binding),
-      ) {
-        (Some(old), Some(at)) if takes && !entry.current.contains(&old) => entry.current[at] = old,
-        _ => {}
-      }
-      entry.current.retain(|b| *b != binding);
-      losers.push(other);
-    }
-    // The action itself holds the binding in another slot: the two slots
-    // swap (past the end, nothing is added), so no binding is in two slots
-    let entry = &mut self.entries[index];
-    let fitted_old = old.map(|old| entry.fit(old));
-    let current = &mut entry.current;
-    let twin = current
+    let mut rebound = Rebound::default();
+    let twin = self.entries[index]
+      .current
       .iter()
       .enumerate()
       .position(|(at, b)| at != slot && *b == binding);
+    if old != Some(binding) && twin.is_none() {
+      let in_group =
+        |other: usize, entry: &Entry| other != index && Self::group(&entry.name) == group;
+      // Every other action of the group holding the binding, the game's
+      // own first
+      let mut losers: Vec<usize> = (0..self.entries.len())
+        .filter(|&other| {
+          let entry = &self.entries[other];
+          in_group(other, entry) && entry.current.contains(&binding)
+        })
+        .collect();
+      losers.sort_by_key(|&other| (self.entries[other].engine, other));
+      // The old binding goes to the first loser it would not double up on
+      let taker = old.and_then(|old| {
+        losers
+          .iter()
+          .copied()
+          .find(|&candidate| !self.old_held_elsewhere(index, slot, candidate, old))
+      });
+      for &other in &losers {
+        let entry = &mut self.entries[other];
+        let at = entry.current.iter().position(|b| *b == binding);
+        match (taker == Some(other), old.map(|old| entry.fit(old)), at) {
+          (true, Some(old), Some(at)) if !entry.current.contains(&old) => {
+            entry.current[at] = old;
+          }
+          _ => {}
+        }
+        entry.current.retain(|b| *b != binding);
+      }
+      rebound.swapped_with = taker.map(|taker| self.entries[taker].name.clone());
+      rebound.taken_from = losers
+        .iter()
+        .filter(|&&other| Some(other) != taker)
+        .map(|&other| self.entries[other].name.clone())
+        .collect();
+      let keyboard = is_keyboard(&binding);
+      rebound.left_without = losers
+        .iter()
+        .map(|&other| &self.entries[other])
+        .filter(|entry| !entry.engine && !entry.current.iter().any(|b| is_keyboard(b) == keyboard))
+        .map(|entry| entry.name.clone())
+        .collect();
+      // Only a rebind that took something says what kind it took
+      rebound.keyboard = keyboard && !losers.is_empty();
+      for left in &rebound.left_without {
+        let kind = if keyboard { "key" } else { "button" };
+        log::warn!(
+          "rebind: {name:?} took {} from {left:?}, which now has no {kind}",
+          binding.to_config()
+        );
+      }
+      for other in losers {
+        self.sync_saved(other);
+      }
+    }
+    let entry = &mut self.entries[index];
+    let fitted_old = old.map(|old| entry.fit(old));
+    let current = &mut entry.current;
     match (twin, fitted_old) {
       (Some(twin), Some(old)) => {
         current[twin] = old;
@@ -1109,21 +1199,36 @@ impl Actions {
       (None, _) => current.push(binding),
     }
     self.sync_saved(index);
-    for &other in &losers {
-      self.sync_saved(other);
-      if let Some(entry) = self.entries.get(other)
-        && entry.current.is_empty()
-      {
-        log::warn!(
-          "rebind: {name:?} took {} from {:?}, which now has no binding",
-          binding.to_config(),
-          entry.name
-        );
-      }
-    }
     self.dirty = true;
     self.release_held();
-    swapped.map(|(_, name)| name)
+    rebound
+  }
+
+  /// Whether `old`, given to `candidate`, would double up: another action
+  /// of the game's in the group still has it, or another direction of the
+  /// candidate's vector, or the rebound action in another slot. An engine
+  /// default the game never bound is not counted.
+  fn old_held_elsewhere(&self, index: usize, slot: usize, candidate: usize, old: Binding) -> bool {
+    let group = Self::group(&self.entries[index].name);
+    let parent = |name: &str| name.split_once('/').map(|(parent, _)| parent.to_string());
+    let candidate_parent = parent(&self.entries[candidate].name);
+    self.entries.iter().enumerate().any(|(other, entry)| {
+      if other == candidate || Self::group(&entry.name) != group {
+        return false;
+      }
+      let holds = |at_ok: &dyn Fn(usize) -> bool| {
+        entry
+          .current
+          .iter()
+          .enumerate()
+          .any(|(at, b)| at_ok(at) && (*b == old || *b == entry.fit(old)))
+      };
+      if other == index {
+        return holds(&|at| at != slot);
+      }
+      let sibling = candidate_parent.is_some() && parent(&entry.name) == candidate_parent;
+      (!entry.engine || sibling) && holds(&|_| true)
+    })
   }
 
   /// Put every action back to its defaults and forget the saved overrides
@@ -1520,7 +1625,7 @@ mod tests {
     actions.bind("jump", [Binding::Key(KeyCode::Space)]);
     actions.bind("dash", [Binding::Key(KeyCode::ShiftLeft)]);
     let swapped = actions.rebind("jump", 0, Binding::Key(KeyCode::ShiftLeft));
-    assert_eq!(swapped.as_deref(), Some("dash"));
+    assert_eq!(swapped.swapped_with.as_deref(), Some("dash"));
     assert_eq!(
       actions.bindings("jump"),
       &[Binding::Key(KeyCode::ShiftLeft)]
@@ -1538,7 +1643,7 @@ mod tests {
     actions.bind("left", [Binding::Key(KeyCode::KeyA)]);
     actions.bind("right", [Binding::Key(KeyCode::KeyD)]);
     let swapped = actions.rebind("left", 0, Binding::Key(KeyCode::KeyD));
-    assert_eq!(swapped.as_deref(), Some("right"));
+    assert_eq!(swapped.swapped_with.as_deref(), Some("right"));
     assert_eq!(actions.bindings("left"), &[Binding::Key(KeyCode::KeyD)]);
     assert_eq!(actions.bindings("right"), &[Binding::Key(KeyCode::KeyA)]);
     // No other action in the group keeps D
@@ -1562,7 +1667,7 @@ mod tests {
     actions.bind("pause", [Binding::Key(KeyCode::KeyP)]);
     let swapped = actions.rebind("pause", 0, Binding::Key(KeyCode::Space));
     // The first of the game's own actions takes P
-    assert_eq!(swapped.as_deref(), Some("launch"));
+    assert_eq!(swapped.swapped_with.as_deref(), Some("launch"));
     assert_eq!(actions.bindings("launch"), &[Binding::Key(KeyCode::KeyP)]);
     assert!(actions.bindings("continue").is_empty());
     assert_eq!(
@@ -1578,7 +1683,7 @@ mod tests {
     let mut actions = Actions::with_engine_defaults();
     actions.bind("fire", [Binding::Key(KeyCode::KeyF)]);
     let swapped = actions.rebind("fire", 0, Binding::Key(KeyCode::Space));
-    assert_eq!(swapped.as_deref(), Some("jump"));
+    assert_eq!(swapped.swapped_with.as_deref(), Some("jump"));
     assert_eq!(
       actions.bindings("jump"),
       &[
@@ -1598,7 +1703,7 @@ mod tests {
     actions.bind("jump", [Binding::Key(KeyCode::KeyK)]);
     actions.bind("roll", [Binding::Key(KeyCode::KeyR)]);
     let swapped = actions.rebind("roll", 0, Binding::Key(KeyCode::KeyK));
-    assert_eq!(swapped.as_deref(), Some("jump"));
+    assert_eq!(swapped.swapped_with.as_deref(), Some("jump"));
     assert_eq!(actions.bindings("jump"), &[Binding::Key(KeyCode::KeyR)]);
     assert!(actions.bindings("move/up").is_empty());
   }
@@ -1616,7 +1721,7 @@ mod tests {
     // Slot 1 takes South, which slot 0 has: the two slots swap
     assert_eq!(
       actions.rebind("jump", 1, Binding::Pad(GamepadButton::South)),
-      None
+      Rebound::default()
     );
     assert_eq!(
       actions.bindings("jump"),
@@ -1646,6 +1751,7 @@ mod tests {
     assert_eq!(
       actions
         .rebind("pause", 0, Binding::Key(KeyCode::Space))
+        .swapped_with
         .as_deref(),
       Some("launch")
     );
@@ -1653,10 +1759,123 @@ mod tests {
     assert_eq!(actions.bindings("launch"), &[Binding::Key(KeyCode::KeyP)]);
     assert!(actions.bindings("continue").is_empty());
     assert_eq!(
-      log.containing_all(&["\"continue\"", "no binding"]),
+      log.containing_all(&["\"continue\"", "no key"]),
       1,
       "{:?}",
       log.warnings()
+    );
+  }
+
+  /// Breakout's actions, beside the engine's defaults
+  fn breakout() -> Actions {
+    use Binding::{Key, Mouse, Pad};
+    let mut actions = Actions::with_engine_defaults();
+    actions
+      .bind(
+        "launch",
+        [
+          Key(KeyCode::Space),
+          Key(KeyCode::Enter),
+          Mouse(MouseButton::Left),
+          Key(KeyCode::KeyW),
+          Key(KeyCode::ArrowUp),
+          Pad(GamepadButton::South),
+        ],
+      )
+      .bind(
+        "continue",
+        [
+          Key(KeyCode::Space),
+          Key(KeyCode::Enter),
+          Mouse(MouseButton::Left),
+          Pad(GamepadButton::South),
+          Pad(GamepadButton::East),
+        ],
+      )
+      .bind("pause", [Key(KeyCode::Escape), Pad(GamepadButton::Start)])
+      .bind("resume", [Pad(GamepadButton::Start)])
+      .bind("quit_to_menu", [Key(KeyCode::KeyQ)]);
+    actions
+  }
+
+  #[test]
+  fn a_displaced_key_is_never_doubled_onto_another_action() {
+    // launch's W (slot 3) to D: move/right loses D, but taking W would put
+    // W on two of move's directions, as move/up keeps it
+    let mut actions = breakout();
+    let rebound = actions.rebind("launch", 3, Binding::Key(KeyCode::KeyD));
+    assert_eq!(rebound.swapped_with, None);
+    assert_eq!(rebound.taken_from, ["move/right"]);
+    assert_eq!(
+      actions.bindings("move/right"),
+      &[
+        Binding::Key(KeyCode::ArrowRight),
+        Binding::Pad(GamepadButton::DPadRight)
+      ]
+    );
+    assert!(
+      actions
+        .bindings("move/up")
+        .contains(&Binding::Key(KeyCode::KeyW))
+    );
+    assert_eq!(actions.bindings("launch")[3], Binding::Key(KeyCode::KeyD));
+    assert_eq!(rebound.note().as_deref(), Some("Taken from move/right"));
+  }
+
+  #[test]
+  fn a_reorder_inside_an_action_takes_nothing_from_the_others() {
+    // launch's slot 0 to Enter, which its slot 1 has: the slots swap, and
+    // continue keeps Enter
+    let mut actions = breakout();
+    let rebound = actions.rebind("launch", 0, Binding::Key(KeyCode::Enter));
+    assert_eq!(rebound, Rebound::default());
+    assert_eq!(rebound.note(), None);
+    assert_eq!(
+      actions.bindings("launch")[..2],
+      [Binding::Key(KeyCode::Enter), Binding::Key(KeyCode::Space)]
+    );
+    assert!(
+      actions
+        .bindings("continue")
+        .contains(&Binding::Key(KeyCode::Enter))
+    );
+    // The binding a slot already has changes nothing
+    assert_eq!(
+      actions.rebind("launch", 0, Binding::Key(KeyCode::Enter)),
+      Rebound::default()
+    );
+  }
+
+  #[test]
+  fn the_row_s_note_names_every_action_that_lost_the_key() {
+    let mut actions = breakout();
+    let rebound = actions.rebind("pause", 0, Binding::Key(KeyCode::Space));
+    assert_eq!(rebound.swapped_with.as_deref(), Some("launch"));
+    assert_eq!(
+      rebound.note().as_deref(),
+      Some("Swapped with launch; also taken from continue, jump")
+    );
+    // Start is resume's too, so no loser takes it; launch is left with no
+    // pad button, which the note says (jump, the engine's, is not named)
+    let rebound = actions.rebind("pause", 1, Binding::Pad(GamepadButton::South));
+    assert_eq!(rebound.swapped_with, None);
+    assert_eq!(
+      rebound.note().as_deref(),
+      Some("Taken from launch, continue, jump; launch has no button now")
+    );
+    assert!(
+      actions
+        .bindings("resume")
+        .contains(&Binding::Pad(GamepadButton::Start))
+    );
+    // Past the end there is no old binding to give: nothing is swapped
+    let mut actions = Actions::default();
+    actions.bind("jump", [Binding::Key(KeyCode::Space)]);
+    actions.bind("fire", [Binding::Key(KeyCode::KeyF)]);
+    let rebound = actions.rebind("jump", 3, Binding::Key(KeyCode::KeyF));
+    assert_eq!(
+      rebound.note().as_deref(),
+      Some("Taken from fire; fire has no key now")
     );
   }
 
@@ -1667,7 +1886,7 @@ mod tests {
     // Space is ui.confirm's, but the UI and the game are separate groups
     assert_eq!(
       actions.rebind("jump", 0, Binding::Key(KeyCode::Space)),
-      None
+      Rebound::default()
     );
     assert!(
       actions
@@ -1708,7 +1927,10 @@ mod tests {
     let mut actions = Actions::with_ui_defaults();
     actions.bind("fire", [Binding::Key(KeyCode::KeyF)]);
     for _ in 0..2 {
-      assert_eq!(actions.rebind("fier", 0, Binding::Key(KeyCode::KeyG)), None);
+      assert_eq!(
+        actions.rebind("fier", 0, Binding::Key(KeyCode::KeyG)),
+        Rebound::default()
+      );
     }
     let warned: Vec<_> = log
       .records()
@@ -2054,13 +2276,18 @@ mod tests {
     );
     // A direction swaps with another action of its group, as any action does
     assert_eq!(
-      actions.rebind("move/up", 0, Binding::Key(KeyCode::Space)),
+      actions
+        .rebind("move/up", 0, Binding::Key(KeyCode::Space))
+        .swapped_with,
       Some("jump".to_string())
     );
     assert_eq!(actions.bindings("move/up"), &[Binding::Key(KeyCode::Space)]);
     assert_eq!(actions.bindings("jump"), &[Binding::Key(KeyCode::KeyW)]);
     // The vector itself has no slots
-    assert_eq!(actions.rebind("move", 0, Binding::Key(KeyCode::KeyK)), None);
+    assert_eq!(
+      actions.rebind("move", 0, Binding::Key(KeyCode::KeyK)),
+      Rebound::default()
+    );
     actions.set_bindings("move", vec![Binding::Key(KeyCode::KeyK)]);
     assert!(actions.bindings("move").is_empty());
     // Binding it again keeps the player's direction

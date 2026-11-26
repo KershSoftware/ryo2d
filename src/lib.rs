@@ -125,7 +125,7 @@ pub mod prelude {
     Actions, AxisBinding, AxisSign, Binding, DEFAULT_STICK_DEADZONE, DEFAULT_TRIGGER_DEADZONE,
     Direction, GamepadButton, Input, InputDevice, InputEvent, MAX_DEADZONE, MAX_RUMBLE_SECONDS,
     PLAYERS, PadAxis, PadFamily, PadId, PadView, PlayerId, PlayerInput, PlayerInputMut,
-    PlayerJoined, PlayerPadLost, Rumble, Stick, StickDirection, Trigger, VIRTUAL_PADS,
+    PlayerJoined, PlayerPadLost, Rebound, Rumble, Stick, StickDirection, Trigger, VIRTUAL_PADS,
     VectorBinding,
   };
   pub use winit::event::MouseButton;

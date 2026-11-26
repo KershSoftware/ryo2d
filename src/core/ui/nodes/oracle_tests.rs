@@ -18,7 +18,7 @@ use crate::core::testing::UiHarness;
 use crate::core::text::{FontRole, Fonts, TextReveal};
 use crate::core::ui::nodes::*;
 use crate::core::ui::test_util::prompts_with;
-use crate::core::ui::widgets::rebind::note_swap;
+use crate::core::ui::widgets::rebind::note_rebind;
 use crate::core::ui::{Rect, Theme, UiContext};
 
 // Scenarios
@@ -610,7 +610,7 @@ fn theme_scale_and_device_changes_look_the_same_cached() {
     &|h| {
       if let Some(rebind) = h.rebinds.first().cloned() {
         let now = h.memory.interact.now;
-        note_swap(&mut h.memory, &rebind, "dash", now);
+        note_rebind(&mut h.memory, &rebind, "Swapped with dash".to_string(), now);
       }
     },
     script.steps(),

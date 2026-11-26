@@ -36,7 +36,8 @@ pub(crate) use rumble::RumbleRequest;
 pub use rumble::{MAX_RUMBLE_SECONDS, Rumble};
 
 pub use actions::{
-  Actions, AxisBinding, AxisSign, Binding, Direction, PadAxis, StickDirection, VectorBinding,
+  Actions, AxisBinding, AxisSign, Binding, Direction, PadAxis, Rebound, StickDirection,
+  VectorBinding,
 };
 pub use labels::PadFamily;
 
@@ -147,6 +148,9 @@ pub enum InputEvent {
   VirtualPadDisconnected(u8),
 }
 
+/// How many warned unbound names `Input` can recognise without a lock
+const UNBOUND_HASHES: usize = 16;
+
 /// Input state for the frame, a resource and `SceneContext::input`.
 ///
 /// Events are queued as they arrive and applied at `begin_frame`. One-shot
@@ -154,9 +158,6 @@ pub enum InputEvent {
 /// true for exactly one frame, and the fixed view, true in the first fixed
 /// step after the event even when that step runs in a later frame. Consuming
 /// an input hides it from both for the rest of the frame.
-/// How many warned unbound names `Input` can recognise without a lock
-const UNBOUND_HASHES: usize = 16;
-
 #[derive(Debug, Default, Resource)]
 pub struct Input {
   pending: Vec<InputEvent>,

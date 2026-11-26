@@ -37,7 +37,7 @@ use crate::core::ui::interact::{
 use crate::core::ui::memory::UiSound;
 use crate::core::ui::nav::{NavInput, resolve_focus};
 use crate::core::ui::theme::{Theme, load_skin, refresh_skins, use_followed};
-use crate::core::ui::widgets::rebind::note_swap;
+use crate::core::ui::widgets::rebind::note_rebind;
 use crate::core::ui::{ThemeSound, ThemeSoundSource, UiContext, UiInput, UiTheme};
 use crate::core::window::WindowRequest;
 use crate::profile_scope;
@@ -1023,18 +1023,18 @@ impl Engine {
     }
     // The presses rebinding rows captured are bound now (and saved, through
     // the bindings' dirty flag); each stays the UI's until it is released,
-    // and a row whose binding came from another action says so
+    // and a row whose binding came from another action says what moved
     let now = interact.now;
     for rebind in &rebinds {
-      let swapped = input
+      let rebound = input
         .actions_mut()
         .rebind(&rebind.action, rebind.slot, rebind.binding);
       input.consume_binding(&rebind.binding);
       if input.binding_down_raw(&rebind.binding) && !capture.contains(&rebind.binding) {
         capture.push(rebind.binding);
       }
-      if let Some(other) = swapped {
-        note_swap(&mut self.ui_memory, rebind, &other, now);
+      if let Some(note) = rebound.note() {
+        note_rebind(&mut self.ui_memory, rebind, note, now);
       }
     }
     // A binding of an action the UI used stays the UI's until it is

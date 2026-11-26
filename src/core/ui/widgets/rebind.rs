@@ -31,11 +31,11 @@ pub(crate) struct RebindState {
   pub(crate) note: Option<(String, f64)>,
 }
 
-/// The engine bound `rebind` and it swapped with the action `other`: its
-/// row says so for a moment
-pub(crate) fn note_swap(memory: &mut UiMemory, rebind: &PendingRebind, other: &str, now: f64) {
+/// The engine bound `rebind` and it moved bindings of other actions
+/// (`Rebound::note`): its row says what for a moment
+pub(crate) fn note_rebind(memory: &mut UiMemory, rebind: &PendingRebind, note: String, now: f64) {
   if let Some(state) = memory.state::<RebindState>(rebind.id, rebind.scene) {
-    state.note = Some((format!("Swapped with {other}"), now));
+    state.note = Some((note, now));
   }
 }
 
@@ -57,8 +57,10 @@ impl<'a> UiContext<'a> {
   /// included), which replaces the binding in its [`slot`](Rebind::slot)
   /// once the UI pass ends; the [`Response`] reports `changed()` that
   /// frame. Escape, five seconds with no press, a click or the focus moving
-  /// away cancels. A binding another action of its group (`ui.*`, or the
-  /// game's) has swaps with it, and the row says so for a moment. Mouse
+  /// away cancels. A binding other actions of its group (`ui.*`, or the
+  /// game's) have is taken from them, one of them may take the slot's old
+  /// binding (`Actions::rebind`), and the row says what moved for a moment
+  /// (`Rebound::note`). Mouse
   /// buttons are not captured.
   ///
   /// ```ignore
@@ -584,7 +586,7 @@ mod tests {
     d.frame(row);
     let rebind = d.rebinds()[0].clone();
     let now = d.memory.interact.now;
-    super::note_swap(&mut d.memory, &rebind, "fire", now);
+    super::note_rebind(&mut d.memory, &rebind, "Swapped with fire".to_string(), now);
     d.frame(row);
     assert!(texts(&d).contains(&"Swapped with fire".to_string()));
     for _ in 0..121 {
