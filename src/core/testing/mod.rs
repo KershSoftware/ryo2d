@@ -72,6 +72,8 @@ mod tile_bleeding;
 pub(crate) mod ui;
 
 pub use error::HeadlessError;
+// Why a frame could not be read back, which `HeadlessError::Capture` wraps
+pub use crate::core::capture::{CaptureError, CaptureResult};
 #[cfg(dev_tools)]
 #[doc(hidden)]
 pub use headless::HeadlessLogFeed;

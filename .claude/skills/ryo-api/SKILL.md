@@ -383,7 +383,7 @@ A `SceneAction` returned from `ui` applies at once, before the fixed steps; a sc
 Only the top scene's action applies; a lower scene's (from `update` or `ui`) is dropped with a warning. `SceneAction::kind() -> &'static str` names the variant.
 
 - `downcast_return::<T: Any>(returned: Option<Box<dyn Any>>) -> Option<T>` reads `PopReturn` data in `on_resume`.
-- `enum Transition { None, Fade { .. }, Slide { .. } }`: `fade(Duration)`, `fade_color(Duration, r, g, b)`, `fade_white(Duration)`, `slide(Duration, SlideDirection)`, `duration()`. `enum SlideDirection { Left, Right, Up, Down }`.
+- `enum Transition { None, Fade { .. }, Slide { .. } }`: `fade(Duration)`, `fade_color(Duration, r, g, b)`, `fade_white(Duration)`, `slide(Duration, SlideDirection)`, `duration() -> Duration` (a fade's is twice its `Duration`, out and in, saturating), `takes_no_time() -> bool` (`None`, or a fade or slide of zero length: a `*With` action with one is the plain action, done at once). `enum SlideDirection { Left, Right, Up, Down }`.
 - `SceneCleanup` bit flags, applied on `Switch`/`Reset`: `NONE`, `WORLD` (despawn every entity, resources stay), `CAMERA`, `EFFECTS` (post-processing effects and the look), `LIGHTING`, `TIME` (game clock speed, pause, hitstop), `MUSIC`, `MESSAGES`, `ALL`, `DEFAULT` (all but `MUSIC`); `|`, `&`, `-`, `!`, `contains`, `is_empty`. Example: `SceneCleanup::DEFAULT - SceneCleanup::WORLD`.
 
 ---
@@ -1384,7 +1384,7 @@ Three homes: the project's `Ryo.toml` (`Workspace`), the player's settings (`Set
 - `system.json` (format 3) keeps the kept settings that differ from the game's defaults, the bindings that differ from theirs, and the sections' changed fields; formats 1 and 2 convert as they load. `SettingsSaveFailed { error: Arc<SaveError> }` (message) reports a failed write.
 - `enum UserPreference { MasterVolume, MusicVolume, SfxVolume, UiVolume, VoiceVolume, AmbienceVolume, Resolution, DisplayMode, Vsync, ShowFps, ShadowQuality, Bindings, Deadzones }` (`all()`; `Resolution` is the player's window size); `UserPreferenceFilter`: `all()` (also `Default`), `none()`, `only(iter)`, `contains`, `is_empty`, `len`, and `From` an array, `Vec` or slice of `UserPreference`.
 - `enum DisplayMode { Windowed, ExclusiveFullscreen, BorderlessFullscreen }` (`all()`, `display_name()`); `Resolution { width, height }` (`new`, `common()`, `display_name()`); `parse_resolution("1280x720") -> Option<(u32, u32)>`.
-- `Workspace` (`Ryo.toml` project; native only, `discover()` fails on the web): `discover()`, `discover_from(dir)`, `from_path(root)`, `root()`, `name()`, `config() -> &WorkspaceConfig`, `entry_point()`, `assets_dir()`, `save_location()`, `save_data_dir()`, `set_save_data_path(p)`, `has_config_file()`.
+- `Workspace` (`Ryo.toml` project; native only, `discover()` fails on the web): `discover() -> Result<Workspace, ProjectError>`, `discover_from(dir: &Path) -> Result<Workspace, ProjectError>`, `from_path(root: impl AsRef<Path>) -> Result<Workspace, ProjectError>`, `root() -> &Path`, `name() -> &str`, `config() -> &WorkspaceConfig`, `entry_point() -> PathBuf`, `assets_dir() -> PathBuf`, `save_location() -> PathBuf`, `save_data_dir() -> Result<PathBuf, ProjectError>`, `set_save_data_path(p: impl Into<PathBuf>)`, `has_config_file() -> bool`.
 - `WorkspaceConfig { name, title, description, version, entry_point, save_data, assets, debug: DebugConfig, release: ReleaseConfig, tiled_project: Option<String>, env }`: `env_str/env_bool/env_int/env_float(key)`, `has_env(key)`; `ReleaseConfig { logo, portable, save_folder }` (`ryo2d::core::config`).
 - `ryo2d::project!()`, or `project!("path/from/the/crate.toml")`: the crate's `Ryo.toml` compiled in as a `ryo2d::core::config::ProjectFile` (`from_toml(&'static str)`, `none()`, `is_none()`, `text()`), for `EngineBuilder::project`.
 
@@ -1648,7 +1648,7 @@ A screen written in a `.ui.ron` file loads into the same `UiNode`. The guide is 
 | `GpuError` | `NoAdapter`, `RequestDevice`, `CreateSurface` (each with wgpu's error as its source), `NoSurfaceFormat`, `DeviceLost { reason: wgpu::DeviceLostReason, message: String }`, `Fault` (an uncaught wgpu error, its source), `Surface` (the surface's validation error); `Clone`, `#[non_exhaustive]` | |
 | `AssetError` | `NotFound`, `Io`, `Decode`, `NoLoader`, `Dependency`, `Cycle`, `InvalidPath` (see [Assets](#assets)); shared as `Arc<AssetError>` | |
 | `ImageError` | `Decode(image::ImageError)` (from `Image::decode`), `Size { len: usize, width: u32, height: u32 }` (from `Image::from_rgba`: "{len} bytes do not make a {width}x{height} RGBA image", or for a side of zero "a {width}x{height} RGBA image has a side of zero, which is refused") | |
-| `CaptureError` (`ryo2d::core::capture`) | `UnsupportedFormat(wgpu::TextureFormat)`, `Readback(Box<dyn Error + Send + Sync>)`, `CreateDir { path, source: io::Error }`, `Write { path, source: image::ImageError }` | `CaptureResult<T>` |
+| `CaptureError` (`ryo2d::testing`, beside the `HeadlessError` that wraps it) | `UnsupportedFormat(wgpu::TextureFormat)`, `Readback(Box<dyn Error + Send + Sync>)`, `CreateDir { path, source: io::Error }`, `Write { path, source: image::ImageError }` | `CaptureResult<T>` |
 | `ThemeError` | `Io { path, source: io::Error }`, `Serialize(ron::Error)` (from `Theme::save`) | |
 | `MusicJoinError` | `StreamedIntro`, `StreamedLoop`, `Rates { intro, looped }`, `EmptyLoop` (from `Music::intro_and_loop`; a failed audio file is an `AssetError`) | |
 | `AudioClipError` | `ZeroSampleRate` (from `AudioClip::from_frames`) | |
@@ -1656,7 +1656,7 @@ A screen written in a `.ui.ron` file loads into the same `UiNode`. The guide is 
 | `NetworkError` | `InitError`, `ConnectionError`, `SendError`, `ReceiveError`, `TransportError` (`String`) | `NetworkResult<T>` |
 | `ReplicationError` | `SerializationError`, `DeserializationError` (`String`), `TypeMismatch { expected, found }`, `UnknownComponent(ComponentTypeId)`, `EntityNotFound(u64)` | `ReplicationResult<T>` |
 
-All are `thiserror` enums (`Display`, `Error`); `GpuError` and `ProjectError` convert into `EngineError` with `?`.
+Every one implements `Display` and `Error`. All but `GpuError` derive them with `thiserror`; `GpuError`'s are written by hand, so that a fault's report prints each cause once and, on the web, carries the browser's message. `GpuError` and `ProjectError` convert into `EngineError` with `?`.
 
 `Engine::run` returns the first failure of the run, which it has also logged once with its causes: a Ryo.toml that cannot be read or is not TOML (the compiled-in `ryo2d::project!()` one too), returned before any window opens; the window or event loop; the GPU at start-up or a fatal frame (a lost device, an uncaught wgpu error). Quitting or closing the window is `Ok(())`. On the web `run` returns at once, so only a project error comes back; later failures are logged. A game's `main` returns it, and Rust prints `Error: ` and the `Debug`, which is the report, then exits with code 1:
 
@@ -1672,7 +1672,7 @@ fn main() -> EngineResult<()> {
 }
 ```
 
-`ErrorReport` (in the prelude, implemented for every `std::error::Error` and `dyn Error`, and callable on a `Box<dyn Error>` through the box): `report() -> String` is the error's message and each cause's, joined with `": "` (`outer: inner: innermost`). `Display` gives only the first part, and the reason is usually in the causes, so a log line or a message the player reads uses `error.report()`, not `{error}`. `AssetError::report` and the CLI's `CliError::report` give the same text.
+`ErrorReport` (in the prelude, implemented for every `std::error::Error` and `dyn Error`, and callable on a `Box<dyn Error>` through the box): `report() -> String` is the error's message and each cause's, joined with `": "` (`outer: inner: innermost`); a cause whose own text runs over several lines keeps them (a `Ryo.toml` parse error's cause is the TOML parser's message with a snippet of the file). `Display` gives only the first part, and the reason is usually in the causes, so a log line or a message the player reads uses `error.report()`, not `{error}`. `AssetError::report` and the CLI's `CliError::report` give the same text.
 
 ---
 

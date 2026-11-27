@@ -20,6 +20,13 @@ Items from 4f on were copied from their execution records. Items from earlier su
 - On the web a Poisson request near the 2^28-cell cap may abort on allocation instead of returning no points.
 - A strict rustdoc build (`-D warnings`) fails on three links to private items that are older than this work (the padded tileset docs, `embedded_config_env`).
 - `dev.ps1`'s single-command cases do not exit non-zero when cargo fails, unlike `dev.sh`; `dev.sh`'s coverage commands carry a dead `$?` check; `dev.ps1` was edited for this work and has not been run.
+- The keyed warn-once helper (`warn_once(key, message)`) lives in `ui/theme/look.rs`, and the tile-map edits reach it through `ui::theme` (`tilemap/edit.rs`, `warn_unknown_target`); it and its twin in `config/workspace.rs` (`warn_once(message)`, a set of its own) want one home in `logging`.
+- `handle_system_error` (`engine/mod.rs`) logs a system's error without its causes in release builds: bevy_ecs's error type gives only its inner error's `Display`, and exposes the error itself only through `is` and `downcast_ref`.
+- The ignored tests (the hand-run timings and the clipboard tests) run under no `./dev` command: `test` and `test:all` leave them out.
+- `set_tile` and the other edits on a layer that exists but is not a tile layer still return `false` (or 0) with no warning (`tilemap/edit.rs`: only a missing map or layer warns).
+- Project discovery looks for a `Ryo.toml` in the game's folder and the two above it (`MAX_SEARCH_DEPTH`, `config/workspace.rs`; `discover_from`'s rustdoc says "up to 3 parent directories"), so a broken `Ryo.toml` there, unrelated to the game, now stops the run (the error names its path).
+- `finish_gpu_setup` (`engine/window.rs`) discards the blank first frame's result; a fault there surfaces at the next frame, through `GpuFault`.
+- A test for a hang (a zero frame duration, an infinite speed) hangs rather than fails if the code regresses: the test harness has no timeout.
 
 ## Input
 

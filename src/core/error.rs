@@ -47,7 +47,10 @@ pub type EngineResult<T> = Result<T, EngineError>;
 
 /// Prints an error with its causes, for a log line or a message the player
 /// reads. `Display` gives only the error's own message; the reason is
-/// usually in its causes.
+/// usually in its causes. The message and each cause are joined with
+/// `": "`; a cause whose own text runs over several lines keeps them (a
+/// `Ryo.toml` parse error's cause is the TOML parser's message with a
+/// snippet of the file).
 ///
 /// ```
 /// use ryo2d::prelude::*;
