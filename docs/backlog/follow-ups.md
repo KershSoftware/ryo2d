@@ -6,6 +6,20 @@ Items from 4f on were copied from their execution records. Items from earlier su
 
 ## Input
 
+- Owner decisions (2026-11-26): the second of the audit's remaining smaller items; "skip questions", so the design follows Unity's Input System, Godot's InputMap and leafwing, and design and plan were approved together, subagent-driven. The owner approved deleting `target/debug` as needed until the merge. Hand-play: "all feels good"; the games and controller demo landed as two commits with their own subjects, kept at the owner's word.
+- Rulings the owner may revisit:
+  - **The `gamepad_*` reads combine every pad** (down on any pad, pressed on the first, released on the last; sticks and triggers follow the pad last pushed past 0.5); `last_device()` is unchanged and `primary_pad()` names the pad.
+  - **Joining:** while joining, a key or mouse press claims player 0 for the keyboard and mouse, so pads join from player 1 (`join_on_press_from` sets the first slot); the joining press counts as held without a press in every view, so a join never jumps or confirms. A full lobby sends nothing and the pad drives player 0.
+  - **Consumption is per player**; `consume_action` takes the press, the fixed-step press and the buffer, never the hold; a scene change clears buffered presses; a release raised in a fixed step reaches fixed-step readers once.
+  - **An action's own deadzone never goes below the player's saved value.**
+  - **`move`, `jump` and `dash` are bound in `Input::new`** beside `ui.*`, so a title-screen rebind finds them; dash is on both Shifts and West; a respawn drops the buffered jump of the character that died only.
+  - **The jump buffer is about a fixed step longer than before, and a key and a stick together move at the larger.**
+  - **`PlayerId::ONE`..`FOUR` were removed** (`PlayerId(0..4)` only); a shared keyboard uses player-suffixed names such as `move_p1`.
+  - **Rumble is on `PlayerInputMut`** and reuses one full-strength strong and weak effect pair per pad, with gains set per request; requests while paused or unfocused are dropped; exit waits 110 ms when a motor ran.
+  - **The rebind rule:** every colliding action in the group loses the key; the displaced key goes only to a game action it doubles on nothing, else it is freed; a move within one action swaps its slots; `Rebound` names what moved and the row shows it for 2 s.
+- Deferred findings: the unbound-action warning is empty for engine defaults the game never reads; an action left with only a pad binding after a rebind is not warned about; "Swapped with" can show for a no-op or past-the-end rebind; a plain `move` binding leaves the earlier `move/*` parts; rumble effects are dropped only when a pad returns with a new gilrs id, not on disconnect; a rumble under 0.5 ms plays no ticks; joining depends on order within one event batch (a pad press before a key press joins as player 0), and any key including auto-repeat claims player 0; a repeated `join_on_press` keeps the earlier claim.
+- Not hand-checked at merge: rumble on a real pad (the item below); more than one physical pad at once.
+- The asset watcher's timing tests still fail under the full suite's load (five to seven of `core::asset::watch` and the engine's hot-reload test at load 5 to 14) and pass alone; the input branch does not touch them.
 - Keyboard-layout-aware prompt labels: an AZERTY player sees the physical key's QWERTY name (`Binding::label`), because bindings are physical `KeyCode`s.
 - Per-player binding maps: one map serves every player, so players differ by device only; a player cannot rebind for themselves.
 - Split-screen UI focus per player: the UI follows every device as one focus, so any player drives a menu and two cannot hold separate focus.
