@@ -1,19 +1,13 @@
-//! Unified error types for the Ryo2D engine
+//! The engine's top-level error, and [`ErrorReport`] to print any error
+//! with its causes.
 //!
-//! This module provides a hierarchy of error types:
-//! - `EngineError` - Top-level engine errors
-//! - `config::ProjectError` - A project's Ryo.toml that could not be used
-//! - `ImageError` - Image decoding errors
-//!
-//! [`ErrorReport`] prints any of them with its causes.
-//!
-//! Assets that do not load, audio among them, give the registry's
-//! `asset::AssetError`.
-//!
-//! All error types implement `std::error::Error` and use `thiserror` for
-//! ergonomic error handling.
+//! Each subsystem's errors live beside it: `config::ProjectError` (a
+//! Ryo.toml that could not be used), `graphics::GpuError`,
+//! `graphics::ImageError`, `capture::CaptureError`,
+//! `testing::HeadlessError`, `ui::ThemeError`, and the registry's
+//! `asset::AssetError` for assets (audio among them) that do not load.
+//! Each keeps the error that caused it as its `source`.
 
-use std::path::PathBuf;
 use thiserror::Error;
 
 /// Top-level engine error type
@@ -41,59 +35,6 @@ pub enum EngineError {
 
 /// Result type for engine operations
 pub type EngineResult<T> = Result<T, EngineError>;
-
-/// Errors that can occur when decoding images
-#[derive(Error, Debug)]
-pub enum ImageError {
-  /// The bytes are not an image the `image` crate can decode (`Image::decode`)
-  #[error(transparent)]
-  Decode(#[from] image::ImageError),
-}
-
-/// Errors that can occur while capturing a frame
-#[derive(Error, Debug)]
-pub enum CaptureError {
-  /// The texture's format can't be converted to RGBA8
-  #[error("Texture format {0:?} is not supported for capture")]
-  UnsupportedFormat(wgpu::TextureFormat),
-
-  /// Copying or mapping the texture on the GPU failed
-  #[error("GPU readback failed: {0}")]
-  Readback(String),
-
-  /// The output directory could not be created
-  #[error("Failed to create capture directory {path}: {source}")]
-  CreateDir {
-    path: PathBuf,
-    source: std::io::Error,
-  },
-
-  /// Encoding or writing the PNG failed
-  #[error("Failed to write {path}: {source}")]
-  Write {
-    path: PathBuf,
-    source: image::ImageError,
-  },
-}
-
-/// Result type for capture operations
-pub type CaptureResult<T> = Result<T, CaptureError>;
-
-/// Errors from running the engine headless (`ryo2d::testing`)
-#[derive(Error, Debug)]
-pub enum HeadlessError {
-  /// No GPU adapter is available on this machine
-  #[error("no GPU adapter available")]
-  NoGpu,
-
-  /// Rendering a frame failed
-  #[error("render failed: {0}")]
-  Render(String),
-
-  /// Reading a frame back failed
-  #[error(transparent)]
-  Capture(#[from] CaptureError),
-}
 
 /// Prints an error with its causes, for a log line or a message the player
 /// reads. `Display` gives only the error's own message; the reason is
@@ -127,15 +68,6 @@ impl<E: std::error::Error + ?Sized> ErrorReport for E {
 #[cfg(test)]
 mod tests {
   use super::*;
-
-  #[test]
-  fn capture_error_display() {
-    let err = CaptureError::UnsupportedFormat(wgpu::TextureFormat::R8Unorm);
-    assert_eq!(
-      format!("{}", err),
-      "Texture format R8Unorm is not supported for capture"
-    );
-  }
 
   #[derive(Debug, thiserror::Error)]
   #[error("outer")]

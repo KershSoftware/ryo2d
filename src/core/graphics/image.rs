@@ -2,7 +2,14 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use super::atlas::PreparedUpload;
 use crate::core::asset::Asset;
-use crate::core::error::ImageError;
+
+/// Errors that can occur when decoding images
+#[derive(thiserror::Error, Debug)]
+pub enum ImageError {
+  /// The bytes are not an image the `image` crate can decode (`Image::decode`)
+  #[error(transparent)]
+  Decode(#[from] image::ImageError),
+}
 
 /// An image's pixels: RGBA, 4 bytes per pixel, in rows from the top.
 ///

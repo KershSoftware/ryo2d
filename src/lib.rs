@@ -306,8 +306,8 @@ pub mod prelude {
   };
 
   // Errors
-  pub use crate::core::error::{EngineError, EngineResult, ErrorReport, ImageError};
-  pub use crate::core::graphics::GpuError;
+  pub use crate::core::error::{EngineError, EngineResult, ErrorReport};
+  pub use crate::core::graphics::{GpuError, ImageError};
 
   // Navigation and pathfinding
   pub use crate::core::navigation::{

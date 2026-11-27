@@ -1,8 +1,8 @@
 //! E2E tests for frame capture GPU readback.
 
 use crate::common::gpu::TestGpu;
+use ryo2d::core::capture::CaptureError;
 use ryo2d::core::capture::read_texture_rgba;
-use ryo2d::core::error::CaptureError;
 
 fn upload_texture(
   gpu: &TestGpu,

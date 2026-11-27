@@ -13,6 +13,7 @@ use crate::core::ecs::{
   DetectChangesMut, DrawLift, Entity, Floor, GlobalTransform, IsResource, Mut, Observer,
   PreviousGlobalTransform, Vec2, World, shaders_of,
 };
+use crate::core::error::ErrorReport;
 use crate::core::graphics::camera_gpu::CameraGlobals;
 use crate::core::graphics::camera_mut::main_view;
 use crate::core::graphics::renderer::FrameError;
@@ -695,9 +696,9 @@ impl Engine {
         }
         PresentOutcome::Skipped
       }
-      Err(FrameError::Fatal(message)) => {
-        log::error!("{}", message);
-        PresentOutcome::Fatal(message)
+      Err(FrameError::Fatal(error)) => {
+        log::error!("{}", error.report());
+        PresentOutcome::Fatal(error)
       }
     };
 
@@ -718,7 +719,7 @@ impl Engine {
     self.frame_timings.wait = wait;
     self.frame_timings.present = present_start.elapsed().saturating_sub(wait);
 
-    if outcome == PresentOutcome::Presented {
+    if matches!(outcome, PresentOutcome::Presented) {
       self.on_frame_presented();
     }
     outcome

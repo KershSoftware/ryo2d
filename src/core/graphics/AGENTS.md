@@ -23,6 +23,8 @@ Everything draws on the GPU, the UI included: `UiContext` records commands, and 
 
 **Draw order:** entities, world text, `Scene::render` sprites, the engine's particle runs, parallax and trails/lines sort together by `z_order`. Equal z: entity, then world text, then `render` sprite, particle run and parallax, then trail/line; within a kind, entities by entity index (`ecs::entity_order`, so `z_order` puts one in front) and the others in submission order. Lighting, the transition fade, post-processing and the UI follow; the UI is composited last, untouched by effects. Parallax layers need a negative z to sit behind entities at z 0. A map's tile chunks, y-sorted rows and tile objects sort as entities (`EntityDrawer` merges them in from `TileDrawer`); its image layers as `render` sprites.
 
+**GPU errors** (`gpu_error.rs`) keep wgpu's error as their source (behind an `Arc`, so `GpuError` stays `Clone` for the device callbacks, which may run on another thread); log them with `.report()`. The uncaught-error and device-lost callbacks record into `GpuFault`, which keeps the first until the next frame takes it (`a_fault_is_taken_once`); that frame, and a surface validation error, end as `FrameOutcome::Fatal(GpuError)`. A lost device keeps wgpu's reason and message (`a_lost_device_says_why`).
+
 ## Resources
 
 | Resource | What | In scenes |

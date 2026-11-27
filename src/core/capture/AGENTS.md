@@ -10,6 +10,7 @@ Saves the final composed frame (scene + UI, before the bars) as a PNG at the ren
 
 ## Gotchas
 
+- `CaptureError` (`capture/error.rs`) keeps its cause as its source and does not repeat it in its message; a failure is reported with `.report()`, which prints the cause once (`a_capture_error_prints_its_cause_once`). `Readback` holds wgpu's error, or a plain reason (`CaptureError::readback`).
 - `read_texture_rgba` blocks (`Maintain::Wait`) and needs `COPY_SRC` plus an 8-bit RGBA/BGRA format; anything else is `CaptureError::UnsupportedFormat`.
 - The capture texture uses the **surface** format (the final-composite pipelines target it), so readback must handle BGRA.
 - "Frame N" counts presented frames only; a frame the surface skipped (timeout, occluded, outdated, lost) is retried with the same number.

@@ -355,7 +355,7 @@ fn invalid_resolution_is_an_error_not_a_panic() {
     assert!(
       matches!(
         result,
-        Err(HeadlessError::Render(_)) | Err(HeadlessError::NoGpu)
+        Err(HeadlessError::Resolution { .. }) | Err(HeadlessError::NoGpu)
       ),
       "{width}x{height} should be rejected"
     );

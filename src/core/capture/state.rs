@@ -6,8 +6,8 @@ use std::thread::JoinHandle;
 
 use super::config::AutoCaptureConfig;
 use super::writer::{default_file_name, spawn_write};
-use super::{CaptureTarget, CapturedFrame};
-use crate::core::error::CaptureResult;
+use super::{CaptureResult, CaptureTarget, CapturedFrame};
+use crate::core::error::ErrorReport;
 
 /// Outcome of a capture, for logging.
 #[derive(Debug, PartialEq, Eq)]
@@ -134,7 +134,7 @@ impl CaptureState {
         });
         Vec::new()
       }
-      Some(Err(error)) => vec![self.failed(pending.frame, pending.scheduled, error.to_string())],
+      Some(Err(error)) => vec![self.failed(pending.frame, pending.scheduled, error.report())],
       None => vec![self.failed(
         pending.frame,
         pending.scheduled,
@@ -189,7 +189,7 @@ impl CaptureState {
           frame: write.frame,
           path,
         },
-        Ok(Err(error)) => self.failed(write.frame, write.scheduled, error.to_string()),
+        Ok(Err(error)) => self.failed(write.frame, write.scheduled, error.report()),
         Err(_) => self.failed(
           write.frame,
           write.scheduled,
@@ -213,7 +213,7 @@ impl CaptureState {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::core::error::CaptureError;
+  use crate::core::capture::CaptureError;
   use image::RgbaImage;
   use std::path::Path;
 
@@ -331,7 +331,7 @@ mod tests {
     let mut state = CaptureState::new(config(&[1], dir.path(), true));
     state.path_for_next_frame();
 
-    let reports = state.on_presented(Some(Err(CaptureError::Readback("lost device".into()))));
+    let reports = state.on_presented(Some(Err(CaptureError::readback("lost device"))));
 
     assert!(matches!(
       reports.as_slice(),

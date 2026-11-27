@@ -422,25 +422,32 @@ pub struct Engine {
 }
 
 /// Result of rendering and presenting one frame.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) enum PresentOutcome {
   /// The frame reached the screen (or offscreen target)
   Presented,
   /// Nothing was presented (surface outdated/lost, or no renderer yet)
   Skipped,
   /// Rendering failed in a way the window loop treats as fatal
-  Fatal(String),
+  Fatal(crate::core::graphics::GpuError),
 }
 
 /// Result of one engine frame (logic + render).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) enum FrameOutcome {
   Presented,
   Skipped,
   /// The scene or console asked to quit; nothing was rendered
   Quit,
   /// Rendering failed fatally
-  Fatal(String),
+  #[cfg_attr(
+    target_arch = "wasm32",
+    expect(
+      dead_code,
+      reason = "only the native offscreen run and headless harness read the error"
+    )
+  )]
+  Fatal(crate::core::graphics::GpuError),
 }
 
 /// `RYO_CAPTURE_*` and `RYO_INPUT` from the environment, warnings reported;
@@ -1132,7 +1139,7 @@ impl Engine {
     let reports = self.capture.finish();
     self.report_captures(reports);
     if let Some(error) = fatal {
-      return Err(EngineError::Render(error));
+      return Err(EngineError::Gpu(error));
     }
     Ok(self.capture.exit_with_failure())
   }
@@ -1559,22 +1566,22 @@ impl Engine {
   }
 
   #[cfg(not(target_arch = "wasm32"))]
-  pub(crate) fn read_frame(&self) -> crate::core::error::CaptureResult<image::RgbaImage> {
+  pub(crate) fn read_frame(&self) -> crate::core::capture::CaptureResult<image::RgbaImage> {
     match &self.renderer {
       Some(renderer) => renderer.read_scene(),
-      None => Err(crate::core::error::CaptureError::Readback(
-        "renderer not initialized".to_string(),
+      None => Err(crate::core::capture::CaptureError::readback(
+        "renderer not initialized",
       )),
     }
   }
 
   /// The presented window, bars included (offscreen renderers only).
   #[cfg(not(target_arch = "wasm32"))]
-  pub(crate) fn read_window(&self) -> crate::core::error::CaptureResult<image::RgbaImage> {
+  pub(crate) fn read_window(&self) -> crate::core::capture::CaptureResult<image::RgbaImage> {
     match &self.renderer {
       Some(renderer) => renderer.read_frame(),
-      None => Err(crate::core::error::CaptureError::Readback(
-        "renderer not initialized".to_string(),
+      None => Err(crate::core::capture::CaptureError::readback(
+        "renderer not initialized",
       )),
     }
   }

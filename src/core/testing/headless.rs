@@ -16,6 +16,7 @@ use crate::core::console::Console;
 use crate::core::ecs::kernel::{IntoSystem, Messages, ScheduleSystem};
 use crate::core::ecs::{Entity, World};
 use crate::core::engine::{Engine, EngineBuilder, FrameOutcome};
+use crate::core::error::ErrorReport;
 use crate::core::graphics::{ScreenMapping, WgpuRenderer};
 use crate::core::input::{GamepadButton, InputEvent, PadId, Rumble, Stick, Trigger};
 use crate::core::particles::StepState;
@@ -123,9 +124,11 @@ impl HeadlessEngine {
     }
     let (width, height) = engine.game_size();
     if !(1..=MAX_DIMENSION).contains(&width) || !(1..=MAX_DIMENSION).contains(&height) {
-      return Err(HeadlessError::Render(format!(
-        "invalid resolution {width}x{height} (each side must be 1..={MAX_DIMENSION})"
-      )));
+      return Err(HeadlessError::Resolution {
+        width,
+        height,
+        max: MAX_DIMENSION,
+      });
     }
     let physical = (
       (f64::from(width) * scale_factor).round().max(1.0) as u32,
@@ -166,7 +169,7 @@ impl HeadlessEngine {
         eprintln!("skipping: no GPU available for HeadlessEngine");
         None
       }
-      Err(error) => panic!("failed to start HeadlessEngine: {error}"),
+      Err(error) => panic!("failed to start HeadlessEngine: {}", error.report()),
     }
   }
 
@@ -223,7 +226,7 @@ impl HeadlessEngine {
         self.quit = true;
         Ok(StepOutcome::Quit)
       }
-      FrameOutcome::Fatal(error) => Err(HeadlessError::Render(error)),
+      FrameOutcome::Fatal(error) => Err(HeadlessError::Gpu(error)),
     }
   }
 
@@ -247,7 +250,7 @@ impl HeadlessEngine {
   /// Returns an error if no frame has been presented yet.
   pub fn frame(&self) -> Result<RgbaImage, HeadlessError> {
     if self.presented == 0 {
-      return Err(HeadlessError::Render("no frame presented yet".to_string()));
+      return Err(HeadlessError::NoFrame);
     }
     Ok(self.engine.read_frame()?)
   }
@@ -262,7 +265,7 @@ impl HeadlessEngine {
   /// inside them).
   pub fn window_frame(&self) -> Result<RgbaImage, HeadlessError> {
     if self.presented == 0 {
-      return Err(HeadlessError::Render("no frame presented yet".to_string()));
+      return Err(HeadlessError::NoFrame);
     }
     Ok(self.engine.read_window()?)
   }

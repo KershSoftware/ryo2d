@@ -23,8 +23,7 @@ pub const DEFAULT_BACKGROUND_COLOR: wgpu::Color = wgpu::Color {
 };
 use winit::window::Window;
 
-use crate::core::capture::{CapturedFrame, read_texture_rgba};
-use crate::core::error::{CaptureError, CaptureResult};
+use crate::core::capture::{CaptureError, CaptureResult, CapturedFrame, read_texture_rgba};
 use crate::core::render::{
   DrawList, EffectStages, FrameInfo, FrameScene, FrameTargets, RenderContext, RenderPipeline,
   TRANSITION_VISIBLE, pass_ids,
@@ -38,7 +37,7 @@ use super::{Compositor, SpriteGpuRenderer};
 
 /// Where finished frames go: the window surface or an offscreen texture.
 /// Why a frame was not presented.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) enum FrameError {
   /// Nothing to draw into this frame (timeout, occluded window)
   Skip,
@@ -47,7 +46,7 @@ pub(crate) enum FrameError {
   /// The surface was lost and must be recreated
   Recreate,
   /// Rendering cannot continue
-  Fatal(String),
+  Fatal(GpuError),
 }
 
 enum PresentTarget {
@@ -111,9 +110,7 @@ impl PresentTarget {
           (SurfaceAction::Draw { .. } | SurfaceAction::Skip, _) => Err(FrameError::Skip),
           (SurfaceAction::Reconfigure, _) => Err(FrameError::Reconfigure),
           (SurfaceAction::Recreate, _) => Err(FrameError::Recreate),
-          (SurfaceAction::Fatal, _) => {
-            Err(FrameError::Fatal("surface validation error".to_string()))
-          }
+          (SurfaceAction::Fatal, _) => Err(FrameError::Fatal(GpuError::Surface)),
         }
       }
       PresentTarget::Offscreen { texture } => Ok((
@@ -261,7 +258,7 @@ impl WgpuRenderer {
 
     let surface = instance
       .create_surface(window)
-      .map_err(|e| GpuError::CreateSurface(e.to_string()))?;
+      .map_err(|e| GpuError::CreateSurface(Arc::new(e)))?;
 
     // Request adapter
     let adapter = instance
@@ -272,7 +269,7 @@ impl WgpuRenderer {
         apply_limit_buckets: false,
       })
       .await
-      .map_err(|e| GpuError::NoAdapter(e.to_string()))?;
+      .map_err(|e| GpuError::NoAdapter(Arc::new(e)))?;
 
     // Request device and queue (wrapped in Arc for sharing with profiler window)
     let (device, queue) = adapter
@@ -285,16 +282,16 @@ impl WgpuRenderer {
         trace: wgpu::Trace::Off,
       })
       .await
-      .map_err(|e| GpuError::RequestDevice(e.to_string()))?;
+      .map_err(|e| GpuError::RequestDevice(Arc::new(e)))?;
     // Errors no scope catches, and a lost device, end the run at the next frame
     let fault = GpuFault::default();
     let uncaptured = fault.clone();
     device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
-      uncaptured.record(error.to_string());
+      uncaptured.record(GpuError::Fault(Arc::new(error)));
     }));
     let lost = fault.clone();
-    device.set_device_lost_callback(move |_reason, message| {
-      lost.record(GpuError::DeviceLost(message).to_string());
+    device.set_device_lost_callback(move |reason, message| {
+      lost.record(GpuError::DeviceLost { reason, message });
     });
     let device = std::sync::Arc::new(device);
     let queue = std::sync::Arc::new(queue);
@@ -307,7 +304,7 @@ impl WgpuRenderer {
       .find(|f| f.is_srgb())
       .copied()
       .or_else(|| surface_caps.formats.first().copied())
-      .ok_or_else(|| GpuError::CreateSurface("the surface supports no format".to_string()))?;
+      .ok_or(GpuError::NoSurfaceFormat)?;
 
     // With vsync off, presenting does not wait: the engine paces the frames
     // to target_fps
@@ -403,8 +400,8 @@ impl WgpuRenderer {
   pub fn read_frame(&self) -> CaptureResult<RgbaImage> {
     match &self.target {
       PresentTarget::Offscreen { texture } => read_texture_rgba(&self.device, &self.queue, texture),
-      PresentTarget::Surface { .. } => Err(CaptureError::Readback(
-        "window surfaces can't be read back; use request_capture".to_string(),
+      PresentTarget::Surface { .. } => Err(CaptureError::readback(
+        "window surfaces can't be read back; use request_capture",
       )),
     }
   }
@@ -740,8 +737,8 @@ impl WgpuRenderer {
   pub(crate) fn read_scene(&self) -> CaptureResult<RgbaImage> {
     match &self.capture_texture {
       Some(texture) if self.scene_current => read_texture_rgba(&self.device, &self.queue, texture),
-      _ => Err(CaptureError::Readback(
-        "no scene image kept for the last frame".to_string(),
+      _ => Err(CaptureError::readback(
+        "no scene image kept for the last frame",
       )),
     }
   }
@@ -916,9 +913,7 @@ impl WgpuRenderer {
     if captured {
       self.finish_capture(capture_path);
     } else if capture_path.is_some() {
-      self.capture_result = Some(Err(CaptureError::Readback(
-        "capture pass did not run".to_string(),
-      )));
+      self.capture_result = Some(Err(CaptureError::readback("capture pass did not run")));
     }
     Ok(())
   }
@@ -978,7 +973,7 @@ impl WgpuRenderer {
   }
 
   /// A GPU error a device callback reported since the last call.
-  pub(crate) fn take_fault(&self) -> Option<String> {
+  pub(crate) fn take_fault(&self) -> Option<GpuError> {
     self.fault.take()
   }
 
@@ -1032,9 +1027,7 @@ impl WgpuRenderer {
     let result = match &self.capture_texture {
       Some(texture) => read_texture_rgba(&self.device, &self.queue, texture)
         .map(|image| CapturedFrame { image, path }),
-      None => Err(CaptureError::Readback(
-        "capture texture missing".to_string(),
-      )),
+      None => Err(CaptureError::readback("capture texture missing")),
     };
     self.capture_result = Some(result);
   }

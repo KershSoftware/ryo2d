@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use crate::core::error::HeadlessError;
+use super::HeadlessError;
 
 type Gpu = (Arc<wgpu::Device>, Arc<wgpu::Queue>);
 

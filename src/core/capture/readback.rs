@@ -2,7 +2,7 @@
 
 use image::RgbaImage;
 
-use crate::core::error::{CaptureError, CaptureResult};
+use super::{CaptureError, CaptureResult};
 
 /// Bytes per row padded to wgpu's copy alignment (256).
 pub fn padded_bytes_per_row(width: u32) -> u32 {
@@ -88,15 +88,15 @@ pub fn read_texture_rgba(
   });
   device
     .poll(wgpu::PollType::wait_indefinitely())
-    .map_err(|e| CaptureError::Readback(e.to_string()))?;
+    .map_err(|e| CaptureError::Readback(Box::new(e)))?;
   rx.recv()
-    .map_err(|e| CaptureError::Readback(e.to_string()))?
-    .map_err(|e| CaptureError::Readback(e.to_string()))?;
+    .map_err(|e| CaptureError::Readback(Box::new(e)))?
+    .map_err(|e| CaptureError::Readback(Box::new(e)))?;
 
   let mut pixels = {
     let mapped = slice
       .get_mapped_range()
-      .map_err(|e| CaptureError::Readback(e.to_string()))?;
+      .map_err(|e| CaptureError::Readback(Box::new(e)))?;
     strip_row_padding(&mapped, width, height, padded_row)
   };
   buffer.unmap();
@@ -106,7 +106,7 @@ pub fn read_texture_rgba(
   }
 
   RgbaImage::from_raw(width, height, pixels)
-    .ok_or_else(|| CaptureError::Readback("pixel buffer size mismatch".to_string()))
+    .ok_or_else(|| CaptureError::readback("pixel buffer size mismatch"))
 }
 
 #[cfg(test)]

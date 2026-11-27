@@ -5,7 +5,7 @@ use std::thread::JoinHandle;
 
 use image::RgbaImage;
 
-use crate::core::error::{CaptureError, CaptureResult};
+use super::{CaptureError, CaptureResult};
 
 /// Default file name for a capture of presented frame `frame`.
 pub fn default_file_name(frame: u64) -> String {

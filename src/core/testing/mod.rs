@@ -50,6 +50,7 @@
 mod atlas_bleeding;
 #[cfg(test)]
 mod capture_matches_frame;
+mod error;
 #[doc(hidden)]
 pub mod fixtures;
 #[cfg(test)]
@@ -70,6 +71,7 @@ mod sheet;
 mod tile_bleeding;
 pub(crate) mod ui;
 
+pub use error::HeadlessError;
 #[cfg(dev_tools)]
 #[doc(hidden)]
 pub use headless::HeadlessLogFeed;
@@ -82,7 +84,6 @@ pub use sheet::{
 pub(crate) use ui::reload_and_wait;
 pub use ui::{UiCacheStats, UiHarness};
 
-pub use crate::core::error::HeadlessError;
 pub use crate::core::logging::{LogCapture, capture_log, capture_log_bounded};
 pub use crate::core::render::UiRenderStats;
 pub use crate::core::saves::MemorySaves;

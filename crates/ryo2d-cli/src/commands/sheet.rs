@@ -7,6 +7,7 @@ use image::RgbaImage;
 use super::{CliError, CliResult, Output};
 use crate::args::SheetArgs;
 use ryo2d::core::config::Workspace;
+use ryo2d::prelude::ErrorReport;
 use ryo2d::testing::{SheetError, SheetOptions, SheetSkeleton, skeleton_sheet};
 
 /// Execute the sheet command
@@ -53,7 +54,7 @@ fn run(
         "no GPU found: `ryo2d sheet` draws with the GPU, and this machine has none it can use"
           .to_owned()
       }
-      other => other.to_string(),
+      other => other.report(),
     })
   })?;
   sheet

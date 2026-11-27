@@ -34,11 +34,11 @@ pub enum InventoryError {
   ValidationFailed(String),
 
   /// I/O error
-  #[error("I/O error: {0}")]
+  #[error("I/O error")]
   Io(#[from] std::io::Error),
 
   /// JSON (de)serialization error
-  #[error("JSON error: {0}")]
+  #[error("JSON error")]
   Json(#[from] serde_json::Error),
 }
 
@@ -48,6 +48,13 @@ pub type InventoryResult<T> = Result<T, InventoryError>;
 #[cfg(test)]
 mod tests {
   use super::*;
+  use ryo2d::prelude::ErrorReport;
+
+  #[test]
+  fn an_io_error_prints_its_cause_once() {
+    let error = InventoryError::Io(std::io::Error::other("denied"));
+    assert_eq!(error.report().matches("denied").count(), 1);
+  }
 
   #[test]
   fn inventory_error_display() {

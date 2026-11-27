@@ -16,6 +16,7 @@ use super::{Engine, EngineEvent, FrameOutcome, SceneHost};
 use crate::core::audio::AudioEngine;
 use crate::core::config::DisplayMode;
 use crate::core::cursor::{CursorRequest, CursorShape};
+use crate::core::error::ErrorReport;
 use crate::core::graphics::WgpuRenderer;
 use crate::core::graphics::renderer::RendererSettings;
 use crate::core::graphics::screen::initial_window_size;
@@ -378,7 +379,7 @@ impl Engine {
         }
       }
       Err(error) => {
-        log::error!("{}", error);
+        log::error!("{}", error.report());
         self.startup_error = Some(error);
         event_loop.exit();
       }
@@ -810,7 +811,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
     match pollster::block_on(WgpuRenderer::new(Arc::clone(&window), settings)) {
       Ok(renderer) => self.finish_gpu_setup(event_loop, window, renderer),
       Err(error) => {
-        log::error!("{}", error);
+        log::error!("{}", error.report());
         self.startup_error = Some(error);
         event_loop.exit();
       }

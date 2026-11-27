@@ -5,6 +5,7 @@
 //! `debug:capture` console command.
 
 mod config;
+mod error;
 mod readback;
 mod state;
 mod writer;
@@ -15,6 +16,7 @@ use image::RgbaImage;
 
 pub use config::{AutoCaptureConfig, DEFAULT_CAPTURE_DIR};
 pub(crate) use config::{headless_pace_from_env, headless_run_from_env, start_log_for_script};
+pub use error::{CaptureError, CaptureResult};
 pub use readback::read_texture_rgba;
 pub use state::{CaptureReport, CaptureState};
 pub use writer::{default_file_name, write_png};

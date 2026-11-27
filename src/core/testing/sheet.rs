@@ -174,15 +174,15 @@ pub enum SheetError {
   #[error("{0}")]
   Options(String),
   /// A frame failed to draw or read back
-  #[error("drawing failed: {0}")]
-  Render(String),
+  #[error("drawing failed")]
+  Render(#[source] HeadlessError),
 }
 
 impl From<HeadlessError> for SheetError {
   fn from(error: HeadlessError) -> Self {
     match error {
       HeadlessError::NoGpu => Self::NoGpu,
-      other => Self::Render(other.to_string()),
+      other => Self::Render(other),
     }
   }
 }

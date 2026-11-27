@@ -2,7 +2,7 @@
 name: ryo-renderer
 description: Working on the wgpu renderer, shaders, and GPU batching.
 metadata:
-  version: 2.8.0
+  version: 2.9.0
 ---
 
 # Ryo2D Renderer Specialist
@@ -169,7 +169,7 @@ Every texture the renderer draws has one `TextureId` in the `TextureRegistry` (i
 
 ### Shaders, errors and the web
 
-A custom shader's pipeline is checked by the GPU without waiting on it: a version that does not compile, or whose pipeline the GPU rejects, draws the shader's last good version (with a warning), and a shader with no good version draws plain (an effect is skipped). GPU setup failures are `GpuError`s (`NoAdapter`, `RequestDevice`, `CreateSurface`, `DeviceLost`). The engine builds for `wasm32` on WebGPU: `./dev.sh web <demo>` serves a demo with trunk (only demos with an `index.html` and `Trunk.toml`, such as `lighting`).
+A custom shader's pipeline is checked by the GPU without waiting on it: a version that does not compile, or whose pipeline the GPU rejects, draws the shader's last good version (with a warning), and a shader with no good version draws plain (an effect is skipped). GPU failures are `GpuError`s (`NoAdapter`, `RequestDevice`, `CreateSurface`, `NoSurfaceFormat`, `DeviceLost`, `Fault`, `Surface`), each keeping wgpu's error as its source; a fault a device callback reports ends the run at the next frame. The engine builds for `wasm32` on WebGPU: `./dev.sh web <demo>` serves a demo with trunk (only demos with an `index.html` and `Trunk.toml`, such as `lighting`).
 
 ## Parallax
 

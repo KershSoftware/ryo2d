@@ -6,8 +6,8 @@ use std::hash::{Hash, Hasher};
 use resvg::usvg;
 
 use crate::core::asset::{AssetError, AssetLoader, LoadContext};
-use crate::core::error::ImageError;
 use crate::core::graphics::Image;
+use crate::core::graphics::ImageError;
 
 /// The size an SVG is rasterised at; raster images ignore it
 #[derive(Debug, Clone, Copy, Default)]

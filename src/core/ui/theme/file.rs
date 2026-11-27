@@ -7,24 +7,19 @@ use ron::extensions::Extensions;
 use super::Theme;
 
 /// Why a theme could not be written
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, thiserror::Error)]
 pub enum ThemeError {
   /// The file could not be written
-  Io { path: PathBuf, error: String },
+  #[error("could not write {}", path.display())]
+  Io {
+    path: PathBuf,
+    #[source]
+    source: std::io::Error,
+  },
   /// The theme could not be turned into text
-  Serialize { error: String },
+  #[error("the theme could not be written as RON")]
+  Serialize(#[source] ron::Error),
 }
-
-impl std::fmt::Display for ThemeError {
-  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    match self {
-      ThemeError::Io { path, error } => write!(f, "IO error for {}: {error}", path.display()),
-      ThemeError::Serialize { error } => write!(f, "Serialization error: {error}"),
-    }
-  }
-}
-
-impl std::error::Error for ThemeError {}
 
 impl Theme {
   /// Read a theme file's RON `text`. It is merged over the dark theme map by
@@ -53,15 +48,11 @@ impl Theme {
   /// The theme cannot be written as RON, or the file cannot be written.
   pub fn save(&self, path: impl AsRef<Path>) -> Result<(), ThemeError> {
     let path = path.as_ref();
-    let text =
-      ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default()).map_err(|e| {
-        ThemeError::Serialize {
-          error: e.to_string(),
-        }
-      })?;
-    std::fs::write(path, text).map_err(|e| ThemeError::Io {
+    let text = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
+      .map_err(ThemeError::Serialize)?;
+    std::fs::write(path, text).map_err(|source| ThemeError::Io {
       path: path.to_path_buf(),
-      error: e.to_string(),
+      source,
     })
   }
 }
@@ -80,5 +71,21 @@ fn merge(base: &mut serde_json::Value, changes: serde_json::Value) {
       }
     }
     (slot, change) => *slot = change,
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn a_theme_that_cannot_be_written_keeps_the_io_error() {
+    // A file where a folder should be: no platform can write under it
+    let file = tempfile::NamedTempFile::new().expect("a temporary file");
+    let error = Theme::dark()
+      .save(file.path().join("a.theme.ron"))
+      .expect_err("writing under a file fails");
+    assert!(matches!(error, ThemeError::Io { .. }), "{error:?}");
+    assert!(std::error::Error::source(&error).is_some());
   }
 }
