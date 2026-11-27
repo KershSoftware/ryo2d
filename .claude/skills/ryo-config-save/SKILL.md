@@ -148,7 +148,7 @@ EngineBuilder::new()
 ## Workspace
 
 ```rust
-let workspace = Workspace::discover()?;        // finds Ryo.toml (up to 3 parents)
+let workspace = Workspace::discover()?;        // finds Ryo.toml (here or up to 2 folders above)
 let config = workspace.config();
 let difficulty = config.env_str("difficulty").unwrap_or("normal");
 ```

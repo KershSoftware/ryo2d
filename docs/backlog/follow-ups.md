@@ -24,7 +24,7 @@ Items from 4f on were copied from their execution records. Items from earlier su
 - `handle_system_error` (`engine/mod.rs`) logs a system's error without its causes in release builds: bevy_ecs's error type gives only its inner error's `Display`, and exposes the error itself only through `is` and `downcast_ref`.
 - The ignored tests (the hand-run timings and the clipboard tests) run under no `./dev` command: `test` and `test:all` leave them out.
 - `set_tile` and the other edits on a layer that exists but is not a tile layer still return `false` (or 0) with no warning (`tilemap/edit.rs`: only a missing map or layer warns).
-- Project discovery looks for a `Ryo.toml` in the game's folder and the two above it (`MAX_SEARCH_DEPTH`, `config/workspace.rs`; `discover_from`'s rustdoc says "up to 3 parent directories"), so a broken `Ryo.toml` there, unrelated to the game, now stops the run (the error names its path).
+- Project discovery looks for a `Ryo.toml` in the game's folder and the two above it (`MAX_SEARCH_DEPTH`, `config/workspace.rs`), so a broken `Ryo.toml` there, unrelated to the game, now stops the run (the error names its path).
 - `finish_gpu_setup` (`engine/window.rs`) discards the blank first frame's result; a fault there surfaces at the next frame, through `GpuFault`.
 - A test for a hang (a zero frame duration, an infinite speed) hangs rather than fails if the code regresses: the test harness has no timeout.
 

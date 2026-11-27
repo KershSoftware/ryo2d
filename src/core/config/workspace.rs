@@ -88,7 +88,8 @@ use crate::core::diagnostics::DebugConfig;
 /// Configuration filename (case-insensitive on lookup)
 pub const CONFIG_FILENAME: &str = "Ryo.toml";
 
-/// Maximum directory levels to search upward for config
+/// How many folders discovery looks in: the one it starts in and the two
+/// above it
 const MAX_SEARCH_DEPTH: usize = 3;
 
 /// Why a project's `Ryo.toml` could not be used. A folder with no Ryo.toml is
@@ -196,7 +197,7 @@ pub struct ReleaseConfig {
 impl Workspace {
   /// Discover workspace by searching for `ryo.toml` from current directory.
   ///
-  /// Searches the current directory and up to 3 parent directories.
+  /// Searches the current directory and the two above it.
   /// If no config file is found, uses the current directory as workspace root
   /// with default settings. In a release build made by `ryo2d build`, save
   /// data goes to the OS user data folder (see [`save_location`](Self::save_location)).
@@ -293,7 +294,7 @@ impl Workspace {
 
   /// Discover workspace starting from a specific directory.
   ///
-  /// Searches the given directory and up to 3 parent directories
+  /// Searches the given directory and the two above it
   /// for `Ryo.toml` (case-insensitive).
   ///
   /// # Errors
