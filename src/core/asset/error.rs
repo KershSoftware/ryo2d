@@ -1,7 +1,7 @@
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 use super::AssetPath;
+use crate::core::error::ErrorReport;
 
 /// Why an asset did not load. Each error names the asset's path and keeps
 /// what caused it as its `source()`
@@ -98,13 +98,7 @@ impl AssetError {
   /// # Ok::<(), AssetError>(())
   /// ```
   pub fn report(&self) -> String {
-    let mut line = self.to_string();
-    let mut source = std::error::Error::source(self);
-    while let Some(error) = source {
-      let _ = write!(line, ": {error}");
-      source = error.source();
-    }
-    line
+    ErrorReport::report(self)
   }
 }
 

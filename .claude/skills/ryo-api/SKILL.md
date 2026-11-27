@@ -2,7 +2,7 @@
 name: ryo-api
 description: Complete API reference for ryo2d::prelude - every exported type with its signatures and use, organised by area.
 metadata:
-  version: 2.33.0
+  version: 2.34.0
 ---
 
 # Ryo2D API Reference
@@ -1656,6 +1656,8 @@ A screen written in a `.ui.ron` file loads into the same `UiNode`. The guide is 
 | `ReplicationError` | `SerializationError`, `DeserializationError` (`String`), `TypeMismatch { expected, found }`, `UnknownComponent(ComponentTypeId)`, `EntityNotFound(u64)` | `ReplicationResult<T>` |
 
 All are `thiserror` enums (`Display`, `Error`); `GpuError` converts into `EngineError` with `?`.
+
+`ErrorReport` (in the prelude, implemented for every `std::error::Error`, `dyn Error` and `Box<dyn Error>` included): `report() -> String` is the error's message and each cause's, joined with `": "` (`outer: inner: innermost`). `Display` gives only the first part, and the reason is usually in the causes, so a log line or a message the player reads uses `error.report()`, not `{error}`. `AssetError::report` and the CLI's `CliError::report` give the same text.
 
 ---
 

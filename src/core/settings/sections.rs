@@ -11,6 +11,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::file::{RawSection, bad_value};
+use crate::core::error::ErrorReport;
 use crate::core::saves::versions::VersionRegistry;
 use crate::core::saves::{SaveError, SaveVersions};
 
@@ -265,16 +266,7 @@ fn detail(error: &SaveError) -> String {
       format!("version {found} is newer than this build's {current}")
     }
     SaveError::Corrupt { reason, .. } => reason.clone(),
-    SaveError::Deserialize { source, .. } => {
-      let mut text = source.to_string();
-      let mut cause = source.source();
-      while let Some(next) = cause {
-        text.push_str(": ");
-        text.push_str(&next.to_string());
-        cause = next.source();
-      }
-      text
-    }
+    SaveError::Deserialize { source, .. } => source.report(),
     other => other.to_string(),
   }
 }

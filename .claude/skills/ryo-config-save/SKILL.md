@@ -2,7 +2,7 @@
 name: ryo-config-save
 description: Project configuration (Ryo.toml, and ryo2d::project!() for the web), the player's settings (ctx.settings(), the game's own sections, system.json) and game saves (ctx.saves(), slots, versions and upgrades, SaveFinished), with their limits.
 metadata:
-  version: 2.8.0
+  version: 2.9.0
 ---
 
 # Ryo2D Configuration, Settings and Saves
@@ -507,7 +507,7 @@ fn save_score(saves: Saves, score: Res<Score>) {
 // Each save and delete reports once, in a later frame
 for done in ctx.messages::<SaveFinished>() {
   if let Err(error) = &done.result {
-    warn!("saving {} failed: {error}", done.slot);
+    warn!("saving {} failed: {}", done.slot, error.report());
   } else if done.op == SaveOp::Save {
     self.saved_toast = 2.0; // "Saved" on screen for two seconds
   }

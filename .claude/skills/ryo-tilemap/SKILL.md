@@ -2,7 +2,7 @@
 name: ryo-tilemap
 description: "Tile maps - the workflow from Tiled (.tmx, .tmj) or LDtk (.ldtk) through assets/ to a MapRoot entity, layers and the reserved layer properties (collides, occludes, self_shadow, y_sort, lit, filter, floor), storeys (MapFloors) and the entities on them (Floor, drawn lifted), stairs and ramps that characters climb between storeys (Climber, FloorChanged), tilesets and typed tile data, objects and class tiles as entities, MapEvent, reading and editing tiles with ctx.maps() and Wang terrain, collision from tile shapes and IntGrids, tile shadows, y-sorting and parallax, worlds of levels, maps built in code and by procgen, endless worlds streamed from a generator (MapStream, StreamAnchor, ChunkEvent, SavedChunks, ChunkOwned), hot reload, the web, performance and testing."
 metadata:
-  version: 1.12.0
+  version: 1.13.0
 ---
 
 # Ryo2D Tile Maps
@@ -894,7 +894,7 @@ self.world = ctx.world.spawn((MapRoot::new(map), stream)).id();
 ctx.maps().save_changed_chunks(self.world);
 let save = WorldSave { chunks: self.chunks.clone() };
 if let Err(error) = ctx.saves().save("world", save) {
-  warn!("the world was not saved: {error}");
+  warn!("the world was not saved: {}", error.report());
 }
 ```
 

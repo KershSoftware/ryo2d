@@ -4,7 +4,7 @@ use std::io;
 use std::path::PathBuf;
 use std::process::ExitStatus;
 
-use ryo2d::prelude::EngineError;
+use ryo2d::prelude::{EngineError, ErrorReport};
 use thiserror::Error;
 
 /// Why a command failed. The message says what happened and the source (when
@@ -63,14 +63,7 @@ impl CliError {
 
   /// The message and then each cause, joined by `: `, as a command prints it
   pub fn report(&self) -> String {
-    let mut text = self.to_string();
-    let mut cause = std::error::Error::source(self);
-    while let Some(error) = cause {
-      text.push_str(": ");
-      text.push_str(&error.to_string());
-      cause = error.source();
-    }
-    text
+    ErrorReport::report(self)
   }
 
   /// The process's exit code: the game's own for [`GameExited`](CliError::GameExited)

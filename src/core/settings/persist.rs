@@ -9,6 +9,7 @@ use web_time::Instant;
 
 use super::file::{self, FILE_NAME, SettingsFile};
 use super::{EngineValues, Settings};
+use crate::core::error::ErrorReport;
 use crate::core::ecs::{Message, Resource};
 use crate::core::saves::storage::Completion;
 use crate::core::saves::{SaveError, SaveService};
@@ -159,7 +160,7 @@ impl SettingsWriter {
         if !std::mem::replace(&mut self.warned, true) {
           log::warn!(
             "could not save the settings ({}); they apply, and saving is tried again at the next change and at quit. This warns once",
-            error_chain(error.as_ref())
+            error.report()
           );
         }
         Some(SettingsSaveFailed {
@@ -227,18 +228,6 @@ impl SettingsWriter {
       }
     }
   }
-}
-
-/// An error and its causes: "outer: inner: innermost"
-fn error_chain(error: &dyn std::error::Error) -> String {
-  let mut text = error.to_string();
-  let mut source = error.source();
-  while let Some(cause) = source {
-    text.push_str(": ");
-    text.push_str(&cause.to_string());
-    source = cause.source();
-  }
-  text
 }
 
 #[cfg(test)]

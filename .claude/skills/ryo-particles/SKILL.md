@@ -2,7 +2,7 @@
 name: ryo-particles
 description: Particles - ParticleEffect assets built in code or read from hot-reloading .particles.ron files (emission, shapes, curves and gradients, sprite sheets, forces, sub-emitters), ParticleEmitter entities the engine runs and draws, one-shots with ctx.particles().play_at, attractors, collisions, presets, pause and time, the budget.
 metadata:
-  version: 2.4.0
+  version: 2.5.0
 ---
 
 # Ryo2D Particles
@@ -32,7 +32,7 @@ impl Scene for Level {
         // For the bursts played later
         self.boom = Some(ctx.assets().add(ParticleEffect::explosion(spark, 50)));
       }
-      Err(error) => warn!("no particle sprite: {error}"),
+      Err(error) => warn!("no particle sprite: {}", error.report()),
     }
   }
 

@@ -6,6 +6,7 @@
 //! and maps errors back to line numbers in the game's own file.
 
 use crate::core::ecs::{ParamValue, ShaderParams};
+use crate::core::error::ErrorReport;
 
 /// Which kind of game shader is being compiled
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -187,18 +188,6 @@ impl Source {
   }
 }
 
-/// Join an error and its sources: "outer: inner: innermost"
-fn error_chain(err: &dyn std::error::Error) -> String {
-  let mut out = err.to_string();
-  let mut source = err.source();
-  while let Some(inner) = source {
-    out.push_str(": ");
-    out.push_str(&inner.to_string());
-    source = inner.source();
-  }
-  out
-}
-
 /// Parse failure before line mapping: byte offset and naga's message
 struct RawParseError {
   offset: Option<usize>,
@@ -269,7 +258,7 @@ fn validate(src: &Source, id: &str, module: &naga::Module) -> Result<(), ShaderE
         .spans()
         .find_map(|(span, _)| span.to_range())
         .map(|r| r.start);
-      src.error(id, offset, error_chain(e.as_inner()))
+      src.error(id, offset, e.as_inner().report())
     })
 }
 

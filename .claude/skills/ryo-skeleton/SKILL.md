@@ -2,7 +2,7 @@
 name: ryo-skeleton
 description: Skeletal animation - SkeletonData assets read from hot-reloading .skeleton.ron files or built in code (bones, slots, region attachments placed by two pixels with pivot and along, mesh, point and bounding-box attachments, skins, animations, events), the authoring loop of writing an animation and looking at its contact sheet (ryo2d sheet), meshes that bend (weighted over bones, moved by deform keys), Skeleton entities the engine poses and draws as it draws sprites (not drawn while off screen), SkeletonAnimation tracks (crossfades, layers, additive, queues, start offsets), SkeletonEvent and SkeletonTrackEvent messages and SkeletonSounds playing the events' sounds, BoneSocket children on bones, bone overrides for aiming, constraints (IK on one bone, two bones or a chain reaching a target bone, with a bend side, a chain kept to a side, a stretch limit and an exact solve under an unevenly scaled first bone; transform constraints copying a bone; springs giving hair, capes and tails secondary motion; keyed and overridden), skins, the debug:skeletons overlay, limits and testing.
 metadata:
-  version: 1.3.0
+  version: 1.4.0
 ---
 
 # Ryo2D Skeletons
@@ -45,7 +45,7 @@ impl Scene for Level {
         ));
         self.hero = Some(hero.id());
       }
-      Err(error) => warn!("no hero: {error}"),
+      Err(error) => warn!("no hero: {}", error.report()),
     }
   }
 
