@@ -23,7 +23,10 @@ pub enum GpuError {
   },
   /// An error no error scope caught. Its message names the kind and its
   /// source is wgpu's inner error: wgpu's own text repeats that error's
-  /// whole chain, so it is skipped
+  /// whole chain, so it is skipped. When the description is not written
+  /// from the inner error (on the web, where the inner error is a
+  /// placeholder and the browser's message is the description), the
+  /// message carries the description, on one line, and there is no source
   Fault(Arc<wgpu::Error>),
   /// The surface reported a validation error when asked for a frame
   Surface,
@@ -42,11 +45,27 @@ impl std::fmt::Display for GpuError {
       Self::DeviceLost { reason, message } => {
         write!(f, "the GPU device was lost ({reason:?}): {message}")
       }
-      Self::Fault(error) => f.write_str(match error.as_ref() {
-        wgpu::Error::Validation { .. } => "the GPU reported a validation error",
-        wgpu::Error::OutOfMemory { .. } => "the GPU ran out of memory",
-        wgpu::Error::Internal { .. } => "the GPU reported an internal error",
-      }),
+      Self::Fault(error) => {
+        f.write_str(match error.as_ref() {
+          wgpu::Error::Validation { .. } => "the GPU reported a validation error",
+          wgpu::Error::OutOfMemory { .. } => "the GPU ran out of memory",
+          wgpu::Error::Internal { .. } => "the GPU reported an internal error",
+        })?;
+        if let Some(description) = unchained_description(error) {
+          // On one line: a report is read as one
+          let mut lines = description
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty());
+          if let Some(first) = lines.next() {
+            write!(f, ": {first}")?;
+            for line in lines {
+              write!(f, " {line}")?;
+            }
+          }
+        }
+        Ok(())
+      }
       Self::Surface => f.write_str("the window surface reported a validation error"),
     }
   }
@@ -58,11 +77,32 @@ impl std::error::Error for GpuError {
       Self::NoAdapter(error) => Some(error.as_ref()),
       Self::RequestDevice(error) => Some(error.as_ref()),
       Self::CreateSurface(error) => Some(error.as_ref()),
-      // wgpu's source is the error its description was written from
+      // wgpu's source is the error its description was written from, unless
+      // the description is not written from it
+      Self::Fault(error) if unchained_description(error).is_some() => None,
       Self::Fault(error) => std::error::Error::source(error.as_ref()),
       Self::NoSurfaceFormat | Self::DeviceLost { .. } | Self::Surface => None,
     }
   }
+}
+
+/// A fault's description when its source is not the error the description
+/// was written from: wgpu's web backend gives a fixed placeholder as the
+/// source and the browser's message as the description. Decided from the
+/// text, not the target, so it holds whichever backend made the error.
+fn unchained_description(error: &wgpu::Error) -> Option<&str> {
+  let (source, description) = match error {
+    wgpu::Error::Validation {
+      source,
+      description,
+    }
+    | wgpu::Error::Internal {
+      source,
+      description,
+    } => (source, description),
+    wgpu::Error::OutOfMemory { .. } => return None,
+  };
+  (!description.contains(&source.to_string())).then(|| description.trim())
 }
 
 /// What the surface reported when asked for the next frame's texture.
@@ -198,5 +238,22 @@ mod tests {
       report,
       "the GPU reported a validation error: the buffer is too small"
     );
+  }
+
+  #[test]
+  fn a_gpu_fault_whose_source_is_a_placeholder_reports_its_description() {
+    // wgpu's web backend puts the browser's message in the description and a
+    // fixed text in the source
+    let error = GpuError::Fault(Arc::new(wgpu::Error::Validation {
+      source: "<WebGPU Error>".into(),
+      description: "the browser said why".into(),
+    }));
+    let report = error.report();
+    assert_eq!(
+      report.matches("the browser said why").count(),
+      1,
+      "{report}"
+    );
+    assert!(!report.contains("<WebGPU Error>"), "{report}");
   }
 }
