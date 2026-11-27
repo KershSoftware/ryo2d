@@ -14,7 +14,14 @@ pub enum HeadlessError {
 
   /// The game's resolution cannot be drawn offscreen
   #[error("invalid resolution {width}x{height} (each side must be 1..={max})")]
-  Resolution { width: u32, height: u32, max: u32 },
+  Resolution {
+    /// The width asked for, in pixels
+    width: u32,
+    /// The height asked for, in pixels
+    height: u32,
+    /// The longest side a headless engine draws, in pixels
+    max: u32,
+  },
 
   /// A frame was asked for before one was presented
   #[error("no frame presented yet")]

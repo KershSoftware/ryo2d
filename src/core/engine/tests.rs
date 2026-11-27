@@ -3377,6 +3377,12 @@ mod failures {
       .start_scene(EmptyScene)
   }
 
+  /// A headless engine resolved with no project files, so no `Ryo.toml`
+  /// above the checkout can fail the run it is built for
+  fn without_project_files() -> Engine {
+    Engine::new(builder().resolve_in(None, true), true)
+  }
+
   fn lost(message: &str) -> GpuError {
     GpuError::DeviceLost {
       reason: wgpu::DeviceLostReason::Unknown,
@@ -3403,7 +3409,7 @@ mod failures {
 
   #[test]
   fn a_fatal_frame_ends_the_run_and_run_returns_it() {
-    let mut engine = builder().build_headless();
+    let mut engine = without_project_files();
     assert!(!engine.ends_run(FrameOutcome::Presented));
     assert!(!engine.ends_run(FrameOutcome::Skipped));
     assert!(engine.ends_run(FrameOutcome::Fatal(lost("gone"))));
@@ -3415,14 +3421,14 @@ mod failures {
 
   #[test]
   fn quitting_ends_the_run_without_an_error() {
-    let mut engine = builder().build_headless();
+    let mut engine = without_project_files();
     assert!(engine.ends_run(FrameOutcome::Quit));
     assert!(engine.finish_run().is_ok());
   }
 
   #[test]
   fn the_first_failure_is_the_one_returned() {
-    let mut engine = builder().build_headless();
+    let mut engine = without_project_files();
     engine.fail(EngineError::Gpu(lost("first")));
     assert!(engine.ends_run(FrameOutcome::Fatal(lost("second"))));
     let Err(error) = engine.finish_run() else {
@@ -3438,7 +3444,7 @@ mod failures {
   #[test]
   fn a_failure_is_logged_once_with_its_causes() {
     let log = crate::core::testing::capture_log();
-    let mut engine = builder().build_headless();
+    let mut engine = without_project_files();
     engine.fail(EngineError::Project(read_error()));
     engine.fail(EngineError::Project(read_error()));
     let at = |level: log::Level| {

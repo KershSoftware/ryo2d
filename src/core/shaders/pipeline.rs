@@ -790,7 +790,7 @@ impl PostProcessPipeline {
       // The pipeline was built above; an effect without one is skipped before
       // the buffers swap, so the effects after it read what this one would have
       if self.get_pipeline(effect).is_none() {
-        crate::warn_once!("post-process: an effect has no pipeline, so it is skipped");
+        crate::warn_once!("post-process: the effect {effect:?} has no pipeline, so it is skipped");
         continue;
       }
 

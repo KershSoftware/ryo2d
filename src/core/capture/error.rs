@@ -16,14 +16,18 @@ pub enum CaptureError {
   /// The output directory could not be created
   #[error("Failed to create capture directory {}", path.display())]
   CreateDir {
+    /// The directory that could not be created
     path: PathBuf,
+    /// Why it could not be created
     source: std::io::Error,
   },
 
   /// Encoding or writing the PNG failed
   #[error("Failed to write {}", path.display())]
   Write {
+    /// The file that could not be written
     path: PathBuf,
+    /// Why the image could not be encoded or written
     source: image::ImageError,
   },
 }

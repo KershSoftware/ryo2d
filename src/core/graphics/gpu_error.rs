@@ -18,7 +18,9 @@ pub enum GpuError {
   NoSurfaceFormat,
   /// The device was lost while the game ran; wgpu's message may be empty
   DeviceLost {
+    /// Why wgpu says the device was lost
     reason: wgpu::DeviceLostReason,
+    /// wgpu's message, which may be empty
     message: String,
   },
   /// An error no error scope caught. Its message names the kind and its

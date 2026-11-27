@@ -11,6 +11,7 @@ use crate::core::asset::{AssetServer, Assets, DiskSource, Handle, MemorySource};
 use crate::core::ecs::kernel::{Mut, Resource};
 use crate::core::ecs::{Entity, Interpolated, Renderable, Transform, World, WorldExt};
 use crate::core::engine::EngineBuilder;
+use crate::core::error::ErrorReport;
 use crate::core::graphics::{Camera2d, CameraClear, CameraMut, Image, RenderLayers};
 use crate::core::render::{DebugDraw, Tonemap};
 use crate::core::scene::{Scene, SceneAction, SceneContext};
@@ -342,10 +343,10 @@ pub fn skeleton_sheet(
       let server = world.resource::<AssetServer>().clone();
       server
         .load_now::<SkeletonData>(world, &path)
-        .map_err(|error| SheetError::Load(error.to_string()))?
+        .map_err(|error| SheetError::Load(error.report()))?
     }
     Err(build) => {
-      let data = build(world).map_err(|error| SheetError::Load(error.to_string()))?;
+      let data = build(world).map_err(|error| SheetError::Load(error.report()))?;
       world.resource_mut::<Assets<SkeletonData>>().add(data)
     }
   };

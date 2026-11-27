@@ -91,12 +91,13 @@ pub(crate) fn unknown_target(world: &World, map: Entity, layer: LayerRef<'_>) ->
 }
 
 /// Warns when an edit's map or layer is not there: once for each distinct
-/// mistake (the map and what is missing on it), however many edits repeat it
+/// mistake, however many edits or maps repeat it. The key is the message
+/// alone, with no map in it, so a level spawned many times warns once for a
+/// misspelt name and the set of warnings seen does not grow with the levels
 pub(crate) fn warn_unknown_target(world: &World, map: Entity, layer: LayerRef<'_>) {
   if let Some(why) = unknown_target(world, map, layer) {
-    crate::core::ui::theme::warn_once(format!("tile edit:{map}:{why}"), || {
-      format!("tile edit: map {map}: {why}: nothing changed")
-    });
+    let message = format!("tile edit: {why}: nothing changed");
+    crate::core::ui::theme::warn_once(message.clone(), || message);
   }
 }
 
@@ -839,7 +840,8 @@ mod tests {
     tilemap.add_tile_layer("Ground");
     let mut maps = MapWorld::new();
     let handle = maps.world.resource_mut::<Assets<TileMap>>().add(tilemap);
-    let map = maps.spawn(MapRoot::new(handle));
+    let map = maps.spawn(MapRoot::new(handle.clone()));
+    let level_again = maps.spawn(MapRoot::new(handle));
     let mut view = MapsView::new(&mut maps.world);
     view.set_tile(map, "Grundd", IVec2::ZERO, None);
     view.fill(map, "Grundd", IVec2::ZERO, IVec2::ONE, None);
@@ -851,5 +853,11 @@ mod tests {
     assert_eq!(log.containing("Gruund"), 1);
     assert_eq!(log.containing("no layer 9"), 1);
     assert_eq!(log.containing("Grundd"), 1, "a repeat is silent");
+    view.set_tile(level_again, "Grundd", IVec2::ZERO, None);
+    assert_eq!(
+      log.containing("Grundd"),
+      1,
+      "the same mistake on another map is silent"
+    );
   }
 }

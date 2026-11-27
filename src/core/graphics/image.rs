@@ -12,7 +12,7 @@ pub enum ImageError {
   /// The bytes do not fill an image of the size given (`Image::from_rgba`):
   /// their count is not `width * height * 4`, a side is zero, or the count
   /// the size needs is past `u32::MAX`
-  #[error("{len} bytes do not make a {width}x{height} RGBA image")]
+  #[error("{}", size_message(*.len, *.width, *.height))]
   Size {
     /// How many bytes were given
     len: usize,
@@ -21,6 +21,15 @@ pub enum ImageError {
     /// The height given, in pixels
     height: u32,
   },
+}
+
+/// `ImageError::Size`'s text, naming a side of zero when that is the reason
+fn size_message(len: usize, width: u32, height: u32) -> String {
+  if width == 0 || height == 0 {
+    format!("a {width}x{height} RGBA image has a side of zero, which is refused")
+  } else {
+    format!("{len} bytes do not make a {width}x{height} RGBA image")
+  }
 }
 
 /// An image's pixels: RGBA, 4 bytes per pixel, in rows from the top.
@@ -739,6 +748,24 @@ mod tests {
       Image::from_rgba(vec![], 65_536, 65_536),
       Err(ImageError::Size { .. })
     ));
+  }
+
+  #[test]
+  fn a_side_of_zero_is_named_as_the_reason() {
+    let error = Image::from_rgba(vec![], 0, 4)
+      .err()
+      .map(|error| error.to_string());
+    assert_eq!(
+      error.as_deref(),
+      Some("a 0x4 RGBA image has a side of zero, which is refused")
+    );
+    let error = Image::from_rgba(vec![0; 7], 2, 1)
+      .err()
+      .map(|error| error.to_string());
+    assert_eq!(
+      error.as_deref(),
+      Some("7 bytes do not make a 2x1 RGBA image")
+    );
   }
 
   /// Whether `image` has no pixels

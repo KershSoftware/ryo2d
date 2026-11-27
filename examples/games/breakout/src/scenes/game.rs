@@ -673,7 +673,7 @@ impl GameScene {
       if let MapEvent::Failed { map, error } = event
         && map == root
       {
-        error!("level {}: {error}", self.level);
+        error!("level {}: {}", self.level, error.report());
         ctx.world.despawn(root);
         self.level_map = None;
         self.map_failed(ctx);

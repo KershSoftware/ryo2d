@@ -234,7 +234,10 @@ impl<'w> MapsView<'w> {
   /// change those with [`set_intgrid`](Self::set_intgrid). The whole cell
   /// takes the tile: on an LDtk layer whose stacked, offset or translucent
   /// tiles are in sub-layers ([`LayerInfo::part_of`](super::LayerInfo::part_of)),
-  /// they lose what they held there
+  /// they lose what they held there. An entity that is not a spawned map, or
+  /// a layer the map does not have, changes nothing and warns once for each
+  /// mistake, whichever map it is made on (a map still landing does not
+  /// warn)
   pub fn set_tile<'a>(
     &mut self,
     map: Entity,
@@ -254,7 +257,9 @@ impl<'w> MapsView<'w> {
   /// a map may hold; a region such as `IVec2::MIN` to `IVec2::MAX`) is
   /// refused before anything is made: it returns 0 and the log warns
   /// once a layer. Clearing (`None`) any region reads only the chunks
-  /// there are
+  /// there are. An entity that is not a spawned map, or a layer the map
+  /// does not have, changes nothing and warns once for each mistake,
+  /// whichever map it is made on (a map still landing does not warn)
   pub fn fill<'a>(
     &mut self,
     map: Entity,
@@ -303,6 +308,10 @@ impl<'w> MapsView<'w> {
   /// picks differ. A class tile ([`MapTile`](super::MapTile)) keeps its
   /// colors out of a neighbour's correction, so painting beside one meets
   /// it with a seam; painting that very cell replaces it.
+  ///
+  /// An entity that is not a spawned map, or a layer the map does not have,
+  /// changes nothing and warns once for each mistake, whichever map it is
+  /// made on (a map still landing does not warn).
   pub fn set_terrain<'a>(
     &mut self,
     map: Entity,
@@ -321,7 +330,10 @@ impl<'w> MapsView<'w> {
   /// so only the cell's chunk collides and casts shadows again, as a tile
   /// edit's does. The art does not follow: LDtk runs its auto-layer rules
   /// in the editor, never in the game, so the layer's tiles stay as they
-  /// were; change them with [`set_tile`](Self::set_tile).
+  /// were; change them with [`set_tile`](Self::set_tile). An entity that is
+  /// not a spawned map, or a layer the map does not have, changes nothing
+  /// and warns once for each mistake, whichever map it is made on (a map
+  /// still landing does not warn).
   ///
   /// ```
   /// use ryo2d::prelude::*;
@@ -346,7 +358,10 @@ impl<'w> MapsView<'w> {
   /// Puts `value` in every cell of a tile layer's IntGrid from `min` to
   /// `max`, both included, clipped to the IntGrid, as
   /// [`set_intgrid`](Self::set_intgrid) puts one; returns how many cells
-  /// changed. Only the chunks it changed collide and cast shadows again
+  /// changed. Only the chunks it changed collide and cast shadows again.
+  /// An entity that is not a spawned map, or a layer the map does not have,
+  /// changes nothing and warns once for each mistake, whichever map it is
+  /// made on (a map still landing does not warn)
   pub fn fill_intgrid<'a>(
     &mut self,
     map: Entity,

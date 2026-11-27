@@ -12,7 +12,9 @@ pub enum ThemeError {
   /// The file could not be written
   #[error("could not write {}", path.display())]
   Io {
+    /// The file that could not be written
     path: PathBuf,
+    /// Why it could not be written
     #[source]
     source: std::io::Error,
   },
