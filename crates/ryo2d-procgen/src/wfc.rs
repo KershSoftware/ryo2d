@@ -5,7 +5,7 @@
 //! based on neighbor constraints.
 
 use super::config::{SeededRng, TileType};
-use super::grid::GenerationGrid;
+use super::grid::{GenerationGrid, cell_count};
 use std::collections::HashSet;
 
 /// Direction for neighbor constraints
@@ -305,6 +305,9 @@ pub enum WfcResult {
 }
 
 /// Generate using Wave Function Collapse
+///
+/// When the candidates for a cell weigh nothing in total (or their total is
+/// not finite), one of them is chosen with equal chance.
 pub fn generate(
   width: u32,
   height: u32,
@@ -316,7 +319,7 @@ pub fn generate(
   }
 
   let tile_ids: Vec<u32> = config.tiles.iter().map(|t| t.id).collect();
-  let mut cells: Vec<WfcCell> = (0..(width * height))
+  let mut cells: Vec<WfcCell> = (0..cell_count(width, height))
     .map(|_| WfcCell::new(&tile_ids))
     .collect();
   seed_cells(&mut cells, config, width, height, rng);
@@ -349,7 +352,7 @@ pub fn generate(
         if cells[idx].is_contradicted() {
           if config.enable_backtracking && backtracks < config.max_backtracks {
             // Reset and try again
-            cells = (0..(width * height))
+            cells = (0..cell_count(width, height))
               .map(|_| WfcCell::new(&tile_ids))
               .collect();
             seed_cells(&mut cells, config, width, height, rng);
@@ -366,8 +369,7 @@ pub fn generate(
         collapse_cell(&mut cells[idx], &config.tiles, rng);
 
         // Propagate constraints
-        let x = (idx as u32) % width;
-        let y = (idx as u32) / width;
+        let (x, y) = (idx % width as usize, idx / width as usize);
         propagate(&mut cells, config, width, height, x as i32, y as i32);
       }
     }
@@ -385,14 +387,15 @@ fn seed_cells(
   let Some(spacing) = config.seed_spacing else {
     return;
   };
-  let count = (width * height) / (spacing * spacing).max(1);
+  let spacing = spacing as usize;
+  let count = cell_count(width, height) / spacing.saturating_mul(spacing).max(1);
   for _ in 0..count {
     let idx = rng.gen_range(0..cells.len());
     if cells[idx].is_collapsed() || cells[idx].is_contradicted() {
       continue;
     }
     collapse_cell(&mut cells[idx], &config.tiles, rng);
-    let (x, y) = (idx as u32 % width, idx as u32 / width);
+    let (x, y) = (idx % width as usize, idx / width as usize);
     propagate(cells, config, width, height, x as i32, y as i32);
   }
 }
@@ -448,16 +451,26 @@ fn collapse_cell(cell: &mut WfcCell, tiles: &[WfcTile], rng: &mut SeededRng) {
     .collect();
 
   let total_weight: f32 = candidates.iter().map(|t| t.weight).sum();
-  let mut roll = rng.gen_range(0.0..total_weight);
-
-  for tile in candidates {
-    roll -= tile.weight;
-    if roll <= 0.0 {
-      cell.collapsed = Some(tile.id);
-      cell.possibilities.clear();
-      cell.possibilities.insert(tile.id);
-      return;
+  if total_weight.is_finite() && total_weight > 0.0 {
+    let mut roll = rng.gen_range(0.0..total_weight);
+    for tile in candidates {
+      roll -= tile.weight;
+      if roll <= 0.0 {
+        cell.collapsed = Some(tile.id);
+        cell.possibilities.clear();
+        cell.possibilities.insert(tile.id);
+        return;
+      }
     }
+  } else if !candidates.is_empty() {
+    ryo2d::warn_once!(
+      "wfc generate: tiles whose weights total {total_weight} are chosen with equal chance"
+    );
+    let tile = candidates[rng.gen_range(0..candidates.len())];
+    cell.collapsed = Some(tile.id);
+    cell.possibilities.clear();
+    cell.possibilities.insert(tile.id);
+    return;
   }
 
   // Fallback to first possibility
@@ -477,7 +490,7 @@ fn propagate(
   let mut stack = vec![(start_x, start_y)];
 
   while let Some((x, y)) = stack.pop() {
-    let idx = (y as u32 * width + x as u32) as usize;
+    let idx = y as usize * width as usize + x as usize;
     let current_possibilities = cells[idx].possibilities.clone();
 
     for dir in WfcDirection::all() {
@@ -489,7 +502,7 @@ fn propagate(
         continue;
       }
 
-      let neighbor_idx = (ny as u32 * width + nx as u32) as usize;
+      let neighbor_idx = ny as usize * width as usize + nx as usize;
       if cells[neighbor_idx].is_collapsed() {
         continue;
       }
@@ -521,7 +534,7 @@ fn build_grid(cells: &[WfcCell], tiles: &[WfcTile], width: u32, height: u32) -> 
 
   for y in 0..height as i32 {
     for x in 0..width as i32 {
-      let idx = (y as u32 * width + x as u32) as usize;
+      let idx = y as usize * width as usize + x as usize;
       let cell = &cells[idx];
 
       if let Some(tile_id) = cell.collapsed {
@@ -669,5 +682,16 @@ mod tests {
     assert!(tile.allowed_neighbors[WfcDirection::Up as usize].contains(&1));
     assert!(tile.allowed_neighbors[WfcDirection::Up as usize].contains(&2));
     assert!(tile.allowed_neighbors[WfcDirection::Up as usize].contains(&0)); // self
+  }
+
+  #[test]
+  fn tiles_that_all_weigh_nothing_are_still_chosen() {
+    let mut config = WfcConfig::simple_preset();
+    for tile in &mut config.tiles {
+      tile.weight = 0.0;
+    }
+    let mut rng = SeededRng::new(12345);
+    let (grid, _) = generate(16, 16, &config, &mut rng);
+    assert_eq!(grid.dimensions(), (16, 16));
   }
 }

@@ -3,7 +3,7 @@
 //! Uses Perlin/Simplex noise for terrain generation and height maps.
 
 use super::config::{SeededRng, TileType};
-use super::grid::GenerationGrid;
+use super::grid::{GenerationGrid, cell_count};
 use noise::{NoiseFn, Perlin, SuperSimplex};
 
 /// Type of noise function to use
@@ -263,7 +263,7 @@ pub fn generate_heightmap(
   rng: &mut SeededRng,
 ) -> Vec<f32> {
   let seed = rng.seed() as u32;
-  let mut heightmap = vec![0.0f32; (width * height) as usize];
+  let mut heightmap = vec![0.0f32; cell_count(width, height)];
 
   match config.noise_type {
     NoiseType::Perlin => {
@@ -296,7 +296,7 @@ fn fill_heightmap<N: NoiseFn<f64, 2>>(
       );
       // Convert from [-1, 1] to [0, 1]
       let normalized = ((value + 1.0) / 2.0) as f32;
-      heightmap[(y * width + x) as usize] = normalized.clamp(0.0, 1.0);
+      heightmap[y as usize * width as usize + x as usize] = normalized.clamp(0.0, 1.0);
     }
   }
 }

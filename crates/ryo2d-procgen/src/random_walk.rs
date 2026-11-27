@@ -177,10 +177,19 @@ fn run_walker(grid: &mut GenerationGrid, config: &RandomWalkConfig, rng: &mut Se
     .start
     .unwrap_or((width as i32 / 2, height as i32 / 2));
 
-  // Clamp to valid bounds
-  let padding = config.border_padding as i32;
-  x = x.clamp(padding, width as i32 - 1 - padding);
-  y = y.clamp(padding, height as i32 - 1 - padding);
+  // Clamp to valid bounds; a grid with no cell inside its padding is not walked
+  let padding = i32::try_from(config.border_padding).unwrap_or(i32::MAX);
+  let last_x = (width as i32).saturating_sub(1).saturating_sub(padding);
+  let last_y = (height as i32).saturating_sub(1).saturating_sub(padding);
+  if last_x < padding || last_y < padding {
+    ryo2d::warn_once!(
+      "random walk generate: a {width}x{height} grid has no cell inside a border_padding of {}, so nothing is carved",
+      config.border_padding
+    );
+    return;
+  }
+  x = x.clamp(padding, last_x);
+  y = y.clamp(padding, last_y);
 
   let directions = if config.allow_diagonal {
     Direction::all()
@@ -234,16 +243,18 @@ fn pick_random_direction(directions: &[Direction], rng: &mut SeededRng) -> Direc
 }
 
 fn is_valid_position(x: i32, y: i32, width: u32, height: u32, padding: i32) -> bool {
-  x >= padding && y >= padding && x < width as i32 - padding && y < height as i32 - padding
+  x >= padding
+    && y >= padding
+    && x < (width as i32).saturating_sub(padding)
+    && y < (height as i32).saturating_sub(padding)
 }
 
 fn carve_brush(grid: &mut GenerationGrid, x: i32, y: i32, brush_size: u32, tile: TileType) {
-  let half = brush_size as i32 / 2;
-  for dy in -half..=(brush_size as i32 - half - 1) {
-    for dx in -half..=(brush_size as i32 - half - 1) {
-      grid.set(x + dx, y + dy, tile);
-    }
-  }
+  // As a rectangle, so only the part inside the grid is visited however big;
+  // x and y are at least 0, so less half a u32 they still fit in an i32
+  let half = i64::from(brush_size / 2);
+  let corner = |centre: i32| (i64::from(centre) - half) as i32;
+  grid.fill_rect(corner(x), corner(y), brush_size, brush_size, tile);
 }
 
 fn find_carved_bounds(grid: &GenerationGrid, tile: TileType) -> Option<GridRect> {
@@ -377,6 +388,16 @@ mod tests {
       assert_eq!(grid.get(1, y), TileType::Wall);
       assert_eq!(grid.get(31, y), TileType::Wall);
       assert_eq!(grid.get(30, y), TileType::Wall);
+    }
+  }
+
+  #[test]
+  fn a_grid_too_small_for_its_padding_carves_nothing() {
+    let config = RandomWalkConfig::default().with_border_padding(4);
+    for (width, height) in [(4, 32), (32, 0), (0, 0)] {
+      let mut rng = SeededRng::new(12345);
+      let grid = generate(width, height, &config, &mut rng);
+      assert_eq!(grid.count_type(TileType::Floor), 0, "{width}x{height}");
     }
   }
 }

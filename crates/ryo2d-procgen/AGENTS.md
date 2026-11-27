@@ -22,3 +22,14 @@ Inside this repository a demo uses `{ path = "../../../crates/ryo2d-procgen" }`.
 - **Random seed by default** - without `with_seed()`, `ProcgenBuilder::build()` picks a random seed. Read it back from `GenerationResult.seed` to reproduce a run.
 - **Check WFC results** - `GenerationResult::wfc_result()` reports the last WFC step's `WfcResult` (`None` without a WFC step). On `Contradiction`/`IterationLimit` the grid is only partly collapsed, so regenerate with another seed. The WFC step also replaces the grid from earlier steps.
 - **No notifications** - generation is a plain function call that returns its result; the never-written event types were deleted. A game that wants a message defines its own `#[derive(Message)]` type and writes it.
+
+## A Game's Values
+
+No public function panics or loops for ever on a value a game passes; a value with a nearest meaning takes it, one with none makes nothing, and either warns once naming the function and the value. Generation for valid values is unchanged by these guards (same seed, same output).
+
+- **Poisson** - a width, height, radius or `min_distance` that is not finite or is zero or less, or an area needing more than `MAX_POISSON_CELLS` (2^24) lookup cells, gives no points (`no_room_gives_no_points`).
+- **BSP** - a largest room size below the smallest is raised to the smallest (`a_largest_room_below_the_smallest_is_raised_to_it`); `room_padding * 2` saturates (`a_padding_too_large_to_double_gives_no_rooms`); a `min_partition_size` of 0 is 1, so splitting ends.
+- **WFC** - candidates whose weights total zero or a total that is not finite are chosen with equal chance (`tiles_that_all_weigh_nothing_are_still_chosen`).
+- **Random walk** - a grid with no cell inside its `border_padding` is not walked (`a_grid_too_small_for_its_padding_carves_nothing`).
+- **Cell counts** - every grid buffer is sized by `grid::cell_count`, in `usize`, never a `u32` product, and cells are indexed in `usize` (`a_grid_s_cell_count_does_not_wrap`). `fill_rect`, the lines, BSP corridors and walk brushes visit only the cells inside the grid, however large the shape.
+- **Cellular** - steps end early once one changes nothing (the rest would change nothing either), so a huge `iterations` costs no more than reaching a still grid.

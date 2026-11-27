@@ -5,6 +5,10 @@
 
 use super::config::SeededRng;
 
+/// The most cells the lookup grid of one sampling may have (64 MiB of
+/// indices); an area that needs more gives no points.
+pub(crate) const MAX_POISSON_CELLS: usize = 1 << 24;
+
 /// Configuration for Poisson disk sampling
 #[derive(Debug, Clone)]
 pub struct PoissonConfig {
@@ -81,15 +85,41 @@ impl PoissonResult {
 /// Generate points using Poisson disk sampling
 ///
 /// Uses Bridson's algorithm for O(n) generation.
+///
+/// A width, height or `min_distance` that is not finite or is zero or less
+/// gives no points, as does an area that would need more than
+/// [`MAX_POISSON_CELLS`] lookup cells (a tiny distance over a huge area).
 pub fn generate(
   width: f32,
   height: f32,
   config: &PoissonConfig,
   rng: &mut SeededRng,
 ) -> PoissonResult {
+  let empty = PoissonResult {
+    points: Vec::new(),
+    width,
+    height,
+  };
+  let positive = |value: f32| value.is_finite() && value > 0.0;
+  if !positive(width) || !positive(height) || !positive(config.min_distance * 2.0) {
+    ryo2d::warn_once!(
+      "poisson generate: a width {width}, height {height} or min_distance {} that is not a positive finite number gives no points",
+      config.min_distance
+    );
+    return empty;
+  }
   let cell_size = config.min_distance / std::f32::consts::SQRT_2;
-  let grid_width = (width / cell_size).ceil() as usize;
-  let grid_height = (height / cell_size).ceil() as usize;
+  // A float cast saturates, so an overflowing division gives usize::MAX here;
+  // one that underflows to zero still needs a cell for the first point
+  let grid_width = ((width / cell_size).ceil() as usize).max(1);
+  let grid_height = ((height / cell_size).ceil() as usize).max(1);
+  if grid_width.saturating_mul(grid_height) > MAX_POISSON_CELLS {
+    ryo2d::warn_once!(
+      "poisson generate: a {width} by {height} area at min_distance {} needs more than {MAX_POISSON_CELLS} lookup cells, so gives no points",
+      config.min_distance
+    );
+    return empty;
+  }
 
   // Grid for spatial lookup (-1 means empty, otherwise index into points)
   let mut grid = vec![-1i32; grid_width * grid_height];
@@ -105,7 +135,7 @@ pub fn generate(
     &mut points,
     &mut active,
     &mut grid,
-    grid_width,
+    (grid_width, grid_height),
     cell_size,
   );
 
@@ -147,7 +177,7 @@ pub fn generate(
           &mut points,
           &mut active,
           &mut grid,
-          grid_width,
+          (grid_width, grid_height),
           cell_size,
         );
         found = true;
@@ -174,15 +204,16 @@ fn add_point(
   points: &mut Vec<(f32, f32)>,
   active: &mut Vec<usize>,
   grid: &mut [i32],
-  grid_width: usize,
+  (grid_width, grid_height): (usize, usize),
   cell_size: f32,
 ) {
   let idx = points.len();
   points.push((x, y));
   active.push(idx);
 
-  let gx = (x / cell_size) as usize;
-  let gy = (y / cell_size) as usize;
+  // A point just inside the far edge can round onto the cell past it
+  let gx = ((x / cell_size) as usize).min(grid_width - 1);
+  let gy = ((y / cell_size) as usize).min(grid_height - 1);
   grid[gy * grid_width + gx] = idx as i32;
 }
 
@@ -225,6 +256,8 @@ fn has_nearby_point(
 }
 
 /// Generate points within a circular area
+///
+/// A radius that is not finite or is zero or less gives no points.
 pub fn generate_in_circle(
   center_x: f32,
   center_y: f32,
@@ -232,6 +265,17 @@ pub fn generate_in_circle(
   config: &PoissonConfig,
   rng: &mut SeededRng,
 ) -> PoissonResult {
+  if !(radius.is_finite() && radius > 0.0) {
+    ryo2d::warn_once!(
+      "poisson generate_in_circle: a radius {radius} that is not a positive finite number gives no points"
+    );
+    return PoissonResult {
+      points: Vec::new(),
+      width: 0.0,
+      height: 0.0,
+    };
+  }
+
   // Generate in bounding box, then filter
   let size = radius * 2.0;
   let mut result = generate(size, size, config, rng);
@@ -263,6 +307,8 @@ pub fn generate_in_circle(
 }
 
 /// Generate points that avoid specific areas
+///
+/// Takes the same values as [`generate`], and gives no points where it does.
 pub fn generate_with_mask<F>(
   width: f32,
   height: f32,
@@ -394,5 +440,35 @@ mod tests {
 
     let grid_coords = result.to_grid_coords(10.0);
     assert_eq!(grid_coords.len(), result.points.len());
+  }
+
+  #[test]
+  fn no_room_gives_no_points() {
+    for (width, height, distance) in [
+      (0.0, 10.0, 1.0),
+      (10.0, -1.0, 1.0),
+      (10.0, 10.0, 0.0),
+      (f32::NAN, 10.0, 1.0),
+      (10.0, 10.0, f32::INFINITY),
+      (1.0e9, 1.0e9, 0.001),
+    ] {
+      let config = PoissonConfig {
+        min_distance: distance,
+        ..PoissonConfig::default()
+      };
+      let mut rng = SeededRng::new(12345);
+      assert!(
+        generate(width, height, &config, &mut rng).points.is_empty(),
+        "{width} {height} {distance}"
+      );
+    }
+    for radius in [0.0, -5.0, f32::NAN] {
+      let mut rng = SeededRng::new(12345);
+      let config = PoissonConfig::default();
+      assert!(
+        generate_in_circle(0.0, 0.0, radius, &config, &mut rng).is_empty(),
+        "{radius}"
+      );
+    }
   }
 }

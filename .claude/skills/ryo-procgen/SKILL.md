@@ -2,7 +2,7 @@
 name: ryo-procgen
 description: The optional ryo2d-procgen crate - dungeons (BSP), caves (cellular), noise terrain, random walks, Poisson sampling, WFC and MST corridors.
 metadata:
-  version: 2.4.0
+  version: 2.5.0
 ---
 
 # Ryo2D Procedural Generation Specialist
@@ -560,6 +560,16 @@ let algorithm = &result.algorithm;  // String
 let duration = result.duration_ms;  // u64
 let grid = result.into_grid();      // GenerationGrid (consumes result)
 ```
+
+## Values With No Room
+
+No generator panics on a value a game passes; one with no meaning makes nothing, and each warns once in the log naming the function and the value:
+
+- **Poisson** (`poisson_points`, `poisson_circle`, `poisson_masked`): a width, height, radius or `min_distance` that is not finite or is zero or less gives no points, as does an area needing more than 2^24 lookup cells (a tiny distance over a huge area).
+- **BSP**: a largest room size below the smallest is raised to the smallest; a padding too wide for a partition leaves it without a room.
+- **Random walk**: a grid with no cell inside its `border_padding` is left uncarved.
+- **WFC**: tiles whose weights total zero (or not a finite number) are chosen with equal chance.
+- **Sizes**: a grid of width or height 0 is empty; huge sizes never wrap a count, though a grid still needs the memory for its cells.
 
 ## Performance Tips
 

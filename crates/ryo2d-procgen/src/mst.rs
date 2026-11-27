@@ -112,7 +112,7 @@ pub fn compute_mst(regions: &[Region]) -> Vec<MstEdge> {
   }
 
   // Sort edges by weight
-  edges.sort_by(|a, b| a.weight.partial_cmp(&b.weight).unwrap());
+  edges.sort_by(|a, b| a.weight.total_cmp(&b.weight));
 
   // Create ID to index mapping
   let id_to_index: std::collections::HashMap<u32, usize> =

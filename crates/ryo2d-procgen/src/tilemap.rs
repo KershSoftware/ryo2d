@@ -191,7 +191,7 @@ impl GenerationGrid {
       if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 {
         0
       } else {
-        colors[(y as u32 * w + x as u32) as usize]
+        colors[y as usize * w as usize + x as usize]
       }
     };
     let (corners, edges) = match wang_set.kind() {

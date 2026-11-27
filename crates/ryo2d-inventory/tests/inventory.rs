@@ -824,6 +824,38 @@ fn loot_table_weighted_distribution() {
   assert!(rare_count > 30, "Rare count too low: {rare_count}");
 }
 
+#[test]
+fn an_entry_that_can_drop_nothing_is_left_out() {
+  let item = ItemId::new(0);
+  for table in [
+    LootTable::new().entry(item, 1.0, std::ops::RangeInclusive::new(5, 1)),
+    LootTable::new().entry(item, f64::NAN, 1..=1),
+    LootTable::new().entry(item, f64::INFINITY, 1..=1),
+    LootTable::new().entry(item, -1.0, 1..=1),
+  ] {
+    let mut rng = rand::thread_rng();
+    for _ in 0..100 {
+      assert!(table.roll(&mut rng).is_none());
+    }
+  }
+}
+
+#[test]
+fn a_nothing_weight_that_is_not_a_weight_is_zero() {
+  let item = ItemId::new(0);
+  for weight in [f64::NAN, f64::INFINITY, -1.0] {
+    let table = LootTable::new().entry(item, 1.0, 1..=1).nothing(weight);
+    let mut rng = rand::thread_rng();
+    for _ in 0..100 {
+      assert_eq!(
+        table.roll(&mut rng).map(|stack| stack.item_id()),
+        Some(item),
+        "{weight}"
+      );
+    }
+  }
+}
+
 // ============================================================================
 // WORLD INTEGRATION TESTS
 // ============================================================================

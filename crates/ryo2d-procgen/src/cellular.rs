@@ -4,7 +4,7 @@
 //! Similar to Conway's Game of Life but tuned for cave generation.
 
 use super::config::{GridRect, SeededRng, TileType};
-use super::grid::{GenerationGrid, RegionType};
+use super::grid::{GenerationGrid, RegionType, cell_count};
 use std::collections::{HashSet, VecDeque};
 
 /// Configuration for cellular automata generation
@@ -140,9 +140,7 @@ pub fn generate(
   initialize_random(&mut grid, config, rng);
 
   // Apply cellular automata rules
-  for _ in 0..config.iterations {
-    step(&mut grid, config);
-  }
+  run_steps(&mut grid, config);
 
   // Keep only the largest connected region
   if config.keep_largest_only {
@@ -158,13 +156,15 @@ pub fn generate(
 /// Initialize the grid with random walls
 fn initialize_random(grid: &mut GenerationGrid, config: &CellularConfig, rng: &mut SeededRng) {
   let (width, height) = grid.dimensions();
-  let padding = config.border_padding as i32;
+  let padding = padding(config);
 
   for y in 0..height as i32 {
     for x in 0..width as i32 {
       // Border is always wall, interior tiles randomly filled
-      let is_border =
-        x < padding || y < padding || x >= width as i32 - padding || y >= height as i32 - padding;
+      let is_border = x < padding
+        || y < padding
+        || x >= (width as i32).saturating_sub(padding)
+        || y >= (height as i32).saturating_sub(padding);
 
       if is_border || rng.random::<f32>() < config.fill_probability {
         grid.set(x, y, config.wall_tile);
@@ -175,16 +175,33 @@ fn initialize_random(grid: &mut GenerationGrid, config: &CellularConfig, rng: &m
   }
 }
 
-/// Perform one step of the cellular automata simulation
-fn step(grid: &mut GenerationGrid, config: &CellularConfig) {
+/// The border padding as an `i32` (a padding past `i32::MAX` covers any grid)
+fn padding(config: &CellularConfig) -> i32 {
+  i32::try_from(config.border_padding).unwrap_or(i32::MAX)
+}
+
+/// Run `config.iterations` steps, ending early once a step changes nothing
+/// (every later step would change nothing too)
+fn run_steps(grid: &mut GenerationGrid, config: &CellularConfig) {
+  for _ in 0..config.iterations {
+    if !step(grid, config) {
+      break;
+    }
+  }
+}
+
+/// Perform one step of the cellular automata simulation, returning whether
+/// any tile changed
+fn step(grid: &mut GenerationGrid, config: &CellularConfig) -> bool {
   let (width, height) = grid.dimensions();
-  let padding = config.border_padding as i32;
+  let padding = padding(config);
+  let mut changed = false;
 
   // Create a copy to read from while writing to the original
   let old_grid = grid.clone();
 
-  for y in padding..(height as i32 - padding) {
-    for x in padding..(width as i32 - padding) {
+  for y in padding..(height as i32).saturating_sub(padding) {
+    for x in padding..(width as i32).saturating_sub(padding) {
       let wall_count = count_wall_neighbors(&old_grid, x, y, config.wall_tile);
       let is_wall = old_grid.get(x, y) == config.wall_tile;
 
@@ -204,9 +221,11 @@ fn step(grid: &mut GenerationGrid, config: &CellularConfig) {
         }
       };
 
+      changed |= new_tile != old_grid.get(x, y);
       grid.set(x, y, new_tile);
     }
   }
+  changed
 }
 
 /// Count wall neighbors (8-directional)
@@ -220,13 +239,13 @@ fn count_wall_neighbors(grid: &GenerationGrid, x: i32, y: i32, wall_tile: TileTy
 /// Keep only the largest connected floor region
 fn keep_largest_region(grid: &mut GenerationGrid, config: &CellularConfig) {
   let (width, height) = grid.dimensions();
-  let mut visited = vec![false; (width * height) as usize];
+  let mut visited = vec![false; cell_count(width, height)];
   let mut regions: Vec<Vec<(i32, i32)>> = Vec::new();
 
   // Find all connected floor regions using flood fill
   for y in 0..height as i32 {
     for x in 0..width as i32 {
-      let idx = (y * width as i32 + x) as usize;
+      let idx = y as usize * width as usize + x as usize;
       if !visited[idx] && grid.get(x, y) == config.floor_tile {
         let region = flood_fill(grid, x, y, config.floor_tile, &mut visited, width);
         regions.push(region);
@@ -235,16 +254,14 @@ fn keep_largest_region(grid: &mut GenerationGrid, config: &CellularConfig) {
   }
 
   // Find the largest region
-  if regions.is_empty() {
-    return;
-  }
-
-  let largest_idx = regions
+  let Some(largest_idx) = regions
     .iter()
     .enumerate()
     .max_by_key(|(_, r)| r.len())
     .map(|(i, _)| i)
-    .unwrap();
+  else {
+    return;
+  };
 
   // Convert all non-largest regions to walls
   for (i, region) in regions.iter().enumerate() {
@@ -270,7 +287,7 @@ fn flood_fill(
   queue.push_back((start_x, start_y));
 
   while let Some((x, y)) = queue.pop_front() {
-    let idx = (y * width as i32 + x) as usize;
+    let idx = y as usize * width as usize + x as usize;
 
     if visited[idx] {
       continue;
@@ -285,7 +302,7 @@ fn flood_fill(
 
     // Add 4-directional neighbors
     for (nx, ny, _) in grid.neighbors_4(x, y) {
-      let nidx = (ny * width as i32 + nx) as usize;
+      let nidx = ny as usize * width as usize + nx as usize;
       if !visited[nidx] && grid.get(nx, ny) == target_tile {
         queue.push_back((nx, ny));
       }
@@ -326,12 +343,15 @@ fn add_regions(grid: &mut GenerationGrid, config: &CellularConfig) {
           }
         }
 
-        // Calculate bounds
-        if !region_tiles.is_empty() {
-          let min_x = region_tiles.iter().map(|&(x, _)| x).min().unwrap();
-          let max_x = region_tiles.iter().map(|&(x, _)| x).max().unwrap();
-          let min_y = region_tiles.iter().map(|&(_, y)| y).min().unwrap();
-          let max_y = region_tiles.iter().map(|&(_, y)| y).max().unwrap();
+        // Calculate bounds and centre of mass
+        if let Some(&(first_x, first_y)) = region_tiles.first() {
+          let (mut min_x, mut max_x, mut min_y, mut max_y) = (first_x, first_x, first_y, first_y);
+          let (mut sum_x, mut sum_y) = (0i64, 0i64);
+          for &(x, y) in &region_tiles {
+            (min_x, max_x) = (min_x.min(x), max_x.max(x));
+            (min_y, max_y) = (min_y.min(y), max_y.max(y));
+            (sum_x, sum_y) = (sum_x + i64::from(x), sum_y + i64::from(y));
+          }
 
           let bounds = GridRect::new(
             min_x,
@@ -340,11 +360,9 @@ fn add_regions(grid: &mut GenerationGrid, config: &CellularConfig) {
             (max_y - min_y + 1) as u32,
           );
 
-          // Calculate center of mass
-          let cx: i32 =
-            region_tiles.iter().map(|&(x, _)| x).sum::<i32>() / region_tiles.len() as i32;
-          let cy: i32 =
-            region_tiles.iter().map(|&(_, y)| y).sum::<i32>() / region_tiles.len() as i32;
+          // The mean of i32 values is an i32
+          let count = region_tiles.len() as i64;
+          let (cx, cy) = ((sum_x / count) as i32, (sum_y / count) as i32);
 
           grid.add_region_with_center(bounds, (cx, cy), RegionType::Room);
         }
@@ -355,9 +373,7 @@ fn add_regions(grid: &mut GenerationGrid, config: &CellularConfig) {
 
 /// Apply cellular automata rules to an existing grid
 pub fn apply_to_grid(grid: &mut GenerationGrid, config: &CellularConfig, _rng: &mut SeededRng) {
-  for _ in 0..config.iterations {
-    step(grid, config);
-  }
+  run_steps(grid, config);
 
   if config.keep_largest_only {
     keep_largest_region(grid, config);

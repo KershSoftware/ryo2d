@@ -3,7 +3,7 @@
 //! Allows chaining multiple generation algorithms together.
 
 use super::config::{SeededRng, TileType};
-use super::grid::{GenerationGrid, GenerationResult};
+use super::grid::{GenerationGrid, GenerationResult, cell_count};
 use super::{bsp, cellular, mst, noise, poisson, random_walk, wfc};
 // The web has no std clock: `std::time::Instant::now` panics there
 use web_time::Instant;
@@ -153,7 +153,7 @@ impl ProcgenBuilder {
           algorithm_name = String::from("Noise");
         }
         GenerationStep::RandomWalk(config) => {
-          if grid.count_type(TileType::Empty) == (self.width * self.height) as usize {
+          if grid.count_type(TileType::Empty) == cell_count(self.width, self.height) {
             // Grid is empty, generate from scratch
             grid = random_walk::generate(self.width, self.height, &config, &mut rng);
           } else {
@@ -195,11 +195,15 @@ impl ProcgenBuilder {
 
 fn apply_border(grid: &mut GenerationGrid, tile: TileType, thickness: u32) {
   let (width, height) = grid.dimensions();
-  let t = thickness as i32;
+  let t = i32::try_from(thickness).unwrap_or(i32::MAX);
 
   for y in 0..height as i32 {
     for x in 0..width as i32 {
-      if x < t || y < t || x >= width as i32 - t || y >= height as i32 - t {
+      if x < t
+        || y < t
+        || x >= (width as i32).saturating_sub(t)
+        || y >= (height as i32).saturating_sub(t)
+      {
         grid.set(x, y, tile);
       }
     }

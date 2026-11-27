@@ -211,12 +211,16 @@ impl BspNode {
 }
 
 /// Generate a dungeon using BSP
+///
+/// A largest room size below the smallest is raised to the smallest, and a
+/// smallest partition of 0 is 1 (so splitting ends).
 pub fn generate(
   width: u32,
   height: u32,
   config: &BspConfig,
   rng: &mut SeededRng,
 ) -> GenerationGrid {
+  let config = &usable_config(config);
   let mut grid = GenerationGrid::filled(width, height, config.wall_tile);
 
   // Build BSP tree
@@ -237,6 +241,29 @@ pub fn generate(
   grid
 }
 
+/// `config` with the values that have no meaning brought to their nearest one
+fn usable_config(config: &BspConfig) -> BspConfig {
+  let mut config = config.clone();
+  if config.max_room_width < config.min_room_width
+    || config.max_room_height < config.min_room_height
+  {
+    ryo2d::warn_once!(
+      "bsp generate: a largest room of {}x{} below the smallest of {}x{} is raised to the smallest",
+      config.max_room_width,
+      config.max_room_height,
+      config.min_room_width,
+      config.min_room_height
+    );
+    config.max_room_width = config.max_room_width.max(config.min_room_width);
+    config.max_room_height = config.max_room_height.max(config.min_room_height);
+  }
+  if config.min_partition_size == 0 {
+    ryo2d::warn_once!("bsp generate: a min_partition_size of 0 is 1");
+    config.min_partition_size = 1;
+  }
+  config
+}
+
 /// Recursively split a BSP node
 fn split_node(node: &mut BspNode, config: &BspConfig, rng: &mut SeededRng, depth: u32) {
   if depth >= config.split_depth {
@@ -246,14 +273,16 @@ fn split_node(node: &mut BspNode, config: &BspConfig, rng: &mut SeededRng, depth
   let bounds = node.bounds;
 
   // Check if partition is too small to split
-  if bounds.width < config.min_partition_size * 2 && bounds.height < config.min_partition_size * 2 {
+  let smallest_to_split = config.min_partition_size.saturating_mul(2);
+  if bounds.width < smallest_to_split && bounds.height < smallest_to_split {
     return;
   }
 
   // Decide split direction based on aspect ratio with some randomness
-  let split_horizontal = if bounds.width > bounds.height * 5 / 4 {
+  let (width, height) = (u64::from(bounds.width), u64::from(bounds.height));
+  let split_horizontal = if width > height * 5 / 4 {
     false // Split vertically if too wide
-  } else if bounds.height > bounds.width * 5 / 4 {
+  } else if height > width * 5 / 4 {
     true // Split horizontally if too tall
   } else {
     rng.gen_bool(0.5)
@@ -345,8 +374,8 @@ fn create_room_in_partition(
   let padding = config.room_padding;
 
   // Available space after padding
-  let available_width = partition.width.saturating_sub(padding * 2);
-  let available_height = partition.height.saturating_sub(padding * 2);
+  let available_width = partition.width.saturating_sub(padding.saturating_mul(2));
+  let available_height = partition.height.saturating_sub(padding.saturating_mul(2));
 
   if available_width < config.min_room_width || available_height < config.min_room_height {
     return None;
@@ -362,8 +391,12 @@ fn create_room_in_partition(
   let max_x = available_width - room_width;
   let max_y = available_height - room_height;
 
-  let room_x = partition.x + padding as i32 + rng.gen_range(0..=max_x) as i32;
-  let room_y = partition.y + padding as i32 + rng.gen_range(0..=max_y) as i32;
+  // Added in i64: with rooms of size 0 a padding can be wider than the partition
+  let place = |start: i32, offset: u32| {
+    (i64::from(start) + i64::from(padding) + i64::from(offset)).clamp(0, i64::from(i32::MAX)) as i32
+  };
+  let room_x = place(partition.x, rng.gen_range(0..=max_x));
+  let room_y = place(partition.y, rng.gen_range(0..=max_y));
 
   Some(GridRect::new(room_x, room_y, room_width, room_height))
 }
@@ -400,23 +433,26 @@ fn draw_corridor(
   y2: i32,
   config: &BspConfig,
 ) {
-  let half_width = config.corridor_width as i32 / 2;
+  // As rectangles, so only the part inside the grid is visited however wide
+  let width = config.corridor_width;
+  let across = |centre: i32| {
+    (i64::from(centre) - i64::from(width / 2)).clamp(i64::from(i32::MIN), i64::from(i32::MAX))
+      as i32
+  };
+  let along = |a: i32, b: i32| {
+    (
+      a.min(b),
+      ((i64::from(a) - i64::from(b)).unsigned_abs() as u32).saturating_add(1),
+    )
+  };
 
   // Horizontal segment
-  let (start_x, end_x) = if x1 <= x2 { (x1, x2) } else { (x2, x1) };
-  for x in start_x..=end_x {
-    for w in -half_width..=(config.corridor_width as i32 - half_width - 1) {
-      grid.set(x, y1 + w, config.floor_tile);
-    }
-  }
+  let (start_x, length_x) = along(x1, x2);
+  grid.fill_rect(start_x, across(y1), length_x, width, config.floor_tile);
 
   // Vertical segment
-  let (start_y, end_y) = if y1 <= y2 { (y1, y2) } else { (y2, y1) };
-  for y in start_y..=end_y {
-    for w in -half_width..=(config.corridor_width as i32 - half_width - 1) {
-      grid.set(x2 + w, y, config.floor_tile);
-    }
-  }
+  let (start_y, length_y) = along(y1, y2);
+  grid.fill_rect(across(x2), start_y, width, length_y, config.floor_tile);
 }
 
 #[cfg(test)]
@@ -502,5 +538,38 @@ mod tests {
 
     // Deeper splits should create more rooms
     assert!(deep_grid.regions().len() >= shallow_grid.regions().len());
+  }
+
+  #[test]
+  fn a_largest_room_below_the_smallest_is_raised_to_it() {
+    let config = BspConfig {
+      min_room_width: 8,
+      min_room_height: 8,
+      max_room_width: 4,
+      max_room_height: 4,
+      ..BspConfig::default()
+    };
+    let mut rng = SeededRng::new(12345);
+    let grid = generate(64, 64, &config, &mut rng);
+    let rooms: Vec<_> = grid
+      .regions()
+      .iter()
+      .filter(|region| region.region_type == RegionType::Room)
+      .collect();
+    assert!(!rooms.is_empty());
+    for room in rooms {
+      assert!(
+        room.bounds.width >= 8 && room.bounds.height >= 8,
+        "{:?}",
+        room.bounds
+      );
+    }
+  }
+
+  #[test]
+  fn a_padding_too_large_to_double_gives_no_rooms() {
+    let config = BspConfig::default().with_room_padding(u32::MAX);
+    let mut rng = SeededRng::new(12345);
+    assert!(generate(64, 64, &config, &mut rng).regions().is_empty());
   }
 }

@@ -5,6 +5,13 @@
 use super::config::{GridRect, TileType};
 use ryo2d::core::navigation::NavigationGrid;
 
+/// The number of cells in a `width` by `height` grid, counted in `usize` so
+/// that a game's sizes cannot wrap the count (on a 32-bit target a count
+/// past `usize::MAX` saturates, and the grid's allocation fails instead).
+pub(crate) fn cell_count(width: u32, height: u32) -> usize {
+  (width as usize).saturating_mul(height as usize)
+}
+
 /// Type of region generated
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegionType {
@@ -81,8 +88,8 @@ impl Region {
 
   /// Calculate distance to another region (center-to-center)
   pub fn distance_to(&self, other: &Region) -> f32 {
-    let dx = (self.center.0 - other.center.0) as f32;
-    let dy = (self.center.1 - other.center.1) as f32;
+    let dx = (i64::from(self.center.0) - i64::from(other.center.0)) as f32;
+    let dy = (i64::from(self.center.1) - i64::from(other.center.1)) as f32;
     (dx * dx + dy * dy).sqrt()
   }
 }
@@ -150,7 +157,7 @@ impl GenerationGrid {
     GenerationGrid {
       width,
       height,
-      tiles: vec![TileType::Empty; (width * height) as usize],
+      tiles: vec![TileType::Empty; cell_count(width, height)],
       regions: Vec::new(),
       connections: Vec::new(),
       next_region_id: 0,
@@ -162,7 +169,7 @@ impl GenerationGrid {
     GenerationGrid {
       width,
       height,
-      tiles: vec![tile; (width * height) as usize],
+      tiles: vec![tile; cell_count(width, height)],
       regions: Vec::new(),
       connections: Vec::new(),
       next_region_id: 0,
@@ -192,7 +199,7 @@ impl GenerationGrid {
   /// Get the tile index for coordinates
   fn tile_index(&self, x: i32, y: i32) -> Option<usize> {
     if self.in_bounds(x, y) {
-      Some((y as u32 * self.width + x as u32) as usize)
+      Some(y as usize * self.width as usize + x as usize)
     } else {
       None
     }
@@ -214,12 +221,31 @@ impl GenerationGrid {
   }
 
   /// Fill a rectangle with a tile type
+  ///
+  /// Only the part inside the grid is visited, however large the rectangle.
   pub fn fill_rect(&mut self, x: i32, y: i32, width: u32, height: u32, tile: TileType) {
-    for dy in 0..height as i32 {
-      for dx in 0..width as i32 {
-        self.set(x + dx, y + dy, tile);
+    let (x_start, x_end) = Self::clamp_span(x, width, self.width);
+    let (y_start, y_end) = Self::clamp_span(y, height, self.height);
+    for cy in y_start..y_end {
+      for cx in x_start..x_end {
+        self.set(cx, cy, tile);
       }
     }
+  }
+
+  /// The cells of `start..start + length` that lie in `0..size`
+  fn clamp_span(start: i32, length: u32, size: u32) -> (i32, i32) {
+    let size = i64::from(size.min(i32::MAX as u32));
+    let from = i64::from(start).clamp(0, size);
+    let to = (i64::from(start) + i64::from(length)).clamp(0, size);
+    (from as i32, to as i32)
+  }
+
+  /// The cells of `a..=b` (in either order) that lie in `0..size`
+  fn clamp_line(a: i32, b: i32, size: u32) -> std::ops::RangeInclusive<i32> {
+    let (start, end) = if a <= b { (a, b) } else { (b, a) };
+    let last = i32::try_from(size).unwrap_or(i32::MAX).saturating_sub(1);
+    start.max(0)..=end.min(last)
   }
 
   /// Fill a GridRect with a tile type
@@ -229,16 +255,14 @@ impl GenerationGrid {
 
   /// Draw a horizontal line
   pub fn line_horizontal(&mut self, x1: i32, x2: i32, y: i32, tile: TileType) {
-    let (start, end) = if x1 <= x2 { (x1, x2) } else { (x2, x1) };
-    for x in start..=end {
+    for x in Self::clamp_line(x1, x2, self.width) {
       self.set(x, y, tile);
     }
   }
 
   /// Draw a vertical line
   pub fn line_vertical(&mut self, x: i32, y1: i32, y2: i32, tile: TileType) {
-    let (start, end) = if y1 <= y2 { (y1, y2) } else { (y2, y1) };
-    for y in start..=end {
+    for y in Self::clamp_line(y1, y2, self.height) {
       self.set(x, y, tile);
     }
   }
@@ -340,8 +364,8 @@ impl GenerationGrid {
   pub fn neighbors_4(&self, x: i32, y: i32) -> impl Iterator<Item = (i32, i32, TileType)> + '_ {
     const DIRS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
     DIRS.into_iter().filter_map(move |(dx, dy)| {
-      let nx = x + dx;
-      let ny = y + dy;
+      let nx = x.checked_add(dx)?;
+      let ny = y.checked_add(dy)?;
       if self.in_bounds(nx, ny) {
         Some((nx, ny, self.get(nx, ny)))
       } else {
@@ -363,8 +387,8 @@ impl GenerationGrid {
       (-1, -1),
     ];
     DIRS.into_iter().filter_map(move |(dx, dy)| {
-      let nx = x + dx;
-      let ny = y + dy;
+      let nx = x.checked_add(dx)?;
+      let ny = y.checked_add(dy)?;
       if self.in_bounds(nx, ny) {
         Some((nx, ny, self.get(nx, ny)))
       } else {
@@ -563,5 +587,10 @@ mod tests {
     // Distance: sqrt((30)^2 + (40)^2) = 50
     let dist = r1.distance_to(&r2);
     assert!((dist - 50.0).abs() < 0.01);
+  }
+
+  #[test]
+  fn a_grid_s_cell_count_does_not_wrap() {
+    assert_eq!(cell_count(65_536, 65_536), 1usize << 32);
   }
 }
