@@ -4,6 +4,23 @@ Small issues found while building each sub-project and left for later: deferred 
 
 Items from 4f on were copied from their execution records. Items from earlier sub-projects come from notes kept at the time, and some may have been fixed since: check before working on one.
 
+## Structure: nothing fails silently
+
+- On the web a failed run is only logged: `run` returns as it hands the loop to the browser, so a failure after that (a lost GPU, a window that cannot be made) has no caller to return to (`src/core/engine/mod.rs`, `finish_run`).
+- The scripted offscreen run (`RYO_HEADLESS`) still calls `process::exit`: with invalid `RYO_*` values (code 2), when a scripted run finishes with failures (code 1), and a windowed capture run that fails (`engine/mod.rs` `run_offscreen`, `engine/window.rs`). `run` returns nothing for them.
+- A parser's error in a loader or a save stays a message with its position, with no type to match on (RON, JSON, XML, base64): only an asset's failed dependency keeps its error as a cause.
+- `AssetError::missing()` finds nothing through a UI file: `UiFileError` keeps each problem as a position and a text, with no slot for a cause.
+- No test checks `missing()` through an LDtk level file, a Tiled template or a tile alignment read: they use the tested helpers (`fail_caused`, `load_dep`).
+- `MemorySource::insert` drops an invalid path with a warning and returns nothing.
+- `Settings::game` (and its mutable twin) on a type that was never registered panics (documented under `# Panics`).
+- A `warn_once!` warns for the first bad value at its call site only; a later, different bad value from the same line is not reported.
+- An engine whose project file failed still opens the audio device and gamepads before `run` returns the error (nothing is written to disk).
+- The warning for a working folder that cannot be read is a plain warning: a process that builds several engines repeats it.
+- An image of up to `u32::MAX` bytes (about 4 GiB) is still allocated when a game asks for one: the limit stops the arithmetic overflowing, not a large allocation.
+- On the web a Poisson request near the 2^28-cell cap may abort on allocation instead of returning no points.
+- A strict rustdoc build (`-D warnings`) fails on three links to private items that are older than this work (the padded tileset docs, `embedded_config_env`).
+- `dev.ps1`'s single-command cases do not exit non-zero when cargo fails, unlike `dev.sh`; `dev.sh`'s coverage commands carry a dead `$?` check; `dev.ps1` was edited for this work and has not been run.
+
 ## Input
 
 - Owner decisions (2026-11-26): the second of the audit's remaining smaller items; "skip questions", so the design follows Unity's Input System, Godot's InputMap and leafwing, and design and plan were approved together, subagent-driven. The owner approved deleting `target/debug` as needed until the merge. Hand-play: "all feels good"; the games and controller demo landed as two commits with their own subjects, kept at the owner's word.

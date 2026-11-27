@@ -2,7 +2,7 @@
 name: ryo-engine-dev
 description: Working on the Ryo2D engine - the frame's phases, module map, resources, public API, crates, the dev_tools build condition, logging in engine code, profiling scopes and testing (the build without tools included).
 metadata:
-  version: 2.13.0
+  version: 2.14.0
 ---
 
 # Ryo2D Engine Developer
@@ -173,6 +173,14 @@ Dependencies point toward the core: nothing in `src/` uses a crate in `crates/`,
 - Games never name `bevy_ecs`; it is re-exported (hidden) only so the derives resolve. New kernel types go through `ecs/kernel.rs`.
 - Rustdoc every public item; it is the API reference. The `ryo-api` skill mirrors the prelude.
 - No `unwrap()` in library code; return `Result` with the module's error type (`error.rs` re-exports them).
+- **A game's values never panic or hang a public function.** Where a value has a nearest meaning, use it (a frame duration of zero becomes the shortest allowed); where it has none, make something that does nothing (an occluder with too few vertices casts no shadow, a generator given no room returns no points). Either way `warn_once!` naming the function and the value. A function that builds data from raw bytes returns a `Result` (`Image::from_rgba`). Only a mistake in a game's set-up that fails the first time the line runs, whatever the player does, may panic, and it says so under `# Panics`.
+
+## Errors
+
+- **A variant keeps its cause as its source**: an error that was at hand is never flattened into a `String`. `Display` says what failed at its own level and does not repeat its source's text. An asset loader that reports another asset's failure uses `AssetError::decode_caused`, so a game can walk the chain (`AssetError::missing()` finds the file that was not found).
+- **Print an error with its causes through `ErrorReport::report()`** (the prelude's trait, on any `std::error::Error`); do not write another copy, and do not build a message from `{error}` where the error can have a source.
+- **`Engine::run` returns the first failure and logs it once**; code that ends a run calls `Engine::fail`, which keeps the first failure and logs a later one as a warning. `EngineError`'s `Debug` is its report, so a `main` that returns `EngineResult<()>` prints the chain with no code of its own.
+- A parser's error (RON, JSON, XML) may stay a message with its position: its text is the whole story.
 
 ## Adding a Component or System
 
@@ -199,13 +207,13 @@ See `ryo-ecs-internals` and `src/core/systems/AGENTS.md`. In short: derive `Comp
 ```bash
 ./dev.sh check            # engine + every example
 ./dev.sh lint             # clippy, tests included
-./dev.sh test             # unit + integration (test:unit, test:integration, test:e2e, test:all)
+./dev.sh test             # every test in the workspace (test:unit, test:integration, test:e2e; test:all adds the release build without tools)
 ./dev.sh <example>        # run an example (-d dev mode, -p profiler, -r release)
 ./dev.sh demos:tour       # capture every demo page
 ./dev.sh coverage         # coverage reports
 ```
 
-`./dev.ps1` is the Windows twin. Before finishing: `cargo check`, `cargo clippy`, `cargo test`, and the e2e suite for rendering changes.
+`./dev.ps1` is the Windows twin. `./dev.sh test` runs every test in the workspace, the e2e suite included; the ignored tests (timings and clipboard) are in no command and run by hand, by name (`cargo test -p ryo2d --lib --release -- --ignored <name>`). Before finishing: `cargo check`, `cargo clippy` and `./dev.sh test`.
 
 ## Developer Tools: the `dev_tools` Condition
 
