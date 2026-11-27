@@ -6,6 +6,23 @@ Items from 4f on were copied from their execution records. Items from earlier su
 
 ## Structure: nothing fails silently
 
+- Owner decisions (2026-11-26 to 2026-11-27): the third of the audit's remaining smaller items, split into four parts that merge one at a time (failures that surface; one shape for the scene context and the engine; a public surface that is meant; files where you look for them), each with its own plan and approval; "skip questions", so the design follows a professional engine, and the design and the first part's plan were approved together, subagent-driven. The owner approved deleting `target/debug` as needed until the merge (it was cleared four times). Merged with the asset watcher's tests unverified (see below).
+- Rulings the owner may revisit:
+  - **`./dev test:all` leaves the ignored tests out**: all 22 are hand-run release timings or tests that write to the system clipboard, none GPU-only; the design's "adds the ignored tests" was reworded.
+  - **A working folder that cannot be read does not stop a run** on any target (the engine goes on with no project file, with one warning natively): only a `Ryo.toml` that cannot be read or parsed stops it. Without this every web build failed to start, since the web has no working folder.
+  - **`run` returns the first failure only**; a later one is logged as a warning.
+  - **The solid and scaled image constructors and `LightOccluder2D::circle` joined the rule for a game's values**: an image's bytes are limited to `u32::MAX` (above it the constructors give the empty image, and `from_rgba` an error), and a circle has 4 to 1,024 segments.
+  - **Poisson sampling's lookup grid is capped at 2^28 cells** (the plan's 2^24 refused valid sizes).
+  - **Animation steps compare exactly as before**: a tolerance added during the work, so that summed steps reach a frame's end rounding misses by a hair, was taken out, since it changed when ordinary animations advance.
+  - **A fade or slide of zero length acts at once**, as `Transition::None` does (it used to land a frame late, and a zero-length fade flashed its colour for a frame).
+  - **Each engine set type is declared with its list by one macro** (`engine_set_enum!`), and `against_game` places every `FixedSet` exhaustively: the plan's hand-kept list could still miss a new set.
+  - **The tile-edit warning is once for each distinct mistake**, keyed by its text and not by the map, so the same misspelt layer on two maps warns once; a map that has not finished spawning does not warn.
+  - **A BSP `min_partition_size` of 0 is 1** (with 0 a 1x1 partition kept splitting to `split_depth` and overflowed the stack), which changes output for that one value.
+  - **A report keeps a cause's own lines** (the TOML parser's snippet for a `Ryo.toml` mistake); the design's "on one line" was loosened.
+  - **Left as they were**: a scene change asked for while a transition runs is still ignored; no bench was run for this part (the one hot-path change found, an animation step summing every frame's duration, was fixed).
+- Not hand-checked at merge: the web build in a browser (the web's start-up and its GPU fault message were verified by reading wgpu's and std's source and by native tests of code that is the same on every target); `dev.ps1` on Windows; the asset watcher's timing tests and the engine's hot-reload test, which failed alone on the merged tree and identically on main (10 passed, 9 failed on both) while macOS's `fseventsd` sat at about 100% CPU for hours: rerun them after it is restarted.
+- On the web a GPU out-of-memory fault reports `the GPU ran out of memory: <WebGPU Error>`: wgpu gives no description for it, so the placeholder shows as its cause (`graphics/gpu_error.rs`).
+- A GPU validation or internal fault with an empty description and a real source would print only its kind (`gpu_error.rs`, `unchained_description`); wgpu never builds one.
 - On the web a failed run is only logged: `run` returns as it hands the loop to the browser, so a failure after that (a lost GPU, a window that cannot be made) has no caller to return to (`src/core/engine/mod.rs`, `finish_run`).
 - The scripted offscreen run (`RYO_HEADLESS`) still calls `process::exit`: with invalid `RYO_*` values (code 2), when a scripted run finishes with failures (code 1), and a windowed capture run that fails (`engine/mod.rs` `run_offscreen`, `engine/window.rs`). `run` returns nothing for them.
 - A parser's error in a loader or a save stays a message with its position, with no type to match on (RON, JSON, XML, base64): only an asset's failed dependency keeps its error as a cause.
