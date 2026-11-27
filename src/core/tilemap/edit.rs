@@ -69,6 +69,34 @@ pub(crate) fn layer_entity(world: &World, map: Entity, layer: LayerRef<'_>) -> O
   }
 }
 
+/// What to say when an edit names a map or layer that is not there, as the
+/// game named it, or `None` when both are. A map that has not landed yet
+/// (a `MapRoot` whose layers are not in) is the ordinary first frames of a
+/// map just asked for, not a mistake: `None` too
+pub(crate) fn unknown_target(world: &World, map: Entity, layer: LayerRef<'_>) -> Option<String> {
+  if layer_entity(world, map, layer).is_some() {
+    return None;
+  }
+  if world.get::<MapLayers>(map).is_none() {
+    return if world.get::<MapRoot>(map).is_some() {
+      None
+    } else {
+      Some("this entity is not a spawned map".to_owned())
+    };
+  }
+  Some(match layer {
+    LayerRef::Name(name) => format!("no layer \"{name}\" on this map"),
+    LayerRef::Index(index) => format!("no layer {index} on this map"),
+  })
+}
+
+/// Warns once (a call site) when an edit's map or layer is not there
+pub(crate) fn warn_unknown_target(world: &World, map: Entity, layer: LayerRef<'_>) {
+  if let Some(why) = unknown_target(world, map, layer) {
+    crate::warn_once!("tile edit: {why}: nothing changed");
+  }
+}
+
 /// The sub-layers of `map`'s layer entity `layer` (an LDtk layer's stacked,
 /// offset and translucent tiles), which are part of it: empty for every
 /// other layer, without allocating
@@ -293,11 +321,12 @@ fn set_cell(
 pub(crate) fn set_tile(
   world: &mut World,
   map: Entity,
-  layer: LayerRef<'_>,
+  layer_ref: LayerRef<'_>,
   cell: IVec2,
   tile: Option<Tile>,
 ) -> bool {
-  let Some((layer, bounds)) = tile_layer_bounds(world, map, layer) else {
+  let Some((layer, bounds)) = tile_layer_bounds(world, map, layer_ref) else {
+    warn_unknown_target(world, map, layer_ref);
     return false;
   };
   if bounds.is_some_and(|bounds| !bounds.contains(cell)) {
@@ -349,12 +378,13 @@ fn per_resident_chunk(
 pub(crate) fn fill(
   world: &mut World,
   map: Entity,
-  layer: LayerRef<'_>,
+  layer_ref: LayerRef<'_>,
   min: IVec2,
   max: IVec2,
   tile: Option<Tile>,
 ) -> usize {
-  let Some((layer, bounds)) = tile_layer_bounds(world, map, layer) else {
+  let Some((layer, bounds)) = tile_layer_bounds(world, map, layer_ref) else {
+    warn_unknown_target(world, map, layer_ref);
     return 0;
   };
   if bounds.is_none() && min.cmple(max).all() {
@@ -508,6 +538,7 @@ pub(crate) fn fill_intgrid(
   value: i32,
 ) -> usize {
   let Some(entity) = layer_entity(world, map, layer) else {
+    warn_unknown_target(world, map, layer);
     return 0;
   };
   let unbounded = world
@@ -715,4 +746,88 @@ pub(crate) fn floor_cell_at_world(
     }
   }
   None
+}
+
+#[cfg(test)]
+mod tests {
+  use std::sync::Arc;
+
+  use glam::UVec2;
+
+  use super::*;
+  use crate::core::asset::Assets;
+  use crate::core::tilemap::test_util::MapWorld;
+  use crate::core::tilemap::{TileMap, Tileset, TilesetImage, TilesetSource};
+
+  #[test]
+  fn an_edit_to_a_layer_that_is_not_there_says_which() {
+    let mut set = Tileset::new("plain", UVec2::splat(16), TilesetImage::Collection);
+    set.tile_count = 16;
+    let mut tilemap = TileMap::new(UVec2::splat(4), UVec2::splat(16));
+    tilemap.add_tileset(TilesetSource::Embedded(Arc::new(set)));
+    tilemap.add_tile_layer("Ground");
+    let mut maps = MapWorld::new();
+    let handle = maps.world.resource_mut::<Assets<TileMap>>().add(tilemap);
+    let map = maps.spawn(MapRoot::new(handle));
+    let not_a_map = maps.world.spawn_empty().id();
+    let world = &mut maps.world;
+    let tile = Tile::new(0, 1);
+
+    assert_eq!(unknown_target(world, map, "Ground".into()), None);
+    assert_eq!(
+      unknown_target(world, map, "Grund".into()).as_deref(),
+      Some("no layer \"Grund\" on this map")
+    );
+    assert_eq!(
+      unknown_target(world, map, 7usize.into()).as_deref(),
+      Some("no layer 7 on this map")
+    );
+    assert_eq!(
+      unknown_target(world, not_a_map, "Ground".into()).as_deref(),
+      Some("this entity is not a spawned map")
+    );
+    // A map still landing is not a mistake: its layers come in a frame or two
+    let later = world
+      .resource_mut::<Assets<TileMap>>()
+      .add(TileMap::new(UVec2::ONE, UVec2::splat(16)));
+    let pending = world.spawn(MapRoot::new(later)).id();
+    assert_eq!(unknown_target(world, pending, "Ground".into()), None);
+    // and the edits still change nothing
+    assert!(!set_tile(
+      world,
+      map,
+      "Grund".into(),
+      IVec2::ZERO,
+      Some(tile)
+    ));
+    assert!(!set_tile(
+      world,
+      not_a_map,
+      "Ground".into(),
+      IVec2::ZERO,
+      Some(tile)
+    ));
+    assert_eq!(
+      fill(
+        world,
+        map,
+        7usize.into(),
+        IVec2::ZERO,
+        IVec2::ONE,
+        Some(tile)
+      ),
+      0
+    );
+    assert_eq!(
+      fill_intgrid(world, map, "Grund".into(), IVec2::ZERO, IVec2::ONE, 1),
+      0
+    );
+    assert!(set_tile(
+      world,
+      map,
+      "Ground".into(),
+      IVec2::ZERO,
+      Some(tile)
+    ));
+  }
 }

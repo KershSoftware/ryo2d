@@ -518,9 +518,11 @@ impl Line2D {
       total += (dx * dx + dy * dy).sqrt();
     }
 
-    if self.closed && self.points.len() > 2 {
-      let first = self.points.first().unwrap();
-      let last = self.points.last().unwrap();
+    if let (true, Some(first), Some(last)) = (
+      self.closed && self.points.len() > 2,
+      self.points.first(),
+      self.points.last(),
+    ) {
       let dx = first.x - last.x;
       let dy = first.y - last.y;
       total += (dx * dx + dy * dy).sqrt();

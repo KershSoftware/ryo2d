@@ -903,10 +903,12 @@ impl Console {
     if input.key_pressed(KeyCode::ArrowUp) && !self.command_history.is_empty() {
       match self.history_index {
         None => {
-          // Start browsing history
-          self.saved_input = self.input_buffer.clone();
-          self.history_index = Some(self.command_history.len() - 1);
-          self.input_buffer = self.command_history.last().unwrap().clone();
+          // Start browsing history, at the latest command
+          if let Some(latest) = self.command_history.last() {
+            self.saved_input = self.input_buffer.clone();
+            self.history_index = Some(self.command_history.len() - 1);
+            self.input_buffer = latest.clone();
+          }
         }
         Some(idx) if idx > 0 => {
           // Move up in history

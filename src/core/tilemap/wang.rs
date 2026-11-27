@@ -752,6 +752,7 @@ pub(crate) fn set_terrain(
   color: Option<&str>,
 ) -> bool {
   let Some(entity) = edit::layer_entity(world, map, layer) else {
+    edit::warn_unknown_target(world, map, layer);
     return false;
   };
   let Some((bounds, lattice)) = world

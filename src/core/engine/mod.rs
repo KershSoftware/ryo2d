@@ -2337,6 +2337,11 @@ impl EngineBuilder {
   /// offscreen, each step taking at least its share of a second when
   /// `RYO_HEADLESS_HZ` is set. With any of those variables set, the log
   /// goes to stderr in every build.
+  ///
+  /// # Panics
+  ///
+  /// When no start scene was given: call [`start_scene`](Self::start_scene)
+  /// before `build`
   pub fn build(self) -> Engine {
     // A scripted run shows its log in every build, before it says anything
     // about its variables

@@ -801,8 +801,12 @@ impl PostProcessPipeline {
           .write(device, queue, bytemuck::bytes_of(&params))
       };
 
-      // Get the pipeline (guaranteed to exist after ensure_pipeline_exists)
-      let pipeline = self.get_pipeline(effect);
+      // The pipeline was built above; an effect without one is skipped before
+      // the buffers swap, so the effects after it read what this one would have
+      let Some(pipeline) = self.get_pipeline(effect) else {
+        crate::warn_once!("post-process: an effect has no pipeline, so it is skipped");
+        continue;
+      };
 
       // Create bind group for this pass
       let (input_view, output_view) = if use_a_as_input {
@@ -1096,32 +1100,22 @@ impl PostProcessPipeline {
     }
   }
 
-  /// Get the pipeline for an effect (must already exist)
-  fn get_pipeline(&self, effect: &PostProcessEffect) -> &wgpu::RenderPipeline {
-    match effect {
-      PostProcessEffect::Fade { .. } => &self.fade_pipeline.as_ref().unwrap().pipeline,
-      PostProcessEffect::ColorTint { .. } => &self.color_tint_pipeline.as_ref().unwrap().pipeline,
-      PostProcessEffect::Vignette { .. } => &self.vignette_pipeline.as_ref().unwrap().pipeline,
-      PostProcessEffect::ScreenFlash { .. } => {
-        &self.screen_flash_pipeline.as_ref().unwrap().pipeline
-      }
-      PostProcessEffect::Crt { .. } => &self.crt_pipeline.as_ref().unwrap().pipeline,
-      PostProcessEffect::ChromaticAberration { .. } => {
-        &self
-          .chromatic_aberration_pipeline
-          .as_ref()
-          .unwrap()
-          .pipeline
-      }
-      PostProcessEffect::GodRays { .. } => &self.god_rays_pipeline.as_ref().unwrap().pipeline,
-      PostProcessEffect::AmbientOcclusion { .. } => {
-        &self.ambient_occlusion_pipeline.as_ref().unwrap().pipeline
-      }
-      // Bloom uses multi-pass rendering and is handled by apply_bloom_effect()
-      PostProcessEffect::Bloom { .. } => {
-        unreachable!("Bloom uses apply_bloom_effect(), not get_pipeline()")
-      }
-    }
+  /// The pipeline for an effect, which `ensure_pipeline_exists` builds before
+  /// a chain draws; `None` for bloom, which draws in passes of its own
+  /// (`apply_bloom_effect`), and for an effect whose pipeline is not there
+  fn get_pipeline(&self, effect: &PostProcessEffect) -> Option<&wgpu::RenderPipeline> {
+    let pipeline = match effect {
+      PostProcessEffect::Fade { .. } => self.fade_pipeline.as_ref(),
+      PostProcessEffect::ColorTint { .. } => self.color_tint_pipeline.as_ref(),
+      PostProcessEffect::Vignette { .. } => self.vignette_pipeline.as_ref(),
+      PostProcessEffect::ScreenFlash { .. } => self.screen_flash_pipeline.as_ref(),
+      PostProcessEffect::Crt { .. } => self.crt_pipeline.as_ref(),
+      PostProcessEffect::ChromaticAberration { .. } => self.chromatic_aberration_pipeline.as_ref(),
+      PostProcessEffect::GodRays { .. } => self.god_rays_pipeline.as_ref(),
+      PostProcessEffect::AmbientOcclusion { .. } => self.ambient_occlusion_pipeline.as_ref(),
+      PostProcessEffect::Bloom { .. } => None,
+    };
+    pipeline.map(|built| &built.pipeline)
   }
 
   /// Create a render pipeline for an effect shader
