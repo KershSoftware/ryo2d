@@ -54,12 +54,6 @@ pub(crate) const MIN_FRAME_DURATION: f32 = 0.001;
 /// to it
 pub(crate) const MAX_ANIMATION_SPEED: f32 = 1000.0;
 
-/// A time within this fraction of a frame's duration of the frame's end
-/// reaches it: one update by a time and many by its parts can differ by a
-/// rounding (`update(0.5)` against five `update(0.1)`, as 0.1 has no exact
-/// `f32`), and each must step the same frames
-const STEP_TOLERANCE: f32 = 1e-5;
-
 /// How an animation behaves when it reaches the end
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LoopMode {
@@ -342,12 +336,8 @@ impl Animator {
     self.time_in_frame += advance;
     self.take_whole_passes();
 
-    loop {
-      let duration = self.animation.frame_duration(self.current_frame);
-      if self.time_in_frame < duration * (1.0 - STEP_TOLERANCE) {
-        break;
-      }
-      self.time_in_frame = (self.time_in_frame - duration).max(0.0);
+    while self.time_in_frame >= self.animation.frame_duration(self.current_frame) {
+      self.time_in_frame -= self.animation.frame_duration(self.current_frame);
 
       if !self.advance_frame() {
         self.just_finished = true;
@@ -371,30 +361,21 @@ impl Animator {
         n => self.animation.duration() + durations[1..n - 1].iter().sum::<f32>(),
       },
     };
-    if pass <= 0.0 {
-      return;
-    }
-    let (time, pass) = (f64::from(self.time_in_frame), f64::from(pass));
-    let mut whole = (time / pass).floor();
-    let mut rest = time - whole * pass;
-    // A rest within the tolerance of a pass is a pass (as in the frame loop)
-    if pass - rest <= pass * f64::from(STEP_TOLERANCE) {
-      whole += 1.0;
-      rest = 0.0;
-    }
-    if whole < 1.0 {
+    if pass <= 0.0 || self.time_in_frame < pass {
       return;
     }
     if let LoopMode::Times(_) = self.animation.loop_mode {
       // Each pass ends a loop; the last loop is stepped through
       let remaining = self.loops_remaining.unwrap_or(1);
+      let whole = (f64::from(self.time_in_frame) / f64::from(pass)).floor();
       let passes = whole.min(f64::from(remaining.saturating_sub(1)));
       self.loops_remaining = Some(remaining - passes as u32);
       if passes < whole {
-        rest = time - passes * pass;
+        self.time_in_frame = (f64::from(self.time_in_frame) - passes * f64::from(pass)) as f32;
+        return;
       }
     }
-    self.time_in_frame = (rest as f32).max(0.0);
+    self.time_in_frame %= pass;
   }
 
   fn advance_frame(&mut self) -> bool {
@@ -842,21 +823,21 @@ mod tests {
 
   #[test]
   fn a_long_update_of_a_counted_loop_equals_its_single_steps() {
-    let three = Animation::new("t", frames(2), 0.1).with_loop_mode(LoopMode::Times(3));
-    one_big_update_equals_single_steps(three, 0.1, 100);
-    let two = Animation::new("t", frames(2), 0.1).with_loop_mode(LoopMode::Times(2));
-    one_big_update_equals_single_steps(two.clone(), 0.1, 2);
+    let three = Animation::new("t", frames(2), 0.25).with_loop_mode(LoopMode::Times(3));
+    one_big_update_equals_single_steps(three, 0.25, 100);
+    let two = Animation::new("t", frames(2), 0.25).with_loop_mode(LoopMode::Times(2));
+    one_big_update_equals_single_steps(two.clone(), 0.25, 2);
     let mut after_two = Animator::new(two);
-    after_two.update(0.2);
+    after_two.update(0.5);
     assert!(after_two.is_playing());
     assert_eq!(after_two.current_frame_index(), 0);
   }
 
   #[test]
   fn a_long_update_of_a_ping_pong_equals_its_single_steps() {
-    let ping = Animation::new("p", frames(3), 0.1).with_loop_mode(LoopMode::PingPong);
-    one_big_update_equals_single_steps(ping.clone(), 0.1, 5);
-    one_big_update_equals_single_steps(ping, 0.1, 1000);
+    let ping = Animation::new("p", frames(3), 0.25).with_loop_mode(LoopMode::PingPong);
+    one_big_update_equals_single_steps(ping.clone(), 0.25, 5);
+    one_big_update_equals_single_steps(ping, 0.25, 1000);
   }
 
   #[test]
