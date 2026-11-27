@@ -3441,15 +3441,77 @@ mod failures {
     let mut engine = builder().build_headless();
     engine.fail(EngineError::Project(read_error()));
     engine.fail(EngineError::Project(read_error()));
-    let lines = log
-      .records()
-      .into_iter()
-      .filter(|record| {
-        record.level == log::Level::Error
-          && record.message.contains("could not read Ryo.toml: denied")
-      })
-      .count();
-    assert_eq!(lines, 1, "{:#?}", log.warnings_and_errors());
+    let at = |level: log::Level| {
+      log
+        .records()
+        .into_iter()
+        .filter(|record| {
+          record.level == level && record.message.contains("could not read Ryo.toml: denied")
+        })
+        .count()
+    };
+    assert_eq!(at(log::Level::Error), 1, "{:#?}", log.warnings_and_errors());
+    // The later one is a warning that follows the first, not a second error
+    assert_eq!(at(log::Level::Warn), 1, "{:#?}", log.warnings_and_errors());
+    assert_eq!(
+      log.containing_all(&["after the run had already failed", "denied"]),
+      1,
+      "{:#?}",
+      log.warnings_and_errors()
+    );
+  }
+
+  fn folder_gone() -> ProjectError {
+    ProjectError::CurrentDir(std::io::Error::other("gone"))
+  }
+
+  #[test]
+  fn a_working_folder_that_cannot_be_read_does_not_stop_the_run() {
+    let mut engine = builder().discovered(Err(folder_gone())).build_headless();
+    assert!(engine.finish_run().is_ok());
+    // Its storage is a build's with no Ryo.toml, not forced into memory
+    let resolved = builder()
+      .discovered(Err(folder_gone()))
+      .resolve_discovered(false);
+    assert!(resolved.project_error.is_none());
+    assert!(resolved.memory_saves.is_none());
+    assert_eq!(resolved.hot_reload, cfg!(debug_assertions));
+  }
+
+  #[test]
+  fn a_compiled_in_project_file_is_used_when_the_working_folder_cannot_be_read() {
+    let resolved = builder()
+      .discovered(Err(folder_gone()))
+      .project(ProjectFile::from_toml(
+        "[project]\ntitle = \"Folderless\"\n",
+      ))
+      .resolve_discovered(true);
+    assert_eq!(resolved.config.title, "Folderless");
+    let mut engine = builder()
+      .discovered(Err(folder_gone()))
+      .project(ProjectFile::from_toml("title = \n"))
+      .build_headless();
+    assert!(matches!(
+      engine.finish_run(),
+      Err(EngineError::Project(ProjectError::Parse { .. }))
+    ));
+  }
+
+  #[test]
+  fn a_compiled_in_project_file_with_a_wrong_value_still_loads() {
+    for text in [
+      "",
+      "# only a comment\n",
+      "title = 5\n",
+      "no_such_key = true\n",
+    ] {
+      assert!(ProjectFile::from_toml(text).read().is_ok(), "{text:?}");
+      let resolved = builder()
+        .project(ProjectFile::from_toml(text))
+        .resolve_in(None, true);
+      let mut engine = Engine::new(resolved, true);
+      assert!(engine.finish_run().is_ok(), "{text:?}");
+    }
   }
 
   #[test]
@@ -3486,11 +3548,15 @@ mod failures {
       .discovered(Err(parse_error()))
       .resolve_discovered(false);
     assert!(resolved.memory_saves.is_some());
-    // A windowed build of a project that loads keeps its saves on disk
+    // No asset watcher either, as a headless build has none
+    assert!(!resolved.hot_reload);
+    // A windowed build of a project that loads keeps its saves on disk, and
+    // watches its assets in a debug build
     let dir = tempfile::tempdir().unwrap();
     let resolved = builder()
       .discovered(Workspace::from_path(dir.path()))
       .resolve_discovered(false);
     assert!(resolved.memory_saves.is_none());
+    assert_eq!(resolved.hot_reload, cfg!(debug_assertions));
   }
 }

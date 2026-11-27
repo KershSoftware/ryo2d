@@ -1047,9 +1047,13 @@ impl Engine {
   }
 
   /// Keeps the first failure of the run and writes its report to the log
-  /// once; a failure after the first is dropped (the run is already ending)
+  /// once, as an error; a failure after the first is not kept, and is logged
+  /// as a warning that follows it (the run is already ending)
   pub(crate) fn fail(&mut self, error: EngineError) {
     if self.exit_error.is_some() {
+      crate::core::logging::in_scope(self.log_scope, || {
+        log::warn!("after the run had already failed: {}", error.report());
+      });
       return;
     }
     crate::core::logging::in_scope(self.log_scope, || log::error!("{}", error.report()));
@@ -2376,8 +2380,10 @@ impl EngineBuilder {
   }
 
   /// [`resolve`](Self::resolve) against the project discovery finds. A
-  /// project that could not be used resolves with no project files, and
-  /// the error is kept for `run` to return.
+  /// project file that could not be read or parsed resolves with no project
+  /// files, and the error is kept for `run` to return. A working folder that
+  /// cannot be read (always so on the web) is no project: the compiled-in
+  /// file decides, as it does with no Ryo.toml.
   fn resolve_discovered(mut self, headless: bool) -> ResolvedBuild {
     #[cfg(test)]
     let found = self
@@ -2388,6 +2394,16 @@ impl EngineBuilder {
     let found = crate::core::config::Workspace::discover();
     match found {
       Ok(workspace) => self.resolve_in(Some(&workspace), headless),
+      Err(crate::core::config::ProjectError::CurrentDir(error)) => {
+        // The web has no working folder to read
+        if !cfg!(target_arch = "wasm32") {
+          log::warn!(
+            "{}; running without a Ryo.toml",
+            crate::core::config::ProjectError::CurrentDir(error).report()
+          );
+        }
+        self.resolve_in(None, headless)
+      }
       Err(error) => {
         self.project_error = Some(error);
         self.resolve_in(None, headless)
@@ -2550,9 +2566,10 @@ impl EngineBuilder {
       saved_bindings,
       workspace: workspace.cloned(),
       asset_source: self.asset_source,
+      // No watcher for a headless build, or a project that could not be used
       hot_reload: self
         .hot_reload
-        .unwrap_or(cfg!(debug_assertions) && !headless),
+        .unwrap_or(cfg!(debug_assertions) && !headless && project_error.is_none()),
       saves,
       memory_saves,
       project_error,

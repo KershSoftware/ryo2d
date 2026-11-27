@@ -111,7 +111,7 @@ fn main() -> EngineResult<()> {
 }
 ```
 
-`run` returns when the game quits or the window closes. If something ended the run instead (a `Ryo.toml` that cannot be read or is not TOML, the window, the GPU), `run` returns that failure and `main` prints it with its causes (`Error: Ryo.toml is not valid TOML: ` and the parser's line, column and reason) and exits with code 1; the log has the same line. A broken `Ryo.toml` stops the game before its window opens, so it never runs on defaults the project did not mean.
+`run` returns when the game quits or the window closes. If something ended the run instead (a `Ryo.toml` that cannot be read or is not TOML, the window, the GPU), `run` returns that failure and `main` prints it with its causes (`Error: Ryo.toml is not valid TOML: ` and the parser's line, column and reason) and exits with code 1. The engine's log holds the same line, so a build that shows its log on the terminal (`ryo2d dev`, `ryo2d run`) shows the failure twice. A broken `Ryo.toml` stops the game before its window opens, so it never runs on defaults the project did not mean.
 
 ## The Scene Trait
 
