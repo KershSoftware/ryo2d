@@ -3038,6 +3038,24 @@ mod tests {
   }
 
   #[test]
+  fn a_fade_of_the_longest_duration_does_not_panic() {
+    let fade = Transition::fade(Duration::MAX);
+    assert_eq!(fade.duration(), Duration::MAX);
+    assert!(!fade.takes_no_time());
+    let log: Shared = Arc::default();
+    let mut world = world();
+    let mut m = SceneManager::with_scene(rec(&log, "a"));
+    m.enter_initial(&mut world);
+    assert!(m.handle_action(SceneAction::SwitchWith(rec(&log, "b"), fade), &mut world));
+    m.update_transition(0.02, &mut world);
+    assert!(m.is_transitioning());
+    assert!(
+      m.transition_progress()
+        .is_some_and(|progress| progress < 1.0)
+    );
+  }
+
+  #[test]
   fn a_pop_with_no_transition_still_returns_its_data() {
     let with_none = outcome(
       |_, _, _| {},

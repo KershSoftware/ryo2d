@@ -181,28 +181,52 @@ fn padding(config: &CellularConfig) -> i32 {
 }
 
 /// Run `config.iterations` steps, ending early once a step changes nothing
-/// (every later step would change nothing too)
+/// (every later step would change nothing too) or gives back the grid of two
+/// steps before (the two grids alternate from then on, so the steps left
+/// decide which one the full count ends on). The result is always the grid
+/// running every step gives.
 fn run_steps(grid: &mut GenerationGrid, config: &CellularConfig) {
-  for _ in 0..config.iterations {
-    if !step(grid, config) {
+  run_steps_seen(grid, config, |_| {});
+}
+
+/// [`run_steps`], calling `on_step` with the count of steps run after each
+fn run_steps_seen(
+  grid: &mut GenerationGrid,
+  config: &CellularConfig,
+  mut on_step: impl FnMut(u32),
+) {
+  let mut two_before: Option<GenerationGrid> = None;
+  for done in 1..=config.iterations {
+    let before = grid.clone();
+    let changed = step(grid, &before, config);
+    on_step(done);
+    if !changed {
       break;
     }
+    if two_before
+      .as_ref()
+      .is_some_and(|two_before| two_before.same_tiles(grid))
+    {
+      if (config.iterations - done) % 2 == 1 {
+        *grid = before;
+      }
+      break;
+    }
+    two_before = Some(before);
   }
 }
 
-/// Perform one step of the cellular automata simulation, returning whether
-/// any tile changed
-fn step(grid: &mut GenerationGrid, config: &CellularConfig) -> bool {
+/// Perform one step of the cellular automata simulation, reading from
+/// `old_grid` (the grid as it was before the step) and writing to `grid`,
+/// returning whether any tile changed
+fn step(grid: &mut GenerationGrid, old_grid: &GenerationGrid, config: &CellularConfig) -> bool {
   let (width, height) = grid.dimensions();
   let padding = padding(config);
   let mut changed = false;
 
-  // Create a copy to read from while writing to the original
-  let old_grid = grid.clone();
-
   for y in padding..(height as i32).saturating_sub(padding) {
     for x in padding..(width as i32).saturating_sub(padding) {
-      let wall_count = count_wall_neighbors(&old_grid, x, y, config.wall_tile);
+      let wall_count = count_wall_neighbors(old_grid, x, y, config.wall_tile);
       let is_wall = old_grid.get(x, y) == config.wall_tile;
 
       let new_tile = if is_wall {
@@ -479,14 +503,80 @@ mod tests {
     assert!(sparse_floor > dense_floor);
   }
 
+  /// A seeded grid run for `iterations` steps, failing past `limit` steps
+  /// rather than running on
+  fn stepped(config: &CellularConfig, iterations: u32, limit: u32) -> GenerationGrid {
+    let config = CellularConfig {
+      iterations,
+      ..config.clone()
+    };
+    let mut grid = GenerationGrid::new(24, 24);
+    initialize_random(&mut grid, &config, &mut SeededRng::new(12345));
+    run_steps_seen(&mut grid, &config, |done| {
+      assert!(done <= limit, "ran {done} steps; the run is not bounded");
+    });
+    grid
+  }
+
+  /// The same, running every step with no early end
+  fn every_step(config: &CellularConfig, iterations: u32) -> GenerationGrid {
+    let mut grid = GenerationGrid::new(24, 24);
+    initialize_random(&mut grid, config, &mut SeededRng::new(12345));
+    for _ in 0..iterations {
+      let before = grid.clone();
+      step(&mut grid, &before, config);
+    }
+    grid
+  }
+
   #[test]
   fn steps_end_once_the_grid_is_still() {
-    let config = |iterations| CellularConfig {
-      iterations,
-      ..CellularConfig::default()
-    };
-    let settled = generate(32, 32, &config(100), &mut SeededRng::new(12345));
-    let endless = generate(32, 32, &config(u32::MAX), &mut SeededRng::new(12345));
+    let config = CellularConfig::default();
+    let settled = stepped(&config, 100, 100);
+    let endless = stepped(&config, u32::MAX, 1_000);
     assert!(endless.iter().eq(settled.iter()));
+  }
+
+  /// Every floor fills and every wall empties, so each step flips the
+  /// inside of the grid and two grids alternate for ever. The fields are
+  /// public, so a game can set these thresholds
+  fn alternating() -> CellularConfig {
+    CellularConfig {
+      birth_threshold: 0,
+      survival_threshold: 9,
+      ..CellularConfig::default()
+    }
+  }
+
+  #[test]
+  fn steps_end_once_two_grids_alternate() {
+    let config = alternating();
+    let odd = stepped(&config, 3, 3);
+    let endless = stepped(&config, u32::MAX, 1_000);
+    assert!(endless.iter().eq(odd.iter()));
+    let even = stepped(&config, 4, 4);
+    let endless_even = stepped(&config, u32::MAX - 1, 1_000);
+    assert!(endless_even.iter().eq(even.iter()));
+    assert!(!odd.iter().eq(even.iter()), "the grids do alternate");
+  }
+
+  #[test]
+  fn steps_give_the_grid_running_every_step_gives() {
+    let configs = [
+      CellularConfig::default(),
+      CellularConfig::cave_preset(),
+      CellularConfig::maze_preset(),
+      CellularConfig::smooth_cave_preset(),
+      alternating(),
+    ];
+    for config in &configs {
+      for iterations in 0..24 {
+        let ended = stepped(config, iterations, iterations);
+        assert!(
+          ended.iter().eq(every_step(config, iterations).iter()),
+          "{config:?} with {iterations} steps"
+        );
+      }
+    }
   }
 }

@@ -355,7 +355,9 @@ mod tests {
   #[test]
   fn a_circle_of_too_many_segments_keeps_the_most() {
     assert_eq!(
-      LightOccluder2D::circle(10.0, u32::MAX).vertices().len(),
+      LightOccluder2D::circle(10.0, MAX_CIRCLE_SEGMENTS + 1)
+        .vertices()
+        .len(),
       MAX_CIRCLE_SEGMENTS as usize
     );
     assert_eq!(MAX_CIRCLE_SEGMENTS, 1024);

@@ -213,7 +213,8 @@ impl Transition {
   pub fn duration(&self) -> Duration {
     match self {
       Transition::None => Duration::ZERO,
-      Transition::Fade { duration, .. } => *duration * 2, // fade out + fade in
+      // Fade out and fade in; the longest fade's total is the longest duration
+      Transition::Fade { duration, .. } => duration.saturating_mul(2),
       Transition::Slide { duration, .. } => *duration,
     }
   }

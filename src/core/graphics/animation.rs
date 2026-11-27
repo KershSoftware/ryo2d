@@ -351,6 +351,11 @@ impl Animator {
   /// frames left to step through are fewer than a pass: a pass of time
   /// ends on the frame it started on, the loops left of a `Times` aside
   fn take_whole_passes(&mut self) {
+    // A pass is at least the current frame, so a step that ends no frame
+    // holds no pass either; it costs no sum
+    if self.time_in_frame < self.animation.frame_duration(self.current_frame) {
+      return;
+    }
     let durations = &self.animation.frame_durations;
     let pass = match self.animation.loop_mode {
       LoopMode::Once => return,

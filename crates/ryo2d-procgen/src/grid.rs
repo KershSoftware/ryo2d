@@ -340,6 +340,12 @@ impl GenerationGrid {
     &self.connections
   }
 
+  /// Whether `other` holds the same tiles (its regions and connections
+  /// aside)
+  pub(crate) fn same_tiles(&self, other: &GenerationGrid) -> bool {
+    self.width == other.width && self.height == other.height && self.tiles == other.tiles
+  }
+
   /// Iterate over all tiles with their coordinates
   pub fn iter(&self) -> impl Iterator<Item = (i32, i32, TileType)> + '_ {
     (0..self.height).flat_map(move |y| {
