@@ -18,11 +18,11 @@
 #     ./dev.sh check                   - Compilation check (engine + all examples, engine for wasm,
 #                                        the build without tools and its tests, tests/no_tools.rs)
 #     ./dev.sh lint                    - Linting with clippy (engine + all examples, incl. tests; engine for wasm)
-#     ./dev.sh test                    - Run unit + integration tests
-#     ./dev.sh test:unit               - Run unit tests only
-#     ./dev.sh test:integration        - Run integration tests only
-#     ./dev.sh test:e2e                - Run e2e tests (requires GPU)
-#     ./dev.sh test:all                - Run ALL tests (with the build without tools' tests/no_tools.rs)
+#     ./dev.sh test                    - Run every test in the workspace
+#     ./dev.sh test:unit               - Run the engine's unit tests only
+#     ./dev.sh test:integration        - Run the engine's tests/integration only
+#     ./dev.sh test:e2e                - Run tests/e2e (requires GPU)
+#     ./dev.sh test:all                - Run the workspace's tests with the ignored ones that need only a GPU, then the build without tools' tests/no_tools.rs
 #     ./dev.sh coverage                - Unit test coverage (default)
 #     ./dev.sh coverage:unit           - Unit test coverage
 #     ./dev.sh coverage:integration    - Integration test coverage
@@ -504,9 +504,8 @@ case "$COMMAND" in
         cargo clippy -p console-demo --release
         ;;
     test)
-        # Default: run unit tests + integration tests
-        echo -e "${CYAN}Running unit + integration tests...${NC}"
-        cargo test --lib --test integration
+        echo -e "${CYAN}Running every test in the workspace...${NC}"
+        cargo test --workspace --no-fail-fast
         ;;
     test:unit)
         echo -e "${CYAN}Running unit tests only...${NC}"
@@ -521,8 +520,12 @@ case "$COMMAND" in
         cargo test --test e2e -- --include-ignored
         ;;
     test:all)
-        echo -e "${CYAN}Running ALL tests (unit + integration + e2e)...${NC}"
-        cargo test --lib --test integration --test e2e -- --include-ignored
+        # The ignored tests that need only a GPU run; the skipped ones are the
+        # timings and measurements (run in release by hand) and the clipboard tests
+        echo -e "${CYAN}Running every test in the workspace, ignored ones included...${NC}"
+        cargo test --workspace --no-fail-fast --lib --bins --tests -- --include-ignored --skip path_timing --skip line_time_splits_into_vertex_and_fragment --skip one_tile_edit_timing --skip chunk_swap_timing --skip hex_one_tile_edit_timing --skip hex_static_part_counts --skip one_tile_edit_sync_timing --skip a_landed_dense_map_s_steady_frame_timing --skip spawning_a_256_map_adds_under_half_a_millisecond_to_any_frame --skip hex_ring_heavy_edit_timing --skip best_tile_timing_on_a_255_tile_set --skip floors_frame_timing --skip hand_made_chunks_idle_timing --skip crossing_timing --skip reload_timing --skip navigation_window_timing --skip copy_with_selection_copies_to_clipboard --skip copy_without_selection_returns_false --skip cut_removes_selection_and_copies --skip paste_inserts_text_at_cursor --skip paste_replaces_selection --skip paste_converts_newlines_to_spaces
+        # The doc tests run as they are: their ignored examples are not tests
+        cargo test --workspace --no-fail-fast --doc
         # The build without tools: tests/no_tools.rs is empty in a debug build
         cargo test -p ryo2d --release --test no_tools
         ;;
@@ -537,7 +540,7 @@ case "$COMMAND" in
             echo ""
         fi
 
-        cargo llvm-cov --lib --ignore-filename-regex="cli" --html --output-dir target/llvm-cov/unit --open
+        cargo llvm-cov --lib --html --output-dir target/llvm-cov/unit --open
 
         if [[ $? -eq 0 ]]; then
             echo ""
@@ -556,7 +559,7 @@ case "$COMMAND" in
             echo ""
         fi
 
-        cargo llvm-cov --test integration --ignore-filename-regex="cli" --html --output-dir target/llvm-cov/integration --open
+        cargo llvm-cov --test integration --html --output-dir target/llvm-cov/integration --open
 
         if [[ $? -eq 0 ]]; then
             echo ""
@@ -575,7 +578,7 @@ case "$COMMAND" in
             echo ""
         fi
 
-        cargo llvm-cov --lib --test integration --ignore-filename-regex="cli" --html --output-dir target/llvm-cov/all --open
+        cargo llvm-cov --lib --test integration --html --output-dir target/llvm-cov/all --open
 
         if [[ $? -eq 0 ]]; then
             echo ""
@@ -614,11 +617,11 @@ case "$COMMAND" in
         echo "    ./dev.sh check                   - Compilation check (engine + all examples, engine for wasm,"
         echo "                                       the build without tools and its tests, tests/no_tools.rs)"
         echo "    ./dev.sh lint                    - Linting with clippy (engine + all examples, incl. tests; engine for wasm)"
-        echo "    ./dev.sh test                    - Run unit + integration tests (default)"
-        echo "    ./dev.sh test:unit               - Run unit tests only"
-        echo "    ./dev.sh test:integration        - Run integration tests only"
-        echo "    ./dev.sh test:e2e                - Run e2e tests (requires GPU)"
-        echo "    ./dev.sh test:all                - Run ALL tests (with the build without tools' tests/no_tools.rs)"
+        echo "    ./dev.sh test                    - Run every test in the workspace (default)"
+        echo "    ./dev.sh test:unit               - Run the engine's unit tests only"
+        echo "    ./dev.sh test:integration        - Run the engine's tests/integration only"
+        echo "    ./dev.sh test:e2e                - Run tests/e2e (requires GPU)"
+        echo "    ./dev.sh test:all                - Run the workspace's tests with the ignored ones that need only a GPU, then the build without tools' tests/no_tools.rs"
         echo "    ./dev.sh coverage                - Unit test coverage (default)"
         echo "    ./dev.sh coverage:unit           - Unit test coverage"
         echo "    ./dev.sh coverage:integration    - Integration test coverage"

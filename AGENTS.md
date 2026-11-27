@@ -38,7 +38,7 @@ Suggested sources for game assets:
 | `crates/ryo2d-procgen` | Optional procedural generation; games add the crate and `use ryo2d_procgen::prelude::*` |
 | `crates/ryo2d-inventory` | Optional items, inventories, equipment and loot; `use ryo2d_inventory::prelude::*` |
 | `examples/demo-kit`, `examples/demos/*`, `examples/games/*` | The demo shell, feature demos and sample games (workspace members) |
-| `tests/integration`, `tests/e2e` | Integration tests and headless GPU end-to-end tests |
+| `tests/integration`, `tests/e2e` | Integration tests and headless GPU end-to-end tests; the other targets in `tests/` are each a binary of their own: the `*_alloc.rs` guards (a counting global allocator would slow any other test), `skeleton.rs` and `skeleton_reload.rs` (a headless engine with skeletons, and a saved skeleton file reloading), `no_tools.rs` (the build without tools: empty unless run with `--release`), `builder_log.rs` and `virtual_pad_warn.rs` (the log and `warn_once!` fire once per process, so nothing else may run first) |
 | `tests/skill-examples` | Compiles every Rust example in the skills (a workspace member, so `cargo check` and `cargo test --workspace` build it) |
 | `attic/` | Code parked outside the build (the raycaster and its demo); not compiled |
 | `.claude/skills/` | Agent skills; the CLI embeds them straight from here (listed by `crates/ryo2d-cli/build.rs`) |
@@ -60,7 +60,8 @@ Dependencies point toward the core: the optional crates and the CLI depend on `r
 ./dev <example>    # Run specific example (e.g., ./dev breakout)
 ./dev check        # Compilation check (engine + all examples)
 ./dev lint         # Run clippy (engine + all examples)
-./dev test         # Run all tests
+./dev test         # Run every test in the workspace
+./dev test:all     # The same with the ignored tests that need only a GPU, then the build without tools
 ./dev coverage     # Generate code coverage report
 ./dev help         # Show available commands
 ```
@@ -108,7 +109,7 @@ Unless explicitly told so, always confirm committing and the commit message with
 ## Notes for AI Agents
 
 - **Progress incrementally** - don't jump ahead in the task list
-- **Before finishing** - run `cargo check`, `cargo clippy`, `cargo test` and verify no regressions
+- **Before finishing** - run `cargo check`, `cargo clippy` and `./dev test` (every test in the workspace) and verify no regressions
 - **Line endings** - LF everywhere on every platform, enforced by `.gitattributes`, `.editorconfig` and `rustfmt.toml`; edit files normally
 - **No git worktrees** - work in this checkout, on a branch, unless the owner explicitly asks for a worktree. This holds even when a skill or workflow says to create one. Each worktree builds its own `target/`, which grows to hundreds of GB. If other work in progress in the checkout would conflict with yours, ask the owner before starting.
 
