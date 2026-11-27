@@ -317,7 +317,7 @@ fn make_lut(ctx: &mut SceneContext, map: impl Fn([f32; 3]) -> [f32; 3]) -> Optio
     .collect();
   let sprite = ctx
     .assets()
-    .add(Image::from_rgba(data, strip.width(), strip.height()));
+    .add(Image::from_rgba(data, strip.width(), strip.height()).ok()?);
   ColorLut::from_sprite(&sprite, ctx.world.resource::<Assets<Image>>()).ok()
 }
 

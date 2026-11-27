@@ -258,7 +258,7 @@ fn ball_image(side: u32) -> Image {
       data[i..i + 4].copy_from_slice(&color);
     }
   }
-  Image::from_rgba(data, side, side)
+  Image::from_rgba(data, side, side).expect("the pixels fill the sprite")
 }
 
 impl DemoPage for PaintPage {

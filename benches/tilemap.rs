@@ -550,7 +550,7 @@ fn add_atlas(
   let size = tile * COLUMNS;
   let image = ctx
     .assets()
-    .add(Image::from_rgba(atlas_pixels(tile), size.x, size.y));
+    .add(Image::from_rgba(atlas_pixels(tile), size.x, size.y).expect("the pixels fill the image"));
   TilesetSource::Asset(ctx.assets().add(tileset(image, tile, rock, ring)))
 }
 
@@ -1188,11 +1188,9 @@ fn padded_line() {
   let mut world = asset_world_over(MemorySource::new());
   let atlas = {
     let (side, grid) = (COLUMNS * TILE, Grid::Orthogonal);
-    let image = world.resource_mut::<Assets<Image>>().add(Image::from_rgba(
-      atlas_pixels(grid.cell()),
-      side,
-      side,
-    ));
+    let image = world.resource_mut::<Assets<Image>>().add(
+      Image::from_rgba(atlas_pixels(grid.cell()), side, side).expect("the pixels fill the image"),
+    );
     let set = tileset(image, grid.cell(), Some(grid.rock()), None);
     TilesetSource::Asset(world.resource_mut::<Assets<Tileset>>().add(set))
   };

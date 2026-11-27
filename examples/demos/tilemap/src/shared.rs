@@ -290,7 +290,7 @@ pub(crate) fn sheet_tile(
       let start = y as usize * row_bytes + x0 as usize * 4;
       data.extend_from_slice(&sheet.data()[start..start + side as usize * 4]);
     }
-    Image::from_rgba(data, side, side)
+    Image::from_rgba(data, side, side).ok()?
   };
   Some(ctx.assets().add(cut))
 }

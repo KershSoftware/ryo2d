@@ -99,7 +99,9 @@ fn tileset(
       data.extend_from_slice(&paint(x / CELL, x % CELL, y));
     }
   }
-  let image = ctx.assets().add(Image::from_rgba(data, width, height));
+  let image = ctx
+    .assets()
+    .add(Image::from_rgba(data, width, height).expect("the pixels fill the image"));
   let size = UVec2::new(width, height);
   let mut set = Tileset::new(
     "tiles",
@@ -1007,7 +1009,9 @@ fn a_character_walks_behind_a_y_sorted_tree_and_in_front_of_its_roots() {
     let data: Vec<u8> = (0..4 * CELL * CELL)
       .flat_map(|i| if i % (2 * CELL) < CELL { RED } else { YELLOW })
       .collect();
-    let image = ctx.assets().add(Image::from_rgba(data, 2 * CELL, 2 * CELL));
+    let image = ctx
+      .assets()
+      .add(Image::from_rgba(data, 2 * CELL, 2 * CELL).expect("the pixels fill the image"));
     let size = UVec2::new(2 * CELL, 2 * CELL);
     let mut trees = Tileset::new(
       "trees",
@@ -1117,7 +1121,9 @@ fn red_blue(ctx: &mut SceneContext) -> Handle<Image> {
   let data: Vec<u8> = (0..2 * CELL * CELL)
     .flat_map(|i| if i % (2 * CELL) < CELL { RED } else { BLUE })
     .collect();
-  ctx.assets().add(Image::from_rgba(data, 2 * CELL, CELL))
+  ctx
+    .assets()
+    .add(Image::from_rgba(data, 2 * CELL, CELL).expect("the pixels fill the image"))
 }
 
 #[test]
@@ -1134,7 +1140,9 @@ fn an_image_layer_s_transparent_colour_draws_clear() {
         }
       })
       .collect();
-    let image = ctx.assets().add(Image::from_rgba(data, 2 * CELL, CELL));
+    let image = ctx
+      .assets()
+      .add(Image::from_rgba(data, 2 * CELL, CELL).expect("the pixels fill the image"));
     let mut layers = TileMap::new(UVec2::splat(SIZE / CELL), UVec2::splat(CELL));
     let at = image_layer(
       &mut layers,
@@ -1508,7 +1516,9 @@ fn a_small_image_repeated_both_ways_covers_a_1080p_view() {
     let data: Vec<u8> = (0..CELL * CELL)
       .flat_map(|i| if i % CELL < CELL / 2 { RED } else { BLUE })
       .collect();
-    let image = ctx.assets().add(Image::from_rgba(data, CELL, CELL));
+    let image = ctx
+      .assets()
+      .add(Image::from_rgba(data, CELL, CELL).expect("the pixels fill the image"));
     let mut layers = TileMap::new(UVec2::ONE, UVec2::splat(CELL));
     image_layer(&mut layers, "sky", image, Vec2::new(3.0, 5.0), (true, true));
     spawn(ctx, layers, Vec2::ZERO);
@@ -1897,7 +1907,9 @@ fn two_tileset_map(
     let data: Vec<u8> = (0..width * height)
       .flat_map(|i| colours[((i % width) / tile.x) as usize])
       .collect();
-    let image = ctx.assets().add(Image::from_rgba(data, width, height));
+    let image = ctx
+      .assets()
+      .add(Image::from_rgba(data, width, height).expect("the pixels fill the image"));
     let mut set = Tileset::new(
       "solid",
       tile,

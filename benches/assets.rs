@@ -824,7 +824,9 @@ impl Scene for ShaderReloading {
     let pixels = (0..256 * 256u32)
       .flat_map(|i| [(i % 256) as u8, (i / 256) as u8, 160, 255])
       .collect();
-    let image = ctx.assets().add(Image::from_rgba(pixels, 256, 256));
+    let image = ctx
+      .assets()
+      .add(Image::from_rgba(pixels, 256, 256).expect("the pixels fill the image"));
     let shading = SpriteShader::custom(sprite)
       .with_param("amount", 0.3)
       .with_param("edge", Color::rgb(255, 200, 60));

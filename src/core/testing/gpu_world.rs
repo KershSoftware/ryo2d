@@ -902,7 +902,9 @@ fn tile_row(ctx: &mut SceneContext, side: u32, colours: &[[u8; 4]]) -> Tileset {
       data.extend_from_slice(&colours[(x / side) as usize]);
     }
   }
-  let image = ctx.assets().add(Image::from_rgba(data, width, height));
+  let image = ctx
+    .assets()
+    .add(Image::from_rgba(data, width, height).expect("the pixels fill the image"));
   let size = UVec2::new(width, height);
   let mut set = Tileset::new(
     "tiles",

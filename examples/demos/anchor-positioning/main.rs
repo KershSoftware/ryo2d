@@ -84,7 +84,7 @@ impl AnchorPage {
       }
     }
 
-    let sprite = Image::from_rgba(data, size, size);
+    let sprite = Image::from_rgba(data, size, size).expect("the pixels fill the sprite");
     ctx.assets().add(sprite)
   }
 

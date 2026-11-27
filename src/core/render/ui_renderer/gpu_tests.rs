@@ -210,7 +210,7 @@ fn gradient_image(width: u32, height: u32) -> Image {
       ]);
     }
   }
-  Image::from_rgba(data, width, height)
+  Image::from_rgba(data, width, height).expect("the pixels fill the image")
 }
 
 /// A quad's instance at `centre`, `size` pixels, turned by `angle`

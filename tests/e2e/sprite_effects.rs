@@ -47,7 +47,9 @@ fn column_sprite(ctx: &mut SceneContext, column: u32) -> Handle<Image> {
     let i = ((y * 16 + column) * 4) as usize;
     data[i..i + 4].copy_from_slice(&WHITE);
   }
-  ctx.assets().add(Image::from_rgba(data, 16, 16))
+  ctx
+    .assets()
+    .add(Image::from_rgba(data, 16, 16).expect("the pixels fill the image"))
 }
 
 /// The white pixels of row `y` between `x0` and `x1`
@@ -120,7 +122,9 @@ fn gradient_sprite(ctx: &mut SceneContext) -> Handle<Image> {
       data[i..i + 4].copy_from_slice(&[(x * 20) as u8, (y * 20) as u8, 90, 255]);
     }
   }
-  ctx.assets().add(Image::from_rgba(data, 16, 16))
+  ctx
+    .assets()
+    .add(Image::from_rgba(data, 16, 16).expect("the pixels fill the image"))
 }
 
 #[test]

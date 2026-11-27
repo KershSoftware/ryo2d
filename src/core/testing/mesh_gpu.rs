@@ -65,7 +65,7 @@ fn patterned(width: u32, height: u32, soft: bool) -> Image {
       texels.extend([r, g, b, alpha].map(|channel| (channel % 256) as u8));
     }
   }
-  Image::from_rgba(texels, width, height)
+  Image::from_rgba(texels, width, height).expect("the pixels fill the image")
 }
 
 /// A two-triangle mesh over `rect` of its entity's image, `size` world
@@ -848,7 +848,9 @@ fn a_mesh_uv_outside_its_region_reads_no_neighbour() {
           texels.extend(std::iter::repeat_n(colour, 8).flatten());
         }
       }
-      let packed = ctx.assets().add(Image::from_rgba(texels, 24, 8));
+      let packed = ctx
+        .assets()
+        .add(Image::from_rgba(texels, 24, 8).expect("the pixels fill the image"));
       let (from, to) = (Vec2::splat(-0.5), Vec2::splat(1.5));
       ctx.world.spawn((
         Transform::from_xy(32.0, 12.0),

@@ -169,7 +169,7 @@ impl ColorLut {
         }
       }
     }
-    Image::from_rgba(data, n * n, n)
+    Image::from_parts(data, n * n, n, true)
   }
 }
 

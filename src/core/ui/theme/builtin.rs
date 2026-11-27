@@ -539,7 +539,8 @@ fn skin_sprite(border: Color, fill: Color, light: Color, dark: Color) -> Image {
       data.extend_from_slice(&[color.r, color.g, color.b, color.a]);
     }
   }
-  Image::from_rgba(data, SIDE, SIDE)
+  let opaque = Image::check_opaque(&data);
+  Image::from_parts(data, SIDE, SIDE, opaque)
 }
 
 /// The pixel theme

@@ -501,7 +501,9 @@ fn a_bitmap_font_draws_its_cells() {
           pixels[(y * 8 + x) * 4..][..4].copy_from_slice(&[255, 255, 255, 255]);
         }
       }
-      let sheet = ctx.assets().add(Image::from_rgba(pixels, 8, 4));
+      let sheet = ctx
+        .assets()
+        .add(Image::from_rgba(pixels, 8, 4).expect("the pixels fill the image"));
       let font = ctx
         .assets()
         .add(BitmapFont::new("Grid", sheet, (4, 4), "#."));

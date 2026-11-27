@@ -233,7 +233,7 @@ pub(super) fn rig_with(
       }
       let atlas = world
         .resource_mut::<Assets<Image>>()
-        .add(Image::from_rgba(data, width, height));
+        .add(Image::from_rgba(data, width, height).expect("the pixels fill the image"));
       let mut x = 0;
       parts
         .iter()
@@ -428,7 +428,7 @@ fn limb_image(world: &mut World) -> Handle<Image> {
   }
   world
     .resource_mut::<Assets<Image>>()
-    .add(Image::from_rgba(data, 4, 12))
+    .add(Image::from_rgba(data, 4, 12).expect("the pixels fill the image"))
 }
 
 /// The limb's joint and the next joint, in its pixels
@@ -696,7 +696,9 @@ fn a_y_sorted_skeleton_sorts_within_a_y_sorted_tile_layer() {
     let data: Vec<u8> = (0..4 * CELL * CELL)
       .flat_map(|i| if i % (2 * CELL) < CELL { RED } else { YELLOW })
       .collect();
-    let image = ctx.assets().add(Image::from_rgba(data, 2 * CELL, 2 * CELL));
+    let image = ctx
+      .assets()
+      .add(Image::from_rgba(data, 2 * CELL, 2 * CELL).expect("the pixels fill the image"));
     let size = UVec2::new(2 * CELL, 2 * CELL);
     let mut trees = Tileset::new(
       "trees",
@@ -1387,7 +1389,7 @@ pub(super) fn two_tone(world: &mut World) -> Handle<Image> {
     .collect();
   world
     .resource_mut::<Assets<Image>>()
-    .add(Image::from_rgba(data, 8, 6))
+    .add(Image::from_rgba(data, 8, 6).expect("the pixels fill the image"))
 }
 
 #[test]

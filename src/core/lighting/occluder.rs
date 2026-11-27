@@ -74,14 +74,15 @@ impl LightOccluder2D {
   ///
   /// Vertices should be in counter-clockwise order and form a closed polygon.
   /// The polygon is automatically closed (last vertex connects to first).
-  ///
-  /// # Panics
-  /// Panics if fewer than 3 vertices are provided.
-  pub fn polygon(vertices: Vec<Vec2>) -> Self {
-    assert!(
-      vertices.len() >= 3,
-      "LightOccluder2D requires at least 3 vertices"
-    );
+  /// With fewer than 3 vertices it has none, and casts nothing.
+  pub fn polygon(mut vertices: Vec<Vec2>) -> Self {
+    if vertices.len() < 3 {
+      crate::warn_once!(
+        "LightOccluder2D::polygon: {} vertices make no polygon: it casts nothing",
+        vertices.len()
+      );
+      vertices = Vec::new();
+    }
     Self {
       extent: extent_of(&vertices),
       vertices,
@@ -97,15 +98,16 @@ impl LightOccluder2D {
   /// as it would as an edge of the polygon the boundary closes, so its
   /// vertices run the way that polygon's would (counter-clockwise on
   /// screen), and chains that together close a ring cast as that polygon
-  /// does. A chain whose last vertex repeats its first is closed.
-  ///
-  /// # Panics
-  /// Panics if fewer than 2 vertices are provided.
-  pub fn chain(vertices: Vec<Vec2>) -> Self {
-    assert!(
-      vertices.len() >= 2,
-      "a LightOccluder2D chain requires at least 2 vertices"
-    );
+  /// does. A chain whose last vertex repeats its first is closed. With
+  /// fewer than 2 vertices it has none, and casts nothing.
+  pub fn chain(mut vertices: Vec<Vec2>) -> Self {
+    if vertices.len() < 2 {
+      crate::warn_once!(
+        "LightOccluder2D::chain: {} vertices make no edge: it casts nothing",
+        vertices.len()
+      );
+      vertices = Vec::new();
+    }
     Self {
       extent: extent_of(&vertices),
       vertices,
@@ -288,8 +290,11 @@ impl LightOccluder2D {
 
   /// The box of the vertices placed by `transform`'s translation and
   /// rotation (as drawn: its scale is not read), as (min, max); `None` when
-  /// a placed vertex is not finite
+  /// a placed vertex is not finite, or there are none
   pub(crate) fn placed_bounds(&self, transform: &GlobalTransform) -> Option<(Vec2, Vec2)> {
+    if self.vertices.is_empty() {
+      return None;
+    }
     let at = transform.translation();
     let mut min = Vec2::INFINITY;
     let mut max = Vec2::NEG_INFINITY;
@@ -332,18 +337,6 @@ mod tests {
     let occluder = LightOccluder2D::rect(100.0, 100.0);
     let edges: Vec<_> = occluder.edges().collect();
     assert_eq!(edges.len(), 4); // Rectangle has 4 edges
-  }
-
-  #[test]
-  #[should_panic(expected = "at least 2 vertices")]
-  fn chain_requires_min_vertices() {
-    LightOccluder2D::chain(vec![Vec2::new(0.0, 0.0)]);
-  }
-
-  #[test]
-  #[should_panic(expected = "at least 3 vertices")]
-  fn polygon_requires_min_vertices() {
-    LightOccluder2D::polygon(vec![Vec2::new(0.0, 0.0), Vec2::new(1.0, 0.0)]);
   }
 
   #[test]

@@ -2,7 +2,7 @@
 name: ryo-animation
 description: Sprite animations (Animator, AnimationController), tweens, knockback and squash/stretch.
 metadata:
-  version: 2.2.0
+  version: 2.3.0
 ---
 
 # Ryo2D Animation Specialist
@@ -42,7 +42,7 @@ let attack = Animation::with_frame_durations("attack", attack_frames, vec![0.1, 
   .with_loop_mode(LoopMode::Once);
 ```
 
-`LoopMode`: `Once` (stops on the last frame), `Loop` (default), `PingPong`, `Times(n)`. Frames are `Handle<Image>`s (`ctx.assets().load_now::<Image>(path)` for each, or `add` for images made in code; see `ryo-assets`); the animation holds them, so they stay loaded while it lives.
+`LoopMode`: `Once` (stops on the last frame), `Loop` (default), `PingPong`, `Times(n)`. A frame lasts at least a millisecond: a shorter duration, or one that is not finite, is a millisecond. Durations of another length than the frames are fitted to them: missing ones repeat the last given, extra ones are dropped. Each of these warns once. Frames are `Handle<Image>`s (`ctx.assets().load_now::<Image>(path)` for each, or `add` for images made in code; see `ryo-assets`); the animation holds them, so they stay loaded while it lives.
 
 ### Animator: one animation
 
@@ -66,7 +66,7 @@ if let Some(mut animator) = ctx.world.get_mut::<Animator>(coin) {
 }
 ```
 
-Read: `is_playing()`, `just_finished()`, `current_frame_index()`, `animation_name()`, `speed()`. `set_animation(animation)` swaps the animation and restarts it.
+Read: `is_playing()`, `just_finished()`, `current_frame_index()`, `animation_name()`, `speed()`. `set_animation(animation)` swaps the animation and restarts it. `set_speed` takes 0 (paused) to 1000: a negative speed or one that is not a number is 0, a faster one (infinity too) is 1000, each warned once. An update by a time that is negative or not finite advances nothing, and one by any length of time does work bounded by the frame count.
 
 ### AnimationController: named states
 

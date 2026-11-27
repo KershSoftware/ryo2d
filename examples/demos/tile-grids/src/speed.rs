@@ -181,7 +181,7 @@ fn atlas(sheet: &Image, grid: &MapGrid, ids: &[u32]) -> Image {
       }
     }
   }
-  Image::from_rgba(data, width, height)
+  Image::from_rgba(data, width, height).expect("the pixels fill the sprite")
 }
 
 /// The tileset over `grid`'s atlas: the rock tiles collide as their whole

@@ -3,12 +3,24 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use super::atlas::PreparedUpload;
 use crate::core::asset::Asset;
 
-/// Errors that can occur when decoding images
+/// Errors that can occur when making an image from bytes
 #[derive(thiserror::Error, Debug)]
 pub enum ImageError {
   /// The bytes are not an image the `image` crate can decode (`Image::decode`)
   #[error(transparent)]
   Decode(#[from] image::ImageError),
+  /// The bytes do not fill an image of the size given (`Image::from_rgba`):
+  /// their count is not `width * height * 4`, a side is zero, or the count
+  /// the size needs is too large to count
+  #[error("{len} bytes do not make a {width}x{height} RGBA image")]
+  Size {
+    /// How many bytes were given
+    len: usize,
+    /// The width given, in pixels
+    width: u32,
+    /// The height given, in pixels
+    height: u32,
+  },
 }
 
 /// An image's pixels: RGBA, 4 bytes per pixel, in rows from the top.
@@ -88,12 +100,14 @@ pub(crate) fn no_images() -> &'static crate::core::asset::Assets<Image> {
 
 impl Image {
   /// Check if all pixels in the data are fully opaque (alpha=255)
-  fn check_opaque(data: &[u8]) -> bool {
+  pub(crate) fn check_opaque(data: &[u8]) -> bool {
     data.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255)
   }
 
-  /// An image of `data`, whose opacity is already known
-  fn from_parts(data: Vec<u8>, width: u32, height: u32, is_opaque: bool) -> Self {
+  /// An image of `data`, whose opacity is already known, for engine code
+  /// whose `data` is `width * height * 4` bytes by construction (else
+  /// [`Image::from_rgba`])
+  pub(crate) fn from_parts(data: Vec<u8>, width: u32, height: u32, is_opaque: bool) -> Self {
     Image {
       data: Arc::new(data),
       width,
@@ -128,15 +142,25 @@ impl Image {
     Self::from_parts(data, SIDE, SIDE, true)
   }
 
-  /// Create a new image from raw RGBA data
-  pub fn from_rgba(data: Vec<u8>, width: u32, height: u32) -> Self {
-    assert_eq!(
-      data.len(),
-      (width * height * 4) as usize,
-      "Data length must match width * height * 4"
-    );
+  /// An image of raw RGBA data: 4 bytes a pixel, in rows from the top.
+  ///
+  /// # Errors
+  /// [`ImageError::Size`] when `data` is not `width * height * 4` bytes, a
+  /// side is zero, or that count is too large to count
+  pub fn from_rgba(data: Vec<u8>, width: u32, height: u32) -> Result<Image, ImageError> {
+    let needed = (width as usize)
+      .checked_mul(height as usize)
+      .and_then(|pixels| pixels.checked_mul(4))
+      .filter(|&needed| needed > 0);
+    if needed != Some(data.len()) {
+      return Err(ImageError::Size {
+        len: data.len(),
+        width,
+        height,
+      });
+    }
     let is_opaque = Self::check_opaque(&data);
-    Self::from_parts(data, width, height, is_opaque)
+    Ok(Self::from_parts(data, width, height, is_opaque))
   }
 
   /// Decodes an image file's bytes, in any raster format its bytes name: all
@@ -392,14 +416,14 @@ impl Image {
   /// * `scale_y` - Vertical scale factor
   pub fn scaled_xy(&self, scale_x: f32, scale_y: f32) -> Self {
     if scale_x <= 0.0 || scale_y <= 0.0 {
-      return Self::from_rgba(vec![], 0, 0);
+      return Self::from_parts(Vec::new(), 0, 0, true);
     }
 
     let new_width = (self.width as f32 * scale_x).ceil() as u32;
     let new_height = (self.height as f32 * scale_y).ceil() as u32;
 
     if new_width == 0 || new_height == 0 {
-      return Self::from_rgba(vec![], 0, 0);
+      return Self::from_parts(Vec::new(), 0, 0, true);
     }
 
     let mut data = vec![0u8; (new_width * new_height * 4) as usize];
@@ -593,117 +617,6 @@ impl Image {
   }
 }
 
-/// A simple animated sprite using a sprite sheet
-#[derive(Debug, Clone)]
-pub struct AnimatedSprite {
-  /// The sprite sheet containing all frames
-  sheet: Image,
-  /// Width of each frame
-  frame_width: u32,
-  /// Height of each frame
-  frame_height: u32,
-  /// Number of frames in the animation
-  frame_count: u32,
-  /// Current frame index
-  current_frame: u32,
-  /// Time accumulator for animation timing
-  time_accumulator: f32,
-  /// Duration of each frame in seconds
-  frame_duration: f32,
-}
-
-impl AnimatedSprite {
-  /// Create an animated sprite from a horizontal sprite sheet
-  ///
-  /// # Arguments
-  /// * `sheet` - The sprite sheet (frames arranged horizontally)
-  /// * `frame_count` - Number of frames in the sheet
-  /// * `fps` - Animation frames per second
-  pub fn from_sheet(sheet: Image, frame_count: u32, fps: f32) -> Self {
-    let frame_width = sheet.width() / frame_count;
-    let frame_height = sheet.height();
-
-    AnimatedSprite {
-      sheet,
-      frame_width,
-      frame_height,
-      frame_count,
-      current_frame: 0,
-      time_accumulator: 0.0,
-      frame_duration: 1.0 / fps,
-    }
-  }
-
-  /// Update the animation (call this with delta time)
-  pub fn update(&mut self, dt: f32) {
-    self.time_accumulator += dt;
-    while self.time_accumulator >= self.frame_duration {
-      self.time_accumulator -= self.frame_duration;
-      self.current_frame = (self.current_frame + 1) % self.frame_count;
-    }
-  }
-
-  /// Draw the current frame to the pixel buffer
-  pub fn draw(&self, frame: &mut [u8], frame_width: u32, frame_height: u32, x: i32, y: i32) {
-    let frame_w = frame_width as i32;
-    let frame_h = frame_height as i32;
-    let sprite_w = self.frame_width as i32;
-    let sprite_h = self.frame_height as i32;
-
-    // Source offset in sprite sheet
-    let sheet_offset_x = (self.current_frame * self.frame_width) as i32;
-
-    // Calculate visible region
-    let start_sx = (-x).max(0);
-    let start_sy = (-y).max(0);
-    let end_sx = (frame_w - x).min(sprite_w);
-    let end_sy = (frame_h - y).min(sprite_h);
-
-    if start_sx >= end_sx || start_sy >= end_sy {
-      return;
-    }
-
-    for sy in start_sy..end_sy {
-      for sx in start_sx..end_sx {
-        let fx = (x + sx) as usize;
-        let fy = (y + sy) as usize;
-
-        let sheet_x = (sheet_offset_x + sx) as u32;
-        let sheet_y = sy as u32;
-
-        let src_idx = ((sheet_y * self.sheet.width + sheet_x) * 4) as usize;
-        let dst_idx = (fy * frame_width as usize + fx) * 4;
-
-        let src_a = self.sheet.data[src_idx + 3];
-
-        if src_a == 255 {
-          frame[dst_idx..dst_idx + 4].copy_from_slice(&self.sheet.data[src_idx..src_idx + 4]);
-        } else if src_a > 0 {
-          let src_r = self.sheet.data[src_idx] as u16;
-          let src_g = self.sheet.data[src_idx + 1] as u16;
-          let src_b = self.sheet.data[src_idx + 2] as u16;
-          let alpha = src_a as u16;
-          let inv_alpha = 255 - alpha;
-
-          let dst_r = frame[dst_idx] as u16;
-          let dst_g = frame[dst_idx + 1] as u16;
-          let dst_b = frame[dst_idx + 2] as u16;
-
-          frame[dst_idx] = ((src_r * alpha + dst_r * inv_alpha) / 255) as u8;
-          frame[dst_idx + 1] = ((src_g * alpha + dst_g * inv_alpha) / 255) as u8;
-          frame[dst_idx + 2] = ((src_b * alpha + dst_b * inv_alpha) / 255) as u8;
-          frame[dst_idx + 3] = 255;
-        }
-      }
-    }
-  }
-
-  /// Get the frame dimensions
-  pub fn frame_size(&self) -> (u32, u32) {
-    (self.frame_width, self.frame_height)
-  }
-}
-
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -755,18 +668,32 @@ mod tests {
   }
 
   #[test]
-  fn from_rgba_validates_size() {
-    let data = vec![0u8; 4 * 4 * 4]; // 4x4 image
-    let image = Image::from_rgba(data, 4, 4);
-    assert_eq!(image.width(), 4);
-    assert_eq!(image.height(), 4);
+  fn bytes_of_the_wrong_length_are_an_error() {
+    assert!(matches!(
+      Image::from_rgba(vec![0; 7], 2, 1),
+      Err(ImageError::Size {
+        len: 7,
+        width: 2,
+        height: 1
+      })
+    ));
+    assert!(Image::from_rgba(vec![0; 8], 2, 1).is_ok());
   }
 
   #[test]
-  #[should_panic(expected = "Data length must match")]
-  fn from_rgba_panics_on_wrong_size() {
-    let data = vec![0u8; 10]; // Wrong size
-    Image::from_rgba(data, 4, 4);
+  fn an_image_needs_a_pixel_and_a_countable_size() {
+    assert!(matches!(
+      Image::from_rgba(vec![], 0, 4),
+      Err(ImageError::Size { .. })
+    ));
+    assert!(matches!(
+      Image::from_rgba(vec![], 4, 0),
+      Err(ImageError::Size { .. })
+    ));
+    assert!(matches!(
+      Image::from_rgba(vec![], 65_536, 65_536),
+      Err(ImageError::Size { .. })
+    ));
   }
 
   #[test]
@@ -901,19 +828,5 @@ mod tests {
       Image::decode(b"no image"),
       Err(ImageError::Decode(_))
     ));
-  }
-
-  #[test]
-  fn animated_sprite_advances_frames() {
-    let sheet = Image::solid_rect(30, 10, 255, 255, 255, 255); // 3 frames of 10x10
-    let mut anim = AnimatedSprite::from_sheet(sheet, 3, 10.0); // 10 FPS
-
-    assert_eq!(anim.current_frame, 0);
-
-    anim.update(0.1); // 100ms = 1 frame at 10 FPS
-    assert_eq!(anim.current_frame, 1);
-
-    anim.update(0.2); // 200ms = 2 more frames
-    assert_eq!(anim.current_frame, 0); // Wrapped around (1 + 2) % 3 = 0
   }
 }

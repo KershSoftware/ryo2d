@@ -199,7 +199,7 @@ fn patterned(world: &mut World) -> Handle<Image> {
     .collect();
   world
     .resource_mut::<Assets<Image>>()
-    .add(Image::from_rgba(data, 16, 12))
+    .add(Image::from_rgba(data, 16, 12).expect("the pixels fill the image"))
 }
 
 /// A skeleton whose one slot shows an 8 px square of `image` (3 px in and

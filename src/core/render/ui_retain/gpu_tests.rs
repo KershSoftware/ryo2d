@@ -144,7 +144,7 @@ fn a_reloaded_bitmap_sheet_redraws_its_text() {
         pixels[(y * 8 + x) * 4..][..4].copy_from_slice(&rgba);
       }
     }
-    Image::from_rgba(pixels, 8, 4)
+    Image::from_rgba(pixels, 8, 4).expect("the pixels fill the image")
   };
   let sheet = Swatch::new(sheet_of([255, 0, 0, 255]));
   let make = {

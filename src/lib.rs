@@ -143,9 +143,7 @@ pub mod prelude {
   };
 
   // Graphics
-  pub use crate::core::graphics::{
-    AnimatedSprite, Gpu, GpuRenderContext, Image, Presentation, ScreenMapping,
-  };
+  pub use crate::core::graphics::{Gpu, GpuRenderContext, Image, Presentation, ScreenMapping};
 
   // Cameras
   pub use crate::core::graphics::{

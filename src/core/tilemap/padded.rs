@@ -707,7 +707,11 @@ pub(crate) fn pad_tileset(
       paint(&mut data, size.x, cell, drawn, &from);
     }
   }
-  Ok((Image::from_rgba(data, size.x, size.y).borderless(), layout))
+  let opaque = Image::check_opaque(&data);
+  Ok((
+    Image::from_parts(data, size.x, size.y, opaque).borderless(),
+    layout,
+  ))
 }
 
 /// Copies a tile of `drawn` texels into `cell`, centred, its edge texels
@@ -1200,7 +1204,7 @@ pub(crate) mod tests {
         data.extend_from_slice(&[(x % tile.x) as u8, (y % tile.y) as u8, id as u8, 255]);
       }
     }
-    let image = images.add(Image::from_rgba(data, w, h));
+    let image = images.add(Image::from_rgba(data, w, h).expect("the pixels fill the image"));
     let mut t = Tileset::new(
       "marked",
       tile,

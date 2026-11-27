@@ -80,7 +80,7 @@ impl YSortingPage {
       }
     }
 
-    Image::from_rgba(data, TILE_SIZE, TILE_SIZE)
+    Image::from_rgba(data, TILE_SIZE, TILE_SIZE).expect("the pixels fill the sprite")
   }
 
   /// Create a top-down character sprite (16x16, Zelda-style)
@@ -129,7 +129,7 @@ impl YSortingPage {
     // Add a dark outline
     Self::add_outline(&mut data, size, size);
 
-    Image::from_rgba(data, size, size)
+    Image::from_rgba(data, size, size).expect("the pixels fill the sprite")
   }
 
   /// Add a 1px dark outline to non-transparent pixels
@@ -217,7 +217,7 @@ impl YSortingPage {
     }
 
     Self::add_outline(&mut data, width, height);
-    Image::from_rgba(data, width, height)
+    Image::from_rgba(data, width, height).expect("the pixels fill the sprite")
   }
 
   /// Create a bush sprite (16x12)
@@ -251,7 +251,7 @@ impl YSortingPage {
     }
 
     Self::add_outline(&mut data, width, height);
-    Image::from_rgba(data, width, height)
+    Image::from_rgba(data, width, height).expect("the pixels fill the sprite")
   }
 
   /// Create a rock sprite (16x12)
@@ -287,7 +287,7 @@ impl YSortingPage {
     }
 
     Self::add_outline(&mut data, width, height);
-    Image::from_rgba(data, width, height)
+    Image::from_rgba(data, width, height).expect("the pixels fill the sprite")
   }
 
   /// Create a shadow sprite
@@ -319,7 +319,7 @@ impl YSortingPage {
       }
     }
 
-    Image::from_rgba(data, width, height)
+    Image::from_rgba(data, width, height).expect("the pixels fill the sprite")
   }
 
   /// Y-sorted sprites are anchored at their feet (bottom centre), and the

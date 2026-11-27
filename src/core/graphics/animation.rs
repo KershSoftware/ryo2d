@@ -46,6 +46,14 @@ use super::Image;
 use crate::core::asset::Handle;
 use crate::core::state_machine::StateMachine;
 
+/// The shortest a frame lasts, in seconds: a shorter duration, or one that
+/// is not finite, is raised to it
+pub(crate) const MIN_FRAME_DURATION: f32 = 0.001;
+
+/// The fastest an animator plays: a faster speed, infinity too, is lowered
+/// to it
+pub(crate) const MAX_ANIMATION_SPEED: f32 = 1000.0;
+
 /// How an animation behaves when it reaches the end
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LoopMode {
@@ -58,6 +66,12 @@ pub enum LoopMode {
   PingPong,
   /// Loop a specific number of times
   Times(u32),
+}
+
+/// Whether `duration` is a frame duration as given: finite and at least
+/// `MIN_FRAME_DURATION`
+fn is_frame_duration(duration: f32) -> bool {
+  duration.is_finite() && duration >= MIN_FRAME_DURATION
 }
 
 /// A sequence of sprite frames with timing
@@ -75,8 +89,17 @@ impl Animation {
   /// # Arguments
   /// * `name` - Name for identification/debugging
   /// * `frames` - The image of each frame
-  /// * `frame_duration` - Duration of each frame in seconds
+  /// * `frame_duration` - Duration of each frame in seconds; one below a
+  ///   millisecond, or not finite, is a millisecond
   pub fn new(name: impl Into<String>, frames: Vec<Handle<Image>>, frame_duration: f32) -> Self {
+    let frame_duration = if is_frame_duration(frame_duration) {
+      frame_duration
+    } else {
+      crate::warn_once!(
+        "Animation::new: a frame duration of {frame_duration} s is {MIN_FRAME_DURATION} s"
+      );
+      MIN_FRAME_DURATION
+    };
     let count = frames.len();
     Animation {
       frames,
@@ -88,17 +111,32 @@ impl Animation {
 
   /// Create animation with per-frame timing
   ///
-  /// Useful when some frames need to linger longer than others.
+  /// Useful when some frames need to linger longer than others. A duration
+  /// below a millisecond, or not finite, is a millisecond. With fewer
+  /// durations than frames the last one given repeats (a millisecond if
+  /// none is given); with more, the extra ones are dropped.
   pub fn with_frame_durations(
     name: impl Into<String>,
     frames: Vec<Handle<Image>>,
-    durations: Vec<f32>,
+    mut durations: Vec<f32>,
   ) -> Self {
-    assert_eq!(
-      frames.len(),
-      durations.len(),
-      "Frame count must match duration count"
-    );
+    if durations.len() != frames.len() {
+      crate::warn_once!(
+        "Animation::with_frame_durations: {} durations for {} frames are fitted to the frames",
+        durations.len(),
+        frames.len()
+      );
+      let last = durations.last().copied().unwrap_or(MIN_FRAME_DURATION);
+      durations.resize(frames.len(), last);
+    }
+    for duration in &mut durations {
+      if !is_frame_duration(*duration) {
+        crate::warn_once!(
+          "Animation::with_frame_durations: a frame duration of {duration} s is {MIN_FRAME_DURATION} s"
+        );
+        *duration = MIN_FRAME_DURATION;
+      }
+    }
     Animation {
       frames,
       frame_durations: durations,
@@ -228,9 +266,19 @@ impl Animator {
     self.forward = true;
   }
 
-  /// Set playback speed (1.0 = normal, 2.0 = double speed)
+  /// Set playback speed (1.0 = normal, 2.0 = double speed). A speed below
+  /// 0, or not a number, is 0 (paused); one above `1000` (infinity too)
+  /// is `1000`
   pub fn set_speed(&mut self, speed: f32) {
-    self.speed = speed.max(0.0);
+    self.speed = if speed.is_nan() || speed < 0.0 {
+      crate::warn_once!("Animator::set_speed: a speed of {speed} is 0");
+      0.0
+    } else if speed > MAX_ANIMATION_SPEED {
+      crate::warn_once!("Animator::set_speed: a speed of {speed} is {MAX_ANIMATION_SPEED}");
+      MAX_ANIMATION_SPEED
+    } else {
+      speed
+    };
   }
 
   /// Get current playback speed
@@ -266,7 +314,9 @@ impl Animator {
     self.animation.name()
   }
 
-  /// Update the animation (called by the engine each fixed step)
+  /// Update the animation (called by the engine each fixed step). A `dt`
+  /// that is negative or not finite advances nothing; however long `dt`
+  /// is, one update's work is bounded by the frame count
   pub fn update(&mut self, dt: f32) {
     self.just_finished = false;
 
@@ -278,7 +328,13 @@ impl Animator {
       return;
     }
 
-    self.time_in_frame += dt * self.speed;
+    let advance = dt * self.speed;
+    if dt.is_nan() || dt < 0.0 || !advance.is_finite() {
+      crate::warn_once!("Animator::update: a dt of {dt} s advances nothing");
+      return;
+    }
+    self.time_in_frame += advance;
+    self.take_whole_passes();
 
     while self.time_in_frame >= self.animation.frame_duration(self.current_frame) {
       self.time_in_frame -= self.animation.frame_duration(self.current_frame);
@@ -289,6 +345,37 @@ impl Animator {
         break;
       }
     }
+  }
+
+  /// Takes the whole passes of the animation out of the time, so the
+  /// frames left to step through are fewer than a pass: a pass of time
+  /// ends on the frame it started on, the loops left of a `Times` aside
+  fn take_whole_passes(&mut self) {
+    let durations = &self.animation.frame_durations;
+    let pass = match self.animation.loop_mode {
+      LoopMode::Once => return,
+      LoopMode::Loop | LoopMode::Times(_) => self.animation.duration(),
+      // Forward over every frame, then back over the inner ones
+      LoopMode::PingPong => match durations.len() {
+        0..=2 => self.animation.duration(),
+        n => self.animation.duration() + durations[1..n - 1].iter().sum::<f32>(),
+      },
+    };
+    if pass <= 0.0 || self.time_in_frame < pass {
+      return;
+    }
+    if let LoopMode::Times(_) = self.animation.loop_mode {
+      // Each pass ends a loop; the last loop is stepped through
+      let remaining = self.loops_remaining.unwrap_or(1);
+      let whole = (f64::from(self.time_in_frame) / f64::from(pass)).floor();
+      let passes = whole.min(f64::from(remaining.saturating_sub(1)));
+      self.loops_remaining = Some(remaining - passes as u32);
+      if passes < whole {
+        self.time_in_frame = (f64::from(self.time_in_frame) - passes * f64::from(pass)) as f32;
+        return;
+      }
+    }
+    self.time_in_frame %= pass;
   }
 
   fn advance_frame(&mut self) -> bool {
@@ -647,6 +734,63 @@ mod tests {
 
   fn mock_sprite_handle() -> Handle<Image> {
     crate::core::asset::Assets::<Image>::new().add(Image::solid_rect(1, 1, 255, 0, 0, 255))
+  }
+
+  fn frames(n: usize) -> Vec<Handle<Image>> {
+    (0..n).map(|_| mock_sprite_handle()).collect()
+  }
+
+  #[test]
+  fn a_zero_frame_duration_does_not_hang() {
+    let mut animator = Animator::new(Animation::new("z", frames(3), 0.0));
+    animator.update(1.0);
+    assert!(animator.current_frame_index() < 3);
+  }
+
+  #[test]
+  fn an_infinite_speed_does_not_hang() {
+    let mut animator = Animator::new(Animation::new("s", frames(3), 0.1));
+    animator.set_speed(f32::INFINITY);
+    assert_eq!(animator.speed(), MAX_ANIMATION_SPEED);
+    animator.update(0.016);
+    assert!(animator.current_frame_index() < 3);
+  }
+
+  #[test]
+  fn a_speed_that_is_not_a_number_pauses() {
+    let mut animator = Animator::new(Animation::new("n", frames(3), 0.1));
+    animator.set_speed(f32::NAN);
+    assert_eq!(animator.speed(), 0.0);
+  }
+
+  #[test]
+  fn a_billion_seconds_takes_bounded_work() {
+    // 1e9 s of 0.25 s frames is 4e9 steps: a loop over them would take seconds
+    let mut animator = Animator::new(Animation::new("b", frames(3), 0.25));
+    let started = std::time::Instant::now();
+    animator.update(1.0e9);
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    // 4e9 steps from frame 0 of 3 lands on frame 1
+    assert_eq!(animator.current_frame_index(), 1);
+  }
+
+  #[test]
+  fn time_that_is_not_a_number_or_runs_backwards_advances_nothing() {
+    let mut animator = Animator::new(Animation::new("t", frames(3), 0.1));
+    for dt in [f32::NAN, f32::INFINITY, -1.0] {
+      animator.update(dt);
+      assert_eq!(animator.current_frame_index(), 0, "{dt}");
+    }
+    animator.update(0.1);
+    assert_eq!(animator.current_frame_index(), 1);
+  }
+
+  #[test]
+  fn durations_of_another_length_are_fitted_to_the_frames() {
+    let short = Animation::with_frame_durations("m", frames(3), vec![0.5]);
+    assert_eq!(short.duration(), 1.5);
+    let long = Animation::with_frame_durations("m", frames(1), vec![0.5, 9.0]);
+    assert_eq!(long.duration(), 0.5);
   }
 
   #[test]

@@ -222,7 +222,7 @@ fn inverting_lut() -> Image {
     .chunks(4)
     .flat_map(|p| [255 - p[0], 255 - p[1], 255 - p[2], 255])
     .collect();
-  Image::from_rgba(inverted, strip.width(), strip.height())
+  Image::from_rgba(inverted, strip.width(), strip.height()).expect("the pixels fill the image")
 }
 
 #[test]

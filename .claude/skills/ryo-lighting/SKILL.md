@@ -2,7 +2,7 @@
 name: ryo-lighting
 description: 2D lighting - Light2D and LightOccluder2D entities (polygons and open chains), ctx.lighting() for ambient, atmosphere and on/off, shadows (tile maps' too), lights and shadows on storeys (Floor), volumetric beams, sprite shadows and ambient occlusion.
 metadata:
-  version: 2.6.0
+  version: 2.7.0
 ---
 
 # Ryo2D Lighting Specialist
@@ -109,7 +109,7 @@ LightOccluder2D::chain(vec![Vec2::new(0.0, 32.0), Vec2::ZERO, Vec2::new(64.0, 0.
 LightOccluder2D::rect(width, height).with_self_shadow(true);  // its own area in its shadow (Shadows)
 ```
 
-Vertices are local to the entity and follow its `GlobalTransform` (rotation included). Occluders ignore scale, so one casts at its own size however its entity is scaled, but one scaled to zero on an axis (a door or crate scaled away to hide it) casts nothing. `with_enabled(false)` / `set_enabled(..)` turns one off without removing it.
+Vertices are local to the entity and follow its `GlobalTransform` (rotation included). Occluders ignore scale, so one casts at its own size however its entity is scaled, but one scaled to zero on an axis (a door or crate scaled away to hide it) casts nothing. `with_enabled(false)` / `set_enabled(..)` turns one off without removing it. A `polygon` given fewer than 3 vertices, or a `chain` fewer than 2, has none and casts nothing (warned once).
 
 - **Chains** are open runs of edges: no edge joins the last vertex back to the first (`is_closed()` is false; true for every other kind). Wind a chain as the polygon whose boundary it is a stretch of (counter-clockwise on screen): each edge casts exactly as it would as that polygon's edge, so chains that together close a ring cast as the polygon does. Use them for a boundary built in pieces.
 - **Touching occluders:** a side two closed occluders share exactly (the same two end points) casts for neither, so a wall of touching blocks casts as one solid. Sides that overlap only in part (blocks of different sizes side by side, or offset along their shared line) still cast their shadows through each other's lit art; the chains of one boundary have no shared sides at all.

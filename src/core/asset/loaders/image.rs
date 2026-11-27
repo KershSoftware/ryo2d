@@ -162,11 +162,7 @@ fn rasterise(svg: &[u8], size: SvgSize) -> Result<Image, String> {
     tiny_skia::Transform::from_scale(scale, scale),
     &mut pixmap.as_mut(),
   );
-  Ok(Image::from_rgba(
-    straight_alpha(pixmap.data()),
-    width,
-    height,
-  ))
+  Image::from_rgba(straight_alpha(pixmap.data()), width, height).map_err(|error| error.to_string())
 }
 
 /// tiny-skia's premultiplied pixels with straight alpha, as an image holds them

@@ -552,7 +552,8 @@ impl Scene for FadesToWhite {
         .collect(),
       64,
       32,
-    );
+    )
+    .expect("the pixels fill the image");
     let image = ctx.assets().add(halves);
     ctx.world.spawn((
       Transform::from_xy(0.0, 0.0),
@@ -1189,7 +1190,9 @@ fn nearest_and_linear_differ_when_magnified() {
   impl Scene for Checker {
     fn on_enter(&mut self, ctx: &mut SceneContext) {
       let texels = vec![0, 0, 0, 255, 255, 255, 255, 255];
-      let sprite = ctx.assets().add(Image::from_rgba(texels, 2, 1));
+      let sprite = ctx
+        .assets()
+        .add(Image::from_rgba(texels, 2, 1).expect("the pixels fill the image"));
       ctx.world.spawn((
         Transform::from_xy(16.0, 16.0).with_scale(Vec2::splat(16.0)),
         Renderable::image(sprite).with_filter(self.0),
@@ -1329,7 +1332,9 @@ impl Scene for Shrunk {
       let v = if (i % 64 + i / 64) % 2 == 0 { 0 } else { 255 };
       data.extend_from_slice(&[v, v, v, 255]);
     }
-    let checker = ctx.assets().add(Image::from_rgba(data, 64, 64));
+    let checker = ctx
+      .assets()
+      .add(Image::from_rgba(data, 64, 64).expect("the pixels fill the image"));
     ctx.world.spawn((
       Transform::from_xy(16.0, 16.0).with_scale(Vec2::splat(0.125)),
       Renderable::image(checker).with_filter(self.0),
@@ -1403,7 +1408,9 @@ fn a_tiled_trail_repeats_its_texture_without_seams() {
         data.extend_from_slice(if x < 4 { &RED } else { &BLUE });
       }
     }
-    let texture = ctx.assets().add(Image::from_rgba(data, 8, 2));
+    let texture = ctx
+      .assets()
+      .add(Image::from_rgba(data, 8, 2).expect("the pixels fill the image"));
     // Untapered, so every pixel along it is a whole texel
     let mut trail = Trail2D::new(Color::WHITE, 6.0)
       .with_end_width(6.0)
@@ -1924,7 +1931,7 @@ fn two_tone() -> Image {
       _ => GREEN,
     })
     .collect();
-  Image::from_rgba(data, 8, 6)
+  Image::from_rgba(data, 8, 6).expect("the pixels fill the image")
 }
 
 /// How a two-tone image is expected to show: its box's left, top and width

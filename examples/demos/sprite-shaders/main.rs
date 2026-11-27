@@ -446,7 +446,7 @@ fn create_test_sprite() -> Image {
     }
   }
 
-  Image::from_rgba(pixels, size as u32, size as u32)
+  Image::from_rgba(pixels, size as u32, size as u32).expect("the pixels fill the sprite")
 }
 
 /// Convert HSV to RGB (for colorful sprite generation)

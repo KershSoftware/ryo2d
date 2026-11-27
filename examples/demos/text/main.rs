@@ -108,7 +108,7 @@ impl Canvas {
   }
 
   fn into_image(self) -> Image {
-    Image::from_rgba(self.pixels, self.width, self.height)
+    Image::from_rgba(self.pixels, self.width, self.height).expect("the pixels fill the sprite")
   }
 }
 

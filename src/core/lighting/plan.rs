@@ -1738,6 +1738,20 @@ mod tests {
   }
 
   #[test]
+  fn an_occluder_with_too_few_vertices_casts_nothing() {
+    let polygon = LightOccluder2D::polygon(vec![Vec2::ZERO, Vec2::X]);
+    let chain = LightOccluder2D::chain(vec![Vec2::ZERO]);
+    for occluder in [polygon, chain] {
+      assert!(occluder.vertices().is_empty(), "{occluder:?}");
+      assert_eq!(occluder.edges().count(), 0, "{occluder:?}");
+      let mut stage = Stage::new();
+      stage.wall(50.0, 0.0, occluder);
+      stage.plan(&[lamp(Vec2::ZERO, 200.0)], &[wide()]);
+      assert!(stage.plan.edges.is_empty(), "{:?}", stage.plan.edges);
+    }
+  }
+
+  #[test]
   fn planning_a_static_frame_allocates_nothing() {
     let mut stage = Stage::new();
     for i in 0..40 {

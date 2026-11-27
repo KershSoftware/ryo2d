@@ -95,7 +95,10 @@ impl Scene for BrightLine {
         pixels.extend_from_slice(&[v, v, v, 255]);
       }
     }
-    spawn_sprite(ctx, Image::from_rgba(pixels, 64, 64));
+    spawn_sprite(
+      ctx,
+      Image::from_rgba(pixels, 64, 64).expect("the pixels fill the image"),
+    );
     if self.bloom {
       ctx.effects().set_bloom_custom(0.5, 1.0, 5.0, 2);
     }
@@ -351,7 +354,10 @@ impl Scene for BrightDot {
         pixels.extend_from_slice(&[v, v, v, 255]);
       }
     }
-    spawn_sprite(ctx, Image::from_rgba(pixels, 128, 64));
+    spawn_sprite(
+      ctx,
+      Image::from_rgba(pixels, 128, 64).expect("the pixels fill the image"),
+    );
     ctx.effects().set_bloom_custom(0.1, 5.0, 5.0, 1);
   }
 
@@ -404,7 +410,10 @@ impl Scene for BrightSquare {
         pixels.extend_from_slice(&[v, v, v, 255]);
       }
     }
-    spawn_sprite(ctx, Image::from_rgba(pixels, 128, 64));
+    spawn_sprite(
+      ctx,
+      Image::from_rgba(pixels, 128, 64).expect("the pixels fill the image"),
+    );
     ctx.effects().set_bloom_custom(0.1, 5.0, 5.0, 1);
   }
 

@@ -149,7 +149,7 @@ fn create_trail_texture(ctx: &mut SceneContext) -> Handle<Image> {
     }
   }
 
-  let sprite = Image::from_rgba(data, width, height);
+  let sprite = Image::from_rgba(data, width, height).expect("the pixels fill the sprite");
   ctx.assets().add(sprite)
 }
 

@@ -185,7 +185,7 @@ fn embed(ctx: &mut SceneContext) -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-- `Image::from_rgba(pixels, width, height)`, `solid_rect`, `solid_circle` and `solid_ellipse` make images; `Image::decode(bytes)` decodes any raster format the loader reads whose bytes name it: all but TGA (it has no signature; give a TGA its file and `load` it) and SVG. `Font::from_bytes` takes `impl Into<Arc<[u8]>>`, so give it a `&[u8]` (a `const` as above, or `include_bytes!(..).as_slice()`).
+- `Image::from_rgba(pixels, width, height)` (a `Result`: `ImageError::Size` unless the bytes are `width * height * 4`), `solid_rect, `solid_circle` and `solid_ellipse` make images; `Image::decode(bytes)` decodes any raster format the loader reads whose bytes name it: all but TGA (it has no signature; give a TGA its file and `load` it) and SVG. `Font::from_bytes` takes `impl Into<Arc<[u8]>>`, so give it a `&[u8]` (a `const` as above, or `include_bytes!(..).as_slice()`).
 - A `UiFile::parse` text's imports are asset paths, loaded when it is first built. A type of your own needs nothing registered to `add` it (section 8).
 - **The web build has no files.** `load` and `load_now` fail there (`AssetError::Io` with `ErrorKind::Unsupported`, noted in the log at debug level rather than warned about), so embed what a web build needs. To read the file from `assets/` where there is one (debug builds reload it when saved) and fall back to the embedded copy:
 

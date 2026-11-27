@@ -266,7 +266,7 @@ fn interleaved_textures_break_runs() {
           pixels.extend_from_slice(&colour);
         }
       }
-      Image::from_rgba(pixels, 256, 256)
+      Image::from_rgba(pixels, 256, 256).expect("the pixels fill the image")
     })
     .collect();
   let make = EngineBuilder::new()

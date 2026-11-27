@@ -551,7 +551,8 @@ fn keyed_image(
       *texel = [0; 4];
     }
   }
-  let keyed = Image::from_rgba(data, picture.width(), picture.height());
+  let opaque = Image::check_opaque(&data);
+  let keyed = Image::from_parts(data, picture.width(), picture.height(), opaque);
   let handle = match cache.remove(&id) {
     Some(old) => match images.get_mut(&old.handle) {
       Some(slot) => {

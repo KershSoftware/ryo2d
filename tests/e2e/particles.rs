@@ -838,7 +838,8 @@ fn a_sheet_frame_draws_its_cell() {
   // A 2 x 1 sheet, red then blue, played over a 100 s life: a particle in
   // the first half of it draws the red cell only
   let Some((mut engine, _)) = stage((64, 64), |ctx| {
-    let sheet = Image::from_rgba(vec![255, 0, 0, 255, 0, 0, 255, 255], 2, 1);
+    let sheet = Image::from_rgba(vec![255, 0, 0, 255, 0, 0, 255, 255], 2, 1)
+      .expect("the pixels fill the image");
     let sheet = ctx.assets().add(sheet);
     let fx = still(ctx, 16.0, Color::WHITE)
       .with_frames(Flipbook::new(2, 1))

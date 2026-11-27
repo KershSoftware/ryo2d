@@ -687,7 +687,9 @@ impl Scene for Quadrants {
         if x < 32 && y < 32 { RED } else { GREEN }
       })
       .collect();
-    let image = ctx.assets().add(Image::from_rgba(pixels, 64, 64));
+    let image = ctx
+      .assets()
+      .add(Image::from_rgba(pixels, 64, 64).expect("the pixels fill the image"));
     ctx.world.spawn((
       Transform::from_xy(0.0, 0.0),
       Renderable::image(image).with_anchor(Anchor::TopLeft),

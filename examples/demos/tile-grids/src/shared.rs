@@ -182,7 +182,7 @@ pub(crate) fn hero(ctx: &mut SceneContext, id: u32) -> Option<Handle<Image>> {
       let start = y as usize * row_bytes + x0 as usize * 4;
       data.extend_from_slice(&sheet.data()[start..start + SIDE as usize * 4]);
     }
-    Image::from_rgba(data, SIDE, SIDE)
+    Image::from_rgba(data, SIDE, SIDE).ok()?
   };
   Some(ctx.assets().add(cut))
 }

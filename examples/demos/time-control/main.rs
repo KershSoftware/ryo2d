@@ -60,7 +60,7 @@ impl TimeControlPage {
       }
     }
 
-    let sprite = Image::from_rgba(pixels, size, size);
+    let sprite = Image::from_rgba(pixels, size, size).expect("the pixels fill the sprite");
     ctx.assets().add(sprite)
   }
 

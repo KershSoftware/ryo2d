@@ -56,7 +56,7 @@ fn row_image(colours: [[u8; 4]; 2], more: u32, side: UVec2) -> Image {
   let data: Vec<u8> = (0..width * height)
     .flat_map(|i| colour((i % width) / side.x))
     .collect();
-  Image::from_rgba(data, width, height)
+  Image::from_rgba(data, width, height).expect("the pixels fill the image")
 }
 
 /// The two tilesets a checkerboard draws from: A (the first's first tile,
@@ -596,7 +596,9 @@ fn ringed(ctx: &mut SceneContext) {
       }
     })
     .collect();
-  let image = ctx.assets().add(Image::from_rgba(data, 16, 16));
+  let image = ctx
+    .assets()
+    .add(Image::from_rgba(data, 16, 16).expect("the pixels fill the image"));
   let size = UVec2::splat(16);
   let mut set = Tileset::new("ringed", size, TilesetImage::Atlas { image, size });
   set.columns = 1;
@@ -673,7 +675,9 @@ impl Scene for Repeated {
     let data: Vec<u8> = (0..TILE * TILE)
       .flat_map(|i| if i % TILE < TILE / 2 { A } else { B })
       .collect();
-    let image = ctx.assets().add(Image::from_rgba(data, TILE, TILE));
+    let image = ctx
+      .assets()
+      .add(Image::from_rgba(data, TILE, TILE).expect("the pixels fill the image"));
     let mut map = TileMap::new(UVec2::ONE, UVec2::splat(TILE));
     let mut info = LayerInfo::new(1, "sky");
     info.collides = false;
@@ -721,7 +725,9 @@ impl Scene for Checked {
     let data: Vec<u8> = (0..36u32)
       .flat_map(|i| colours[((i % 6) % 2 + 2 * ((i / 6) % 2)) as usize])
       .collect();
-    let image = ctx.assets().add(Image::from_rgba(data, 6, 6));
+    let image = ctx
+      .assets()
+      .add(Image::from_rgba(data, 6, 6).expect("the pixels fill the image"));
     let size = UVec2::splat(6);
     let mut set = Tileset::new("checked", size, TilesetImage::Atlas { image, size });
     set.columns = 1;
@@ -817,7 +823,9 @@ impl Scene for Odd {
       let data: Vec<u8> = (0..width * height)
         .flat_map(|i| colours[((i % width) / self.cell.x) as usize])
         .collect();
-      let image = ctx.assets().add(Image::from_rgba(data, width, height));
+      let image = ctx
+        .assets()
+        .add(Image::from_rgba(data, width, height).expect("the pixels fill the image"));
       let size = UVec2::new(width, height);
       let mut set = Tileset::new("odd", self.cell, TilesetImage::Atlas { image, size });
       set.columns = 2;
@@ -1090,7 +1098,9 @@ fn striped_row(ctx: &mut SceneContext, count: u32) -> Tileset {
       }
     })
     .collect();
-  let image = ctx.assets().add(Image::from_rgba(data, width, side.y));
+  let image = ctx
+    .assets()
+    .add(Image::from_rgba(data, width, side.y).expect("the pixels fill the image"));
   let size = UVec2::new(width, side.y);
   let mut set = Tileset::new("striped", side, TilesetImage::Atlas { image, size });
   set.columns = count;

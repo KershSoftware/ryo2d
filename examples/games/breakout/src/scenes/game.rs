@@ -185,7 +185,7 @@ impl GameScene {
       }
     }
 
-    Image::from_rgba(pixels, width, height)
+    Image::from_rgba(pixels, width, height).expect("the pixels fill the sprite")
   }
 
   /// Create a health block sprite (white background with red plus sign and black outline)
@@ -254,7 +254,7 @@ impl GameScene {
       }
     }
 
-    Image::from_rgba(pixels, width, height)
+    Image::from_rgba(pixels, width, height).expect("the pixels fill the sprite")
   }
 
   fn spawn_paddle(&mut self, ctx: &mut SceneContext) {

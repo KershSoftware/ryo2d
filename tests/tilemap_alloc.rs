@@ -112,7 +112,7 @@ fn atlas(images: &mut Assets<Image>, tile: u32, cols: u32, rows: u32) -> Tileset
       data.extend_from_slice(&[(id * 40) as u8, (id * 90) as u8, 255 - id as u8, 255]);
     }
   }
-  let image = images.add(Image::from_rgba(data, w, h));
+  let image = images.add(Image::from_rgba(data, w, h).expect("the pixels fill the image"));
   let mut set = Tileset::new(
     "atlas",
     UVec2::splat(tile),

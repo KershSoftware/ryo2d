@@ -1,7 +1,7 @@
 //! Graphics and rendering systems.
 //!
 //! This module provides:
-//! - [`Image`] / [`AnimatedSprite`] - Image data and CPU blitting
+//! - [`Image`] - an image's RGBA pixels, an asset
 //! - [`WgpuRenderer`] - the GPU renderer, presenting through [`ScreenMapping`]
 //! - [`SpriteGpuRenderer`] - GPU sprite batching for particles/effects
 //! - [`Camera2d`] / [`CameraView`] / [`CameraMut`] - cameras as entities, with
@@ -47,7 +47,7 @@ pub(crate) use glyph_atlas::GlyphPage;
 pub use gpu_context::GpuRenderContext;
 pub use gpu_error::GpuError;
 pub(crate) use image::images_of;
-pub use image::{AnimatedSprite, Image, ImageError};
+pub use image::{Image, ImageError};
 #[cfg(test)]
 pub(crate) use image::{no_images, test_handle, test_images};
 pub use parallax::{ParallaxLayer, TileMode};

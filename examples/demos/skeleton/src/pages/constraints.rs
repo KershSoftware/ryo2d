@@ -279,7 +279,7 @@ fn ground_image() -> Image {
       ]);
     }
   }
-  Image::from_rgba(pixels, width, height)
+  Image::from_rgba(pixels, width, height).expect("the pixels fill the sprite")
 }
 
 /// A skeleton entity of `data` standing at `at`, drawn at its art's size,

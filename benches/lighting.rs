@@ -159,9 +159,9 @@ impl Scene for CaveScene {
       Vec2::new(TILE as f32, TILE as f32),
       Vec2::new(0.0, TILE as f32),
     ];
-    let image = ctx
-      .assets()
-      .add(Image::from_rgba(atlas_pixels(tile), size.x, size.y));
+    let image = ctx.assets().add(
+      Image::from_rgba(atlas_pixels(tile), size.x, size.y).expect("the pixels fill the image"),
+    );
     let set = TilesetSource::Asset(ctx.assets().add(tileset(image, tile, Some(rock), None)));
     let mut map = TileMap::new(UVec2::splat(SIDE), tile).with_shape(GridShape::Orthogonal);
     let set = map.add_tileset(set);

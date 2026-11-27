@@ -117,14 +117,12 @@ where
   /// Set the maximum stack depth.
   ///
   /// Prevents runaway pushes from consuming unbounded memory.
-  /// Default is 32.
-  ///
-  /// # Panics
-  ///
-  /// Panics if `max_depth` is 0.
+  /// Default is 32. A depth of 0 is 1: the root alone.
   pub fn with_max_depth(mut self, max_depth: usize) -> Self {
-    assert!(max_depth > 0, "max_depth must be at least 1");
-    self.max_depth = max_depth;
+    if max_depth == 0 {
+      crate::warn_once!("StateStack::with_max_depth: a depth of 0 is 1, the root alone");
+    }
+    self.max_depth = max_depth.max(1);
     self
   }
 
@@ -452,6 +450,18 @@ mod tests {
   }
 
   #[test]
+  fn a_stack_asked_for_no_depth_keeps_one() {
+    let mut stack = StateStack::new(TestState::MainMenu).with_max_depth(0);
+    assert_eq!(stack.current(), &TestState::MainMenu);
+    assert!(
+      !stack.push(TestState::Playing),
+      "a full stack refuses a push"
+    );
+    assert_eq!(stack.depth(), 1);
+    assert_eq!(stack.current(), &TestState::MainMenu);
+  }
+
+  #[test]
   fn push_if_not_current_works() {
     let mut stack = StateStack::new(TestState::MainMenu);
 
@@ -633,12 +643,6 @@ mod tests {
     *stack.current_mut() = TestState::Paused;
 
     assert_eq!(stack.current(), &TestState::Paused);
-  }
-
-  #[test]
-  #[should_panic(expected = "max_depth must be at least 1")]
-  fn zero_max_depth_panics() {
-    StateStack::new(TestState::MainMenu).with_max_depth(0);
   }
 
   #[test]
