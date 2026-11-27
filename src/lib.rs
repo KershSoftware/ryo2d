@@ -274,7 +274,7 @@ pub mod prelude {
   };
 
   // Workspace and config
-  pub use crate::core::config::{Workspace, WorkspaceConfig};
+  pub use crate::core::config::{ProjectError, Workspace, WorkspaceConfig};
 
   // Saves
   pub use crate::core::saves::{

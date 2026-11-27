@@ -347,6 +347,7 @@ mod tests {
     // Ryo.toml's `[debug]` turns each off
     let ws = Workspace::from_toml_str(
       "[debug]\nconsole = false\ndev_window_keys = false\n",
+      std::path::Path::new("game/Ryo.toml"),
       PathBuf::from("game"),
     )
     .unwrap();
@@ -356,7 +357,12 @@ mod tests {
     );
     assert!(!s.dev_console && !s.dev_window_keys);
     // A project that sets neither keeps them on
-    let ws = Workspace::from_toml_str("[project]\nname = \"g\"\n", PathBuf::from("game")).unwrap();
+    let ws = Workspace::from_toml_str(
+      "[project]\nname = \"g\"\n",
+      std::path::Path::new("game/Ryo.toml"),
+      PathBuf::from("game"),
+    )
+    .unwrap();
     let s = resolve_settings(
       &ProjectLayer::from_workspace(&ws),
       &BuilderOverrides::default(),

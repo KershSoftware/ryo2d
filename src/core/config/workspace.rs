@@ -84,13 +84,44 @@ use std::sync::{Mutex, OnceLock};
 use super::project::{ProjectLayer, toml_value, warn_unknown_keys};
 use super::resolve::set;
 use crate::core::diagnostics::DebugConfig;
-use crate::core::error::EngineError;
 
 /// Configuration filename (case-insensitive on lookup)
 pub const CONFIG_FILENAME: &str = "Ryo.toml";
 
 /// Maximum directory levels to search upward for config
 const MAX_SEARCH_DEPTH: usize = 3;
+
+/// Why a project's `Ryo.toml` could not be used. A folder with no Ryo.toml is
+/// not an error: it gives the defaults. A value of the wrong type or a key a
+/// section doesn't have warns and is left unset.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ProjectError {
+  /// The current folder, where discovery starts, could not be read
+  #[error("the current folder could not be read")]
+  CurrentDir(#[source] std::io::Error),
+  /// The project file exists but could not be read
+  #[error("could not read {}", path.display())]
+  Read {
+    path: PathBuf,
+    #[source]
+    source: std::io::Error,
+  },
+  /// The project file is not TOML
+  #[error("{} is not valid TOML", path.display())]
+  Parse {
+    path: PathBuf,
+    #[source]
+    source: toml::de::Error,
+  },
+  /// The save folder did not exist and could not be created
+  #[error("could not create the save folder {}", path.display())]
+  SaveFolder {
+    path: PathBuf,
+    #[source]
+    source: std::io::Error,
+  },
+}
 
 /// A Ryo2D project workspace.
 ///
@@ -167,10 +198,10 @@ impl Workspace {
   /// # Errors
   ///
   /// Returns an error if the current directory cannot be determined.
-  pub fn discover() -> Result<Self, EngineError> {
+  pub fn discover() -> Result<Self, ProjectError> {
     // What reading Ryo.toml logs reaches the engine's outputs
     crate::core::logging::ensure();
-    let cwd = std::env::current_dir().map_err(|e| EngineError::WorkspaceError(e.to_string()))?;
+    let cwd = std::env::current_dir().map_err(ProjectError::CurrentDir)?;
     let mut workspace = match Self::from_embedded(&cwd, super::project::compiled_embedded_value) {
       Some(release) => release,
       None => Self::discover_from(&cwd)?,
@@ -215,28 +246,35 @@ impl Workspace {
   }
 
   /// The workspace a Ryo.toml's text describes, rooted at `root`: the one
-  /// reader of Ryo.toml text. A key a known section doesn't have, or a value
-  /// of the wrong type or text, warns once a run; the value is left unset.
+  /// reader of Ryo.toml text. `path` is the file the text came from, named
+  /// in the error. A key a known section doesn't have, or a value of the
+  /// wrong type or text, warns once a run; the value is left unset.
   ///
   /// # Errors
   ///
-  /// [`EngineError::WorkspaceError`] when the text is not TOML.
-  pub(crate) fn from_toml_str(text: &str, root: PathBuf) -> Result<Workspace, EngineError> {
-    Self::read_toml(text, root, &mut warn_once)
+  /// [`ProjectError::Parse`] when the text is not TOML.
+  pub(crate) fn from_toml_str(
+    text: &str,
+    path: &Path,
+    root: PathBuf,
+  ) -> Result<Workspace, ProjectError> {
+    Self::read_toml(text, path, root, &mut warn_once)
   }
 
   /// [`from_toml_str`](Self::from_toml_str), telling `warn` of each problem.
   pub(crate) fn read_toml(
     text: &str,
+    path: &Path,
     root: PathBuf,
     warn: &mut dyn FnMut(String),
-  ) -> Result<Workspace, EngineError> {
-    let table: toml::Table = text.parse().map_err(|e| {
-      EngineError::WorkspaceError(format!("Failed to parse {CONFIG_FILENAME}: {e}"))
+  ) -> Result<Workspace, ProjectError> {
+    let table: toml::Table = text.parse().map_err(|source| ProjectError::Parse {
+      path: path.to_path_buf(),
+      source,
     })?;
     warn_unknown_keys(&table, warn);
     let project = ProjectLayer::from_toml(&table, warn);
-    let config = Self::build_config(&root, &table, &project, warn)?;
+    let config = Self::build_config(&root, &table, &project, warn);
     Ok(Workspace {
       root,
       config,
@@ -249,7 +287,7 @@ impl Workspace {
   ///
   /// Searches the given directory and up to 3 parent directories
   /// for `Ryo.toml` (case-insensitive).
-  pub fn discover_from(start: &Path) -> Result<Self, EngineError> {
+  pub fn discover_from(start: &Path) -> Result<Self, ProjectError> {
     // What reading Ryo.toml logs reaches the engine's outputs
     crate::core::logging::ensure();
     let mut current = start.to_path_buf();
@@ -299,7 +337,7 @@ impl Workspace {
   ///
   /// If `Ryo.toml` exists in the directory (case-insensitive), it will be parsed.
   /// Otherwise, default settings are used.
-  pub fn from_path(root: impl AsRef<Path>) -> Result<Self, EngineError> {
+  pub fn from_path(root: impl AsRef<Path>) -> Result<Self, ProjectError> {
     // What reading Ryo.toml logs reaches the engine's outputs
     crate::core::logging::ensure();
     let root = root.as_ref().to_path_buf();
@@ -313,21 +351,18 @@ impl Workspace {
   }
 
   /// Load workspace from a path with an explicit config file.
-  fn from_path_with_config(root: &Path, config_path: &Path) -> Result<Self, EngineError> {
-    let config_name = config_path
-      .file_name()
-      .and_then(|n| n.to_str())
-      .unwrap_or(CONFIG_FILENAME);
+  fn from_path_with_config(root: &Path, config_path: &Path) -> Result<Self, ProjectError> {
+    let contents = fs::read_to_string(config_path).map_err(|source| ProjectError::Read {
+      path: config_path.to_path_buf(),
+      source,
+    })?;
 
-    let contents = fs::read_to_string(config_path)
-      .map_err(|e| EngineError::WorkspaceError(format!("Failed to read {}: {}", config_name, e)))?;
-
-    Self::from_toml_str(&contents, root.to_path_buf())
+    Self::from_toml_str(&contents, config_path, root.to_path_buf())
   }
 
   /// Create workspace with default settings (no config file).
-  fn from_path_with_defaults(root: &Path) -> Result<Self, EngineError> {
-    Self::from_toml_str("", root.to_path_buf())
+  fn from_path_with_defaults(root: &Path) -> Result<Self, ProjectError> {
+    Self::from_toml_str("", &root.join(CONFIG_FILENAME), root.to_path_buf())
   }
 
   /// Build configuration from a Ryo.toml's table and its project settings,
@@ -337,7 +372,7 @@ impl Workspace {
     table: &toml::Table,
     project: &ProjectLayer,
     warn: &mut dyn FnMut(String),
-  ) -> Result<WorkspaceConfig, EngineError> {
+  ) -> WorkspaceConfig {
     // Project name: from config, or directory name
     let name = toml_value::<String>(table, "project", "name", warn).unwrap_or_else(|| {
       root
@@ -353,7 +388,7 @@ impl Workspace {
     // Entry point: from config, or inferred
     let entry_point = match toml_value(table, "paths", "entry_point", warn) {
       Some(entry_point) => entry_point,
-      None => Self::infer_entry_point(root)?,
+      None => Self::infer_entry_point(root),
     };
 
     let env: HashMap<String, toml::Value> = match table.get("env") {
@@ -385,26 +420,26 @@ impl Workspace {
 
     config.env = env;
 
-    Ok(config)
+    config
   }
 
   /// Infer entry point by checking common locations.
-  fn infer_entry_point(root: &Path) -> Result<PathBuf, EngineError> {
+  fn infer_entry_point(root: &Path) -> PathBuf {
     // Check ./main.rs first (sibling to ryo.toml)
     let sibling = root.join("main.rs");
     if sibling.exists() {
-      return Ok(PathBuf::from("main.rs"));
+      return PathBuf::from("main.rs");
     }
 
     // Check ./src/main.rs
     let src_main = root.join("src").join("main.rs");
     if src_main.exists() {
-      return Ok(PathBuf::from("src/main.rs"));
+      return PathBuf::from("src/main.rs");
     }
 
     // No entry point found - return default (may not exist)
     // This is okay for library-only projects
-    Ok(PathBuf::from("src/main.rs"))
+    PathBuf::from("src/main.rs")
   }
 
   /// The project settings as Ryo.toml (or, in a release build, the embedded
@@ -450,11 +485,12 @@ impl Workspace {
   /// Get the absolute path to the save data directory ([`save_location`](Self::save_location)).
   ///
   /// Creates the directory if it doesn't exist.
-  pub fn save_data_dir(&self) -> Result<PathBuf, EngineError> {
+  pub fn save_data_dir(&self) -> Result<PathBuf, ProjectError> {
     let path = self.save_location();
     if !path.exists() {
-      fs::create_dir_all(&path).map_err(|e| {
-        EngineError::WorkspaceError(format!("Failed to create save data directory: {}", e))
+      fs::create_dir_all(&path).map_err(|source| ProjectError::SaveFolder {
+        path: path.clone(),
+        source,
       })?;
     }
     Ok(path)
@@ -627,6 +663,7 @@ fn embedded_env(raw: Option<&str>) -> HashMap<String, serde_json::Value> {
 mod tests {
   use super::*;
   use crate::core::config::DisplayMode;
+  use crate::core::error::ErrorReport;
   use std::env;
 
   #[test]
@@ -817,9 +854,12 @@ mod tests {
 
   fn read(text: &str) -> (Workspace, Vec<String>) {
     let mut warnings = Vec::new();
-    let workspace = Workspace::read_toml(text, PathBuf::from("game"), &mut |warning| {
-      warnings.push(warning)
-    })
+    let workspace = Workspace::read_toml(
+      text,
+      Path::new("game/Ryo.toml"),
+      PathBuf::from("game"),
+      &mut |warning| warnings.push(warning),
+    )
     .unwrap();
     (workspace, warnings)
   }
@@ -925,8 +965,63 @@ mod tests {
 
   #[test]
   fn malformed_toml_is_an_error() {
-    let result = Workspace::from_toml_str("[system\nvsync = true\n", PathBuf::from("game"));
-    assert!(matches!(result, Err(EngineError::WorkspaceError(_))));
+    let result = Workspace::from_toml_str(
+      "[system\nvsync = true\n",
+      Path::new("game/Ryo.toml"),
+      PathBuf::from("game"),
+    );
+    assert!(matches!(result, Err(ProjectError::Parse { .. })));
+  }
+
+  /// A temporary folder whose Ryo.toml holds `text`
+  fn project_folder(text: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Ryo.toml"), text).unwrap();
+    dir
+  }
+
+  #[test]
+  fn a_file_that_is_not_toml_names_the_file_and_keeps_the_parser_s_error() {
+    let dir = project_folder("title = \n");
+    let error = Workspace::from_path(dir.path()).unwrap_err();
+    let ProjectError::Parse { path, .. } = &error else {
+      panic!("{error:?}")
+    };
+    assert!(path.ends_with("Ryo.toml"));
+    assert_eq!(
+      error.to_string(),
+      format!("{} is not valid TOML", path.display())
+    );
+    assert!(error.report().contains("line 1"), "{}", error.report());
+  }
+
+  #[test]
+  fn a_project_file_that_cannot_be_opened_keeps_the_io_error() {
+    // Ryo.toml is a folder, so reading it fails
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("Ryo.toml")).unwrap();
+    let error = Workspace::from_path(dir.path()).unwrap_err();
+    assert!(matches!(error, ProjectError::Read { .. }));
+    assert!(std::error::Error::source(&error).is_some());
+  }
+
+  #[test]
+  fn a_folder_with_no_project_file_gives_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(Workspace::discover_from(dir.path()).is_ok());
+  }
+
+  #[test]
+  fn a_project_file_with_a_wrong_value_still_loads() {
+    for text in [
+      "",
+      "# only a comment\n",
+      "title = 5\n",
+      "no_such_key = true\n",
+    ] {
+      let dir = project_folder(text);
+      assert!(Workspace::from_path(dir.path()).is_ok(), "{text:?}");
+    }
   }
 
   #[test]
@@ -936,7 +1031,9 @@ mod tests {
     std::fs::write(dir.path().join("Ryo.toml"), text).unwrap();
 
     let from_disk = Workspace::from_path(dir.path()).unwrap();
-    let from_text = Workspace::from_toml_str(text, dir.path().to_path_buf()).unwrap();
+    let from_text =
+      Workspace::from_toml_str(text, &dir.path().join("Ryo.toml"), dir.path().to_path_buf())
+        .unwrap();
 
     assert_eq!(from_disk.project, from_text.project);
     assert_eq!(from_disk.name(), "Hopper");
@@ -970,8 +1067,8 @@ mod tests {
   fn a_misspelt_key_warns_once_a_run() {
     let log = crate::core::testing::capture_log();
     let text = "[debug]\nshow_coliders_once_a_run = true\n";
-    Workspace::from_toml_str(text, PathBuf::from("game")).unwrap();
-    Workspace::from_toml_str(text, PathBuf::from("game")).unwrap();
+    Workspace::from_toml_str(text, Path::new("game/Ryo.toml"), PathBuf::from("game")).unwrap();
+    Workspace::from_toml_str(text, Path::new("game/Ryo.toml"), PathBuf::from("game")).unwrap();
     let warned = log.containing("`show_coliders_once_a_run`");
     assert_eq!(warned, 1);
   }
@@ -1004,7 +1101,7 @@ mod tests {
     for file in &files {
       let text = fs::read_to_string(file).unwrap();
       let root = file.parent().unwrap().to_path_buf();
-      Workspace::read_toml(&text, root, &mut |warning| {
+      Workspace::read_toml(&text, file, root, &mut |warning| {
         warnings.push(format!("{}: {warning}", file.display()))
       })
       .unwrap();

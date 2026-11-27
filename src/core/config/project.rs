@@ -597,6 +597,7 @@ mod tests {
   fn a_dev_workspace_fills_in_the_title_and_the_logo_path() {
     let ws = Workspace::from_toml_str(
       "[project]\nname = \"Hopper\"\n\n[release]\nlogo = \"art/logo.png\"\n",
+      std::path::Path::new("game/Ryo.toml"),
       PathBuf::from("game"),
     )
     .unwrap();
@@ -627,7 +628,12 @@ mod tests {
 
   /// A workspace from Ryo.toml text, with no folder on disk
   fn workspace(toml: &str) -> Workspace {
-    Workspace::from_toml_str(toml, PathBuf::from("game")).unwrap()
+    Workspace::from_toml_str(
+      toml,
+      std::path::Path::new("game/Ryo.toml"),
+      PathBuf::from("game"),
+    )
+    .unwrap()
   }
 
   fn env_value(env: &[(&'static str, String)], key: &str) -> Option<String> {

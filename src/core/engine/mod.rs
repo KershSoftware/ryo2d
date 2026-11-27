@@ -2467,9 +2467,13 @@ impl EngineBuilder {
   pub(crate) fn resolved_debug(self, ryo_toml: &str, profiler_requested: bool) -> DebugConfig {
     use crate::core::config::project::ProjectLayer;
     use crate::core::config::resolve::resolve_settings;
-    let project = crate::core::config::Workspace::from_toml_str(ryo_toml, "game".into())
-      .map(|workspace| ProjectLayer::from_workspace(&workspace))
-      .unwrap_or_default();
+    let project = crate::core::config::Workspace::from_toml_str(
+      ryo_toml,
+      std::path::Path::new("game/Ryo.toml"),
+      "game".into(),
+    )
+    .map(|workspace| ProjectLayer::from_workspace(&workspace))
+    .unwrap_or_default();
     let settings = resolve_settings(&project, &self.overrides);
     let mut config = self.config;
     apply_debug_settings(&mut config.debug, &settings, settings.show_fps);
@@ -2484,7 +2488,12 @@ impl EngineBuilder {
   /// `pixel_art_off`). Text that is not TOML is no project.
   #[cfg(all(test, not(target_arch = "wasm32")))]
   pub(crate) fn resolved_presentation(self, ryo_toml: &str) -> Presentation {
-    let workspace = crate::core::config::Workspace::from_toml_str(ryo_toml, "game".into()).ok();
+    let workspace = crate::core::config::Workspace::from_toml_str(
+      ryo_toml,
+      std::path::Path::new("game/Ryo.toml"),
+      "game".into(),
+    )
+    .ok();
     self
       .resolve_in(workspace.as_ref(), true)
       .config

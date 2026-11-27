@@ -1645,7 +1645,8 @@ A screen written in a `.ui.ron` file loads into the same `UiNode`. The guide is 
 
 | Type | Variants | Alias |
 |---|---|---|
-| `EngineError` | `Window(String)`, `Render(String)`, `WorkspaceError(String)`, `Gpu(GpuError)` | `EngineResult<T>` |
+| `EngineError` | `Window(String)`, `Render(String)`, `Project(ProjectError)`, `Gpu(GpuError)` | `EngineResult<T>` |
+| `ProjectError` | `CurrentDir(io::Error)`, `Read { path, source: io::Error }`, `Parse { path, source: toml::de::Error }`, `SaveFolder { path, source: io::Error }` (from `Workspace`'s readers and `save_data_dir`; a folder with no `Ryo.toml` gives the defaults, and a wrong value or unknown key only warns) | |
 | `GpuError` | `NoAdapter`, `RequestDevice`, `CreateSurface`, `DeviceLost` (`String`) | |
 | `AssetError` | `NotFound`, `Io`, `Decode`, `NoLoader`, `Dependency`, `Cycle`, `InvalidPath` (see [Assets](#assets)); shared as `Arc<AssetError>` | |
 | `ImageError` | `Decode(image::ImageError)` (from `Image::decode`) | |
@@ -1655,7 +1656,7 @@ A screen written in a `.ui.ron` file loads into the same `UiNode`. The guide is 
 | `NetworkError` | `InitError`, `ConnectionError`, `SendError`, `ReceiveError`, `TransportError` (`String`) | `NetworkResult<T>` |
 | `ReplicationError` | `SerializationError`, `DeserializationError` (`String`), `TypeMismatch { expected, found }`, `UnknownComponent(ComponentTypeId)`, `EntityNotFound(u64)` | `ReplicationResult<T>` |
 
-All are `thiserror` enums (`Display`, `Error`); `GpuError` converts into `EngineError` with `?`.
+All are `thiserror` enums (`Display`, `Error`); `GpuError` and `ProjectError` convert into `EngineError` with `?`.
 
 `ErrorReport` (in the prelude, implemented for every `std::error::Error`, `dyn Error` and `Box<dyn Error>` included): `report() -> String` is the error's message and each cause's, joined with `": "` (`outer: inner: innermost`). `Display` gives only the first part, and the reason is usually in the causes, so a log line or a message the player reads uses `error.report()`, not `{error}`. `AssetError::report` and the CLI's `CliError::report` give the same text.
 

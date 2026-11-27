@@ -2,6 +2,7 @@
 //!
 //! This module provides a hierarchy of error types:
 //! - `EngineError` - Top-level engine errors
+//! - `config::ProjectError` - A project's Ryo.toml that could not be used
 //! - `ImageError` - Image decoding errors
 //!
 //! [`ErrorReport`] prints any of them with its causes.
@@ -29,9 +30,9 @@ pub enum EngineError {
   #[error("Render error: {0}")]
   Render(String),
 
-  /// Workspace configuration error
-  #[error("Workspace error: {0}")]
-  WorkspaceError(String),
+  /// The project's Ryo.toml could not be used
+  #[error(transparent)]
+  Project(#[from] crate::core::config::ProjectError),
 
   /// The GPU could not be set up or was lost
   #[error(transparent)]
@@ -122,7 +123,6 @@ impl<E: std::error::Error + ?Sized> ErrorReport for E {
     text
   }
 }
-
 
 #[cfg(test)]
 mod tests {

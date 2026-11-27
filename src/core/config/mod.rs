@@ -16,7 +16,7 @@ pub mod workspace;
 
 pub use project_file::ProjectFile;
 
-pub use workspace::{CONFIG_FILENAME, ReleaseConfig, Workspace, WorkspaceConfig};
+pub use workspace::{CONFIG_FILENAME, ProjectError, ReleaseConfig, Workspace, WorkspaceConfig};
 
 pub use preferences::{
   DisplayMode, Resolution, UserPreference, UserPreferenceFilter, parse_resolution,

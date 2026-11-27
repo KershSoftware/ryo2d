@@ -4,7 +4,7 @@ use std::io;
 use std::path::PathBuf;
 use std::process::ExitStatus;
 
-use ryo2d::prelude::{EngineError, ErrorReport};
+use ryo2d::prelude::{ErrorReport, ProjectError};
 use thiserror::Error;
 
 /// Why a command failed. The message says what happened and the source (when
@@ -12,9 +12,10 @@ use thiserror::Error;
 /// prints that once.
 #[derive(Debug, Error)]
 pub enum CliError {
-  /// No project (`Ryo.toml`) was found, or it could not be read
+  /// The project's `Ryo.toml` could not be read or is not TOML (a folder
+  /// with none is a project with the defaults)
   #[error("could not read the Ryo2D project")]
-  Workspace(#[source] EngineError),
+  Workspace(#[source] ProjectError),
   /// A file, folder, terminal or program the command needed would not work
   #[error("{context}")]
   Io {
@@ -87,9 +88,15 @@ mod tests {
     assert!(io.source().is_some());
     assert_eq!(io.to_string(), "could not read Ryo.toml");
     assert_eq!(io.report(), "could not read Ryo.toml: denied");
-    let workspace = CliError::Workspace(EngineError::WorkspaceError("no Ryo.toml".to_owned()));
+    let workspace = CliError::Workspace(ProjectError::Read {
+      path: PathBuf::from("Ryo.toml"),
+      source: io::Error::other("denied"),
+    });
     assert!(workspace.source().is_some());
-    assert!(workspace.report().ends_with("Workspace error: no Ryo.toml"));
+    assert_eq!(
+      workspace.report(),
+      "could not read the Ryo2D project: could not read Ryo.toml: denied"
+    );
     assert!(CliError::Other("plain".to_owned()).source().is_none());
   }
 

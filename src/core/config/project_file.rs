@@ -1,10 +1,10 @@
 //! A game's Ryo.toml compiled into the binary, for targets with no disk to
 //! read it from (the web).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::project::ProjectLayer;
-use super::workspace::Workspace;
+use super::workspace::{CONFIG_FILENAME, Workspace};
 
 /// The text of a game's Ryo.toml, read when the game compiles
 /// (`ryo2d::project!()`) and given to the engine with
@@ -43,7 +43,8 @@ impl ProjectFile {
   /// `None` without a file, or when its text is not TOML (warned).
   pub(crate) fn read(&self) -> Option<FileProject> {
     let text = self.text?;
-    let workspace = match Workspace::from_toml_str(text, PathBuf::new()) {
+    let workspace = match Workspace::from_toml_str(text, Path::new(CONFIG_FILENAME), PathBuf::new())
+    {
       Ok(workspace) => workspace,
       Err(error) => {
         log::warn!("{error}; the project file is ignored");
