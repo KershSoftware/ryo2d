@@ -593,4 +593,30 @@ mod tests {
   fn a_grid_s_cell_count_does_not_wrap() {
     assert_eq!(cell_count(65_536, 65_536), 1usize << 32);
   }
+
+  #[test]
+  fn a_shape_far_larger_than_the_grid_sets_only_the_cells_inside_it() {
+    let mut grid = GenerationGrid::new(8, 8);
+    grid.fill_rect(-5, 0, u32::MAX, 1, TileType::Floor);
+    let mut expected: Vec<(i32, i32)> = (0..8).map(|x| (x, 0)).collect();
+    assert_eq!(
+      grid.iter_type(TileType::Floor).collect::<Vec<_>>(),
+      expected
+    );
+
+    grid.fill_rect(i32::MAX - 1, 0, u32::MAX, u32::MAX, TileType::Wall);
+    grid.line_horizontal(i32::MIN, i32::MAX, 3, TileType::Floor);
+    grid.line_vertical(5, i32::MAX, i32::MIN, TileType::Floor);
+    grid.corridor_l(i32::MAX, 6, i32::MIN, i32::MAX, TileType::Floor);
+    expected.extend((0..8).map(|x| (x, 3)));
+    expected.extend((0..8).map(|y| (5, y)));
+    expected.extend((0..8).map(|x| (x, 6)));
+    expected.sort_by_key(|&(x, y)| (y, x));
+    expected.dedup();
+    assert_eq!(
+      grid.iter_type(TileType::Floor).collect::<Vec<_>>(),
+      expected
+    );
+    assert_eq!(grid.count_type(TileType::Wall), 0);
+  }
 }

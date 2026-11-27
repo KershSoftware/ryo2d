@@ -565,7 +565,7 @@ let grid = result.into_grid();      // GenerationGrid (consumes result)
 
 No generator panics on a value a game passes; one with no meaning makes nothing, and each warns once in the log naming the function and the value:
 
-- **Poisson** (`poisson_points`, `poisson_circle`, `poisson_masked`): a width, height, radius or `min_distance` that is not finite or is zero or less gives no points, as does an area needing more than 2^24 lookup cells (a tiny distance over a huge area).
+- **Poisson** (`poisson_points`, `poisson_circle`, `poisson_masked`): a width, height, radius or `min_distance` that is not finite or is zero or less gives no points, as does an area needing more than 2^28 lookup cells (one per `min_distance / √2` square, so a tiny distance over a huge area; a 4000x3000 area at distance 1 needs about 24 million).
 - **BSP**: a largest room size below the smallest is raised to the smallest; a padding too wide for a partition leaves it without a room.
 - **Random walk**: a grid with no cell inside its `border_padding` is left uncarved.
 - **WFC**: tiles whose weights total zero (or not a finite number) are chosen with equal chance.

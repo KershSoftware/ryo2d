@@ -478,4 +478,15 @@ mod tests {
 
     assert!(sparse_floor > dense_floor);
   }
+
+  #[test]
+  fn steps_end_once_the_grid_is_still() {
+    let config = |iterations| CellularConfig {
+      iterations,
+      ..CellularConfig::default()
+    };
+    let settled = generate(32, 32, &config(100), &mut SeededRng::new(12345));
+    let endless = generate(32, 32, &config(u32::MAX), &mut SeededRng::new(12345));
+    assert!(endless.iter().eq(settled.iter()));
+  }
 }

@@ -213,7 +213,8 @@ impl BspNode {
 /// Generate a dungeon using BSP
 ///
 /// A largest room size below the smallest is raised to the smallest, and a
-/// smallest partition of 0 is 1 (so splitting ends).
+/// smallest partition of 0 is 1 (with 0 a partition of one cell would keep
+/// splitting into an empty one and itself).
 pub fn generate(
   width: u32,
   height: u32,
@@ -257,6 +258,9 @@ fn usable_config(config: &BspConfig) -> BspConfig {
     config.max_room_width = config.max_room_width.max(config.min_room_width);
     config.max_room_height = config.max_room_height.max(config.min_room_height);
   }
+  // With 0, a 1x1 partition splits into 1x0 and 1x1 (its largest split, 1, is
+  // above its smallest, 0) until split_depth, so a deep split_depth overflows
+  // the stack; from 1 up, splitting stops below twice the smallest size
   if config.min_partition_size == 0 {
     ryo2d::warn_once!("bsp generate: a min_partition_size of 0 is 1");
     config.min_partition_size = 1;
@@ -571,5 +575,17 @@ mod tests {
     let config = BspConfig::default().with_room_padding(u32::MAX);
     let mut rng = SeededRng::new(12345);
     assert!(generate(64, 64, &config, &mut rng).regions().is_empty());
+  }
+
+  #[test]
+  fn a_smallest_partition_of_zero_is_one() {
+    let config = |min_partition_size| BspConfig {
+      min_partition_size,
+      split_depth: u32::MAX,
+      ..BspConfig::default()
+    };
+    let zero = generate(8, 8, &config(0), &mut SeededRng::new(12345));
+    let one = generate(8, 8, &config(1), &mut SeededRng::new(12345));
+    assert!(zero.iter().eq(one.iter()));
   }
 }

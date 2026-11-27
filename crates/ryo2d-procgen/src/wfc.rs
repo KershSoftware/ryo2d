@@ -691,7 +691,8 @@ mod tests {
       tile.weight = 0.0;
     }
     let mut rng = SeededRng::new(12345);
-    let (grid, _) = generate(16, 16, &config, &mut rng);
-    assert_eq!(grid.dimensions(), (16, 16));
+    let (grid, result) = generate(16, 16, &config, &mut rng);
+    assert_eq!(result, WfcResult::Success);
+    assert_eq!(grid.count_type(TileType::Empty), 0);
   }
 }

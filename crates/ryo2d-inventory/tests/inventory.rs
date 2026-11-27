@@ -826,17 +826,32 @@ fn loot_table_weighted_distribution() {
 
 #[test]
 fn an_entry_that_can_drop_nothing_is_left_out() {
-  let item = ItemId::new(0);
+  let (bad, good) = (ItemId::new(0), ItemId::new(1));
   for table in [
-    LootTable::new().entry(item, 1.0, std::ops::RangeInclusive::new(5, 1)),
-    LootTable::new().entry(item, f64::NAN, 1..=1),
-    LootTable::new().entry(item, f64::INFINITY, 1..=1),
-    LootTable::new().entry(item, -1.0, 1..=1),
+    LootTable::new().entry(bad, 1.0, std::ops::RangeInclusive::new(5, 1)),
+    LootTable::new().entry(bad, f64::NAN, 1..=1),
+    LootTable::new().entry(bad, f64::INFINITY, 1..=1),
+    LootTable::new().entry(bad, -1.0, 1..=1),
   ] {
+    let table = table.entry(good, 1.0, 1..=1);
     let mut rng = rand::thread_rng();
     for _ in 0..100 {
-      assert!(table.roll(&mut rng).is_none());
+      assert_eq!(
+        table.roll(&mut rng).map(|stack| stack.item_id()),
+        Some(good)
+      );
     }
+  }
+}
+
+#[test]
+fn a_table_whose_total_weight_overflows_drops_nothing() {
+  let table = LootTable::new()
+    .entry(ItemId::new(0), f64::MAX, 1..=1)
+    .entry(ItemId::new(1), f64::MAX, 1..=1);
+  let mut rng = rand::thread_rng();
+  for _ in 0..100 {
+    assert!(table.roll(&mut rng).is_none());
   }
 }
 

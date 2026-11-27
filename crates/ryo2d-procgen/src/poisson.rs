@@ -5,9 +5,9 @@
 
 use super::config::SeededRng;
 
-/// The most cells the lookup grid of one sampling may have (64 MiB of
+/// The most cells the lookup grid of one sampling may have (1 GiB of
 /// indices); an area that needs more gives no points.
-pub(crate) const MAX_POISSON_CELLS: usize = 1 << 24;
+pub(crate) const MAX_POISSON_CELLS: usize = 1 << 28;
 
 /// Configuration for Poisson disk sampling
 #[derive(Debug, Clone)]
