@@ -5,33 +5,64 @@ use std::sync::{Arc, Mutex};
 /// Why the GPU could not be set up or kept running. Each wgpu failure is
 /// kept as the error's source, so [`ErrorReport`](crate::core::error::ErrorReport)
 /// prints wgpu's own reason after the engine's.
-#[derive(Debug, Clone, thiserror::Error)]
+#[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum GpuError {
   /// No adapter could draw to the window
-  #[error("no compatible GPU adapter")]
-  NoAdapter(#[source] Arc<wgpu::RequestAdapterError>),
+  NoAdapter(Arc<wgpu::RequestAdapterError>),
   /// The adapter would not give a device
-  #[error("the GPU device could not be created")]
-  RequestDevice(#[source] Arc<wgpu::RequestDeviceError>),
+  RequestDevice(Arc<wgpu::RequestDeviceError>),
   /// The window gave no surface to draw on
-  #[error("the window surface could not be created")]
-  CreateSurface(#[source] Arc<wgpu::CreateSurfaceError>),
+  CreateSurface(Arc<wgpu::CreateSurfaceError>),
   /// The surface offers no texture format to draw in
-  #[error("the window surface supports no texture format")]
   NoSurfaceFormat,
-  /// The device was lost while the game ran
-  #[error("the GPU device was lost ({reason:?}): {message}")]
+  /// The device was lost while the game ran; wgpu's message may be empty
   DeviceLost {
     reason: wgpu::DeviceLostReason,
     message: String,
   },
-  /// An error no error scope caught
-  #[error("the GPU reported an error")]
-  Fault(#[source] Arc<wgpu::Error>),
+  /// An error no error scope caught. Its message names the kind and its
+  /// source is wgpu's inner error: wgpu's own text repeats that error's
+  /// whole chain, so it is skipped
+  Fault(Arc<wgpu::Error>),
   /// The surface reported a validation error when asked for a frame
-  #[error("the window surface reported a validation error")]
   Surface,
+}
+
+impl std::fmt::Display for GpuError {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    match self {
+      Self::NoAdapter(_) => f.write_str("no compatible GPU adapter"),
+      Self::RequestDevice(_) => f.write_str("the GPU device could not be created"),
+      Self::CreateSurface(_) => f.write_str("the window surface could not be created"),
+      Self::NoSurfaceFormat => f.write_str("the window surface supports no texture format"),
+      Self::DeviceLost { reason, message } if message.is_empty() => {
+        write!(f, "the GPU device was lost ({reason:?})")
+      }
+      Self::DeviceLost { reason, message } => {
+        write!(f, "the GPU device was lost ({reason:?}): {message}")
+      }
+      Self::Fault(error) => f.write_str(match error.as_ref() {
+        wgpu::Error::Validation { .. } => "the GPU reported a validation error",
+        wgpu::Error::OutOfMemory { .. } => "the GPU ran out of memory",
+        wgpu::Error::Internal { .. } => "the GPU reported an internal error",
+      }),
+      Self::Surface => f.write_str("the window surface reported a validation error"),
+    }
+  }
+}
+
+impl std::error::Error for GpuError {
+  fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+    match self {
+      Self::NoAdapter(error) => Some(error.as_ref()),
+      Self::RequestDevice(error) => Some(error.as_ref()),
+      Self::CreateSurface(error) => Some(error.as_ref()),
+      // wgpu's source is the error its description was written from
+      Self::Fault(error) => std::error::Error::source(error.as_ref()),
+      Self::NoSurfaceFormat | Self::DeviceLost { .. } | Self::Surface => None,
+    }
+  }
 }
 
 /// What the surface reported when asked for the next frame's texture.
@@ -91,6 +122,7 @@ impl GpuFault {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::core::error::ErrorReport;
 
   #[test]
   fn every_surface_state_has_an_action() {
@@ -133,5 +165,38 @@ mod tests {
       message: "gone".into(),
     };
     assert_eq!(error.to_string(), "the GPU device was lost (Unknown): gone");
+  }
+
+  #[test]
+  fn a_lost_device_with_no_message_ends_with_its_reason() {
+    let error = GpuError::DeviceLost {
+      reason: wgpu::DeviceLostReason::Destroyed,
+      message: String::new(),
+    };
+    assert_eq!(error.to_string(), "the GPU device was lost (Destroyed)");
+  }
+
+  #[derive(Debug, thiserror::Error)]
+  #[error("the buffer is too small")]
+  struct TooSmall;
+
+  #[test]
+  fn a_gpu_fault_reports_each_cause_once_on_one_line() {
+    // wgpu's description repeats its source's whole chain over several lines
+    let error = GpuError::Fault(Arc::new(wgpu::Error::Validation {
+      source: Box::new(TooSmall),
+      description: "Validation Error\n\nCaused by:\n  the buffer is too small\n".into(),
+    }));
+    let report = error.report();
+    assert_eq!(
+      report.matches("the buffer is too small").count(),
+      1,
+      "{report}"
+    );
+    assert!(!report.contains('\n'), "{report}");
+    assert_eq!(
+      report,
+      "the GPU reported a validation error: the buffer is too small"
+    );
   }
 }

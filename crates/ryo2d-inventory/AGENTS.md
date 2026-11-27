@@ -15,7 +15,7 @@ use ryo2d::prelude::*;
 use ryo2d_inventory::prelude::*;
 ```
 
-Inside this repository a demo uses `{ path = "../../../crates/ryo2d-inventory" }`. Its errors (`InventoryError`, `InventoryResult`) live here, not in `ryo2d`'s `EngineError`.
+Inside this repository a demo uses `{ path = "../../../crates/ryo2d-inventory" }`. Its errors (`InventoryError`, `InventoryResult`) live here, not in `ryo2d`'s `EngineError`. `Io` and `Json` keep the error as their source and do not repeat it in their message, so `error.report()` prints it once and `{error}` not at all (`an_io_error_prints_its_cause_once`).
 
 ## Model
 

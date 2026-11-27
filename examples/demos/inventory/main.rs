@@ -433,7 +433,7 @@ impl DemoPage for InventoryDemoScene {
     match self.registry.load_from_json(ITEMS_JSON) {
       Ok(ids) => self.set_status(&format!("Loaded {} items from JSON", ids.len())),
       Err(e) => {
-        self.set_status(&format!("Failed to load items: {}", e));
+        self.set_status(&format!("Failed to load items: {}", e.report()));
         return;
       }
     }
