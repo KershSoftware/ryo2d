@@ -1,0 +1,120 @@
+# The engine's structure: failures that surface, one shape for the context and the engine, a public surface that is meant, and files where you look for them
+
+The third of three sub-projects from the audit's remaining smaller items (the CLI, done; input, done; the engine's structure). The owner said "skip questions": the design follows what a professional engine does, and the calls below are mine unless marked as the owner's.
+
+The October audit (`docs/research/2026-10-11-engine-audit.md`: "Scene and `SceneContext`", "Events, errors, layering", "Public surface") found a god-object scene context, an `Engine` of about 90 fields, errors made of strings, panics a game could reach, a prelude of about 380 names and a core that depended on its feature modules. Six weeks of rebuilding followed, each piece on its own, so the whole was never looked at again. A re-audit on 2026-11-26 (main 2c996753; four read-only reviews, their main claims checked by hand; recorded in `docs/research/2026-11-26-structure-re-audit.md`, which holds the lists this design counts from) found most of the audit's points fixed:
+
+- `SceneContext` has 3 public fields (it had 14) and is built in one place; the `ui` hook gets the context and its action applies at once.
+- No message type is dead (there were 14); `messages/builtin.rs` depends only on the ECS; procgen, inventory and the raycaster are out of the core.
+- Library code has 34 places that can panic at run time and none on a lock; asset and save errors carry their causes.
+- The module notes are true: of 9,110 code names cited in 39 notes, 2 point at nothing.
+
+What it found wrong:
+
+- **Failures that vanish.** `Engine::run` returns `Ok(())` when the window cannot be made or the GPU fails mid-run. A `Ryo.toml` that is not valid TOML is ignored without a word. A scene change with `Transition::None` (`SwitchWith(scene, Transition::None)`) is dropped. A scene system placed against `FixedSet::Skeletons` is accepted and never runs. `Animator::update` loops forever on a frame duration of zero or an infinite speed. About ten more panics hang on values a game passes (an empty range in procgen or a loot table, a byte length, a vertex count).
+- **Errors without causes at the top.** `EngineError` and `GpuError` hold strings flattened from errors that were at hand; only `AssetError` can print its chain, and four private copies of that printer exist (three in the engine, one in the CLI); four skills print an error without its cause.
+- **`Engine` has 106 fields**, takes five renderers out of `Option`s every frame, and draws the frame in one 657-line function. Display mode is kept in four places, the scale factor in three.
+- **`SceneContext` has 64 methods**: coherent views (`assets()`, `audio()`, `maps()`) beside 17 loose UI-node methods, 9 cursor methods and 6 screen methods, with about ten pairs of two ways to do one thing, two of which behave differently.
+- **The prelude has 713 names** (16 engine loaders, engine system functions, 60 networking names, 6 leaked ECS modules; 312 are used by no example) while types its own signatures name are missing (the UI builders, the clocks), and `ryo2d::core` is public, so about 211 internal names are reachable and the skills send agents there. Networking cannot be switched off. 35 of the 41 top-level modules form one dependency cycle, and no layering is written down.
+- **Files.** `./dev test` does not run all tests as the root notes say, and `./dev test:all` still skips 14 of the 17 top-level test targets, the doc tests, the skill examples and the other crates. `audio/engine.rs` holds 6,521 lines of code. Half of `src/` is tests, 22 files carry 1,500 or more inline test lines, and one `mod.rs` is 15 lines of code under 3,126 of tests. `systems/` is a leftover, and `graphics/` and `render/` import each other across a boundary the notes state.
+
+## Intent
+
+A game author, or an agent writing a game, who hits a failure is told what failed and why: the engine does not fail silently, hang or panic on a game's values. The scene context has one way to do each thing. `ryo2d::prelude` (with `ryo2d::testing` and `ryo2d::logging`) is the whole public API, and every name in it is meant. An agent working on the engine opens a file and finds one concern with its tests beside it, and the commands the notes name run what they say.
+
+## Four parts, built and merged in order
+
+Each part has its own plan, branch and approval, and leaves main working. The order puts behaviour first and moves last, so a plan's file paths stay true while it runs.
+
+1. **Nothing fails silently**: failures reach the game's `main`, errors carry their causes, a game's values cannot crash or hang the engine, and the test commands run everything.
+2. **One shape for the scene context and the engine**: views instead of loose methods, one owner for each piece of live state, and an `Engine` made of named parts.
+3. **A public surface that is meant**: a private `core`, a prelude of what games use, a written layering held by a test.
+4. **Files where you look for them**: tests beside the code in their own files, leftovers dissolved, the biggest files split, the last stale lines corrected.
+
+The goals for parts 2 to 4 say what must be true; names and the order of tasks inside them are settled when each is planned, against the code the earlier parts leave.
+
+## Part 1: Nothing fails silently
+
+1. **`Engine::run` returns every failure that ended the run.** A window that cannot be created, a GPU that is lost or reports a fault mid-run, an event loop that fails and a project file that cannot be read all come back as `Err(EngineError)`; today the first two return `Ok(())`. The engine writes the failure to its log, with its causes, before it returns. On the web `run` returns at once because the browser owns the loop, and a failure goes to the log as it does today.
+2. **`EngineError` and what it wraps carry their causes.** Each variant holds the error that caused it as its source (winit's event-loop and OS errors, `GpuError`, the project file's I/O or TOML error with its path); no variant is a `String` flattened from an error that was at hand. The same holds for `GpuError`, `ThemeError`, `CaptureError::Readback` and `HeadlessError`. A fatal frame carries a `GpuError`, not a `String`. An error's `Display` says what failed at its own level and does not repeat its source's text. `error.rs` holds `EngineError` alone: the capture, headless and image errors move beside what raises them.
+3. **One way to print an error with its causes.** `ErrorReport::report()`, in the prelude, works on any `std::error::Error` and gives the message and each cause on one line (`could not load "a.png": no such file`), the text `AssetError::report` gives today. `AssetError::report` and the CLI's `CliError::report` give their text through it, the engine's three private copies go, and the engine uses it wherever it logs an error that can have a source.
+4. **A game's `main` shows a failure readably with no code of its own.** `EngineError`'s `Debug` prints the report, so `fn main() -> EngineResult<()> { EngineBuilder::new()…build().run() }` prints the chain and exits non-zero, and `.unwrap()` shows the same text. The `init` template, the skills and the bundled games and demos use that `main`.
+5. **A project file that cannot be read stops the run.** A `Ryo.toml` that exists but is not valid TOML, or cannot be opened, makes `run` return `EngineError::Project`, naming the file and the position; `HeadlessEngine::new` returns the same failure. The copy a game compiles in with `ryo2d::project!()` is held to the same rule (today it is warned about and ignored), on the web too: there `run` returns the error before the browser takes the loop. No `Ryo.toml` still means defaults, and a wrong value or an unknown key still only warns. `build()` cannot fail, so the engine it returns holds the error for `run`, and until then it creates and writes nothing on disk (no save folder, no settings file) under the defaults it fell back to. The `Workspace` API returns a `ProjectError` with typed sources, which the CLI wraps.
+6. **No public function panics or loops forever on a value a game passes at run time.**
+   - Where the value has a nearest meaning it is used: a frame duration of zero or less becomes the shortest the engine allows, an infinite speed the fastest, and an `Animator` does a bounded amount of work in one update whatever it is given.
+   - Where it has none, the call makes something that does nothing: an occluder with too few vertices casts no shadow, a loot entry with an empty range drops nothing, a generator given no room returns no points.
+   - Either way it warns once, naming the function and the value.
+   - A function that builds data from raw bytes returns a `Result` instead: `Image::from_rgba` returns `Result<Image, ImageError>`.
+   - What may still panic, documented under `# Panics`: a mistake in a game's set-up that fails the first time the line runs, whatever the player does (no start scene, gapped save versions, a settings type never registered).
+   - The re-audit read every place library code can panic at run time (34) and looked for the hangs and range panics a search misses; the sites it found are this goal's scope, and the rule is written into the notes for code to come. They are: `Animator` and `Animation` (durations, speed, mismatched lengths), `Image::from_rgba`, `LightOccluder2D::polygon` and `chain`, `StateStack::with_max_depth(0)`, `ryo2d-procgen` (Poisson sampling, BSP, WFC, grid sizes that overflow), `ryo2d-inventory`'s `LootTable`.
+   - `AnimatedSprite` is removed: a CPU sheet player left from before the GPU renderer, used by nothing, with a hang, a divide by zero and unchecked indexing of its own.
+7. **An asset's error keeps a failed dependency's error as its cause.** Where a loader reports that something it needs did not load (a sound's clip, a theme's image, a map's tileset), that asset's own error is a source in the chain, not text formatted into a message as today. A game can walk the chain to the `NotFound` on the clip a sound names. The report keeps the position context it has today (which line of the definition named the dependency). A parser's error stays a message with its position: its text is the whole story, and nothing is gained by its type.
+8. **A scene change or a scene system is never dropped silently.** `PushWith`, `PopWith`, `PopReturnWith`, `SwitchWith` and `ResetWith` with `Transition::None` act at once, as the plain action does. Every set of `FixedSet`, `UpdateSet` and `PostUpdateSet` is known to the scene-schedule check, from one list that a test holds against the enums, so a set added later cannot be missed.
+9. **Editing a tile on a map or layer that does not exist warns once**, naming it; today it returns `false` exactly as "nothing changed" does.
+10. **An internal invariant explains itself.** The 17 bare `unwrap`s on invariants that the re-audit lists (the post-process `get_pipeline`'s eight, procgen's six, the trail's two, the console's one) become code that cannot fail or carry a message that says why.
+11. **The test commands run what they say.** `./dev test` runs every test in the workspace that needs nothing special (the engine, the other crates, every integration and end-to-end target, the skill examples, doc tests). `./dev test:all` adds the ignored tests and the release build without tools. The root notes describe both and list where tests live. Coverage loses a filter left from when the CLI lived in `src/cli`, which now hides three unrelated files. `dev.sh` and `dev.ps1` stay equal.
+
+## Part 2: One shape for the scene context and the engine
+
+1. **Every group of context methods is a view.** The UI-node methods, the screen and window reads and the cursor methods each become one view beside `assets()`, `audio()` and `maps()`, and the loose methods go.
+2. **One way to do each thing on the context.** The duplicates go: the `resource*` shorthands for `ctx.world`, `spawn_child` and `skip_interpolation` beside the same `WorldExt` methods, `actions()` beside `input.actions_mut()`, `show_cursor` and `hide_cursor` beside `set_cursor_visible`, the three screen-size readers, `physics()` and `physics_mut()`, and the window request beside `request_ui_scale`. The two traps go with them: fonts added as assets are seen whichever way `Fonts` is read, and UI events have one reader.
+3. **One place applies a scene action.** The frame, the scene systems and the console apply an action through one `SceneManager` call that keeps the pauses in step and reports whether the run should end; today the same steps are written four times. A subsystem that owns things per scene (audio, particles, skeletons) registers one hook for "this scene is current", "this scene left" and "these scenes are held", so a fourth does not mean editing the manager in three places.
+4. **The order of a scene's systems against the builder's in the `Game` sets is written down and held by a test.**
+5. **`Engine` is made of named parts.** Its fields are grouped into sub-structs by concern (the GPU state, the UI pass's state, window state, diagnostics, developer windows, the cursor). The GPU state sits in one `Option` and is borrowed, not taken and put back. Drawing a frame is a short function over named stages. `EngineBuilder` and the UI pass each have their own file. State the UI notes keep out of the world on purpose stays out.
+6. **Each piece of live state has one owner.** The display mode, the scale factor, vsync, the UI scale in effect (which a game can then read) and the debug switches are each kept once and read from there. `EngineConfig` is what the build resolved and is not changed afterwards; its unused `physics` field goes.
+7. **A setting is declared once.** Every `EngineBuilder` setting is an override layered over `Ryo.toml` the same way (today `target_fps`, `fixed_hz`, `ui_scale` and others are not), and adding a setting is one line in the table plus its use.
+8. **An engine resource a game removed is reported, not a bare panic.** The frame checks that the engine's own resources are present and, if one is gone, ends the run through part 1's path with an error naming it.
+
+## Part 3: A public surface that is meant
+
+1. **`ryo2d::core` is private.** Games use `ryo2d::prelude`, `ryo2d::testing`, `ryo2d::logging` and the macros; the CLI, the derive macro, the engine's own integration tests and benches use the doc-hidden `ryo2d::tooling`. No skill, example or optional crate names a `core` path.
+2. **The prelude holds what a game spawns, queries, implements, stores or must name in a signature, and nothing else.** The engine's own loaders, system functions, the ECS modules the glob leaks, registration plumbing and statistics types leave. It stays one prelude: a game still needs only `use ryo2d::prelude::*`.
+3. **What prelude signatures name is exported**: the clock types, `Playable`, the UI builder types, the scroll delta inside `InputEvent`, `PhysicsPaused`; and from `ryo2d::testing`, the image type its readbacks return and the audio log.
+4. **A public name is the type's real name and shadows nothing a game file is likely to use.** The prelude has no `as` aliases (the skeleton's 40 are renamed at their definitions), and the engine's own `Path`, `Command`, `Trigger` and `Span` get names that do not collide with `std::path`, `std::process` and common crates. bevy_ecs's own names stay as they are.
+5. **Networking is a cargo feature, `network`, off by default.** With it on, the prelude carries the networking names a game uses; the wire and dispatch internals leave the prelude either way. Moving it to its own crate belongs to the networking rethink.
+6. **The layering is written down and held by a test.** `src/core/AGENTS.md` names the layers (foundation, platform, features, the scene and engine on top). `Color` and `Rect` move to the foundation, each module registers its own messages and asset types, and `PhysicsPaused` and `GpuError` live with what they describe. A test reads the modules' imports and fails on an upward dependency that is not in its list of named exceptions, each with its reason, so the cycle shrinks and cannot grow.
+7. **Two lints hold the surface**: no `pub` item that cannot be reached (`unreachable_pub`), and a doc comment on every public item (`missing_docs`), both clean under `./dev lint`.
+8. **Nothing unused is carried.** The `half` and `bitflags` dependencies go; `image` builds only the decoders the engine loads; the public items nothing references go, with the game-specific colours in `Color`.
+9. **The `ryo-api` skill and the prelude agree in both directions.**
+
+## Part 4: Files where you look for them
+
+1. **A test module over about 500 lines lives in a sibling file**, a rule written in the notes and applied everywhere (22 files carry 1,500 or more inline test lines today). A `mod.rs` holds declarations, not a test suite.
+2. **A feature's code is in one place.** `systems/` is dissolved: each system sits beside its component, and the juice components (tweens, squash and stretch, knockback, sprite animation) leave `ecs/` with them. `input_script.rs` moves into `input/`. `windows/` is named for what it holds, the developer windows. The private GPU tests in the public `testing/` folder get their own subfolder. `tests/skeleton.rs` and `tests/skeleton_reload.rs` join the end-to-end and integration suites. The integration tests that only repeat unit tests go.
+3. **The line between `graphics/` and `render/` is restated and kept**: what crosses it the wrong way moves, the module docs say what is there, and draw order is documented once.
+4. **No file holds more than about 2,000 lines of code unless its notes say why it is one thing.** `audio/engine.rs` is split first (the manager, voices, the mix, reloads, playing, music, the frame update), then `audio/mixer.rs`, `tilemap/stream.rs`, `graphics/atlas.rs`, `ui/immediate/context.rs`, `text/engine.rs` and the cell model in `physics/tiles.rs`.
+5. **The last false lines are corrected**: the stale lines in the skills, the overview and the notes that the re-audit lists (its "Documentation truth" section); history and progress labels in notes move to the backlog records they came from; `build.sh`, `build.ps1` and the stale research list go; the root notes say what `docs/backlog/` holds.
+6. **Demos share one layout**, and the `embedded()` helper six examples copy becomes one `MemorySource` constructor.
+
+## Non-goals
+
+- The networking rethink: only the feature gate and the prelude names change here.
+- Triage of `docs/backlog/follow-ups.md` (about a third of its older items look fixed): it is the next item on the owner's list.
+- Taking `Time` and `Input` out of the world for a scene callback stays, with its documented rule: it is what lets `ctx.input` and `ctx.world` be borrowed apart, 272 times in the examples.
+- `on_enter` and `on_resume` returning a `SceneAction`.
+- Removing every cycle between modules, or merging `graphics/` into `render/`.
+- Fewer or merged demos, the `nigh_t` stub, the `attic/`.
+- The scripted offscreen run's `process::exit` calls.
+- New features of any kind.
+
+## Anti-goals
+
+- A behaviour change hidden in a move: in parts 2 to 4 the demo tour and the scripted games draw the same frames before and after.
+- A failure that used to be logged and now panics.
+- A prelude cut that breaks a bundled game, a demo or a skill example: every removed name is unused there or has a new home the skills name.
+- Tests lost in a move: the number of tests is the same before and after each move.
+- A slower frame: the foundation, UI and render benches stay within their noise across part 2.
+
+## Constraints
+
+- No new dependency.
+- No `unwrap` in library code; British spelling; module notes name each rule's test; skills that change get one minor bump for each branch, with compiling examples; no stage, task or review labels in code or docs.
+- Breaking changes are fine (the engine is an experiment); the bundled demos and games, the `init` template and the skills are updated with the engine.
+- The one-shot input rule, the frame's order and every engine rule the notes name hold throughout; a note that a move makes false is corrected in the same commit.
+
+## Left to the builder
+
+- The exact shape of `EngineError`'s variants and of `GpuError`'s sources, given that the GPU fault is recorded from a callback on another thread.
+- How a bounded `Animator` update is written.
+- In parts 2 to 4: the views' names, the sub-structs' names, the layers' membership, the renamed types' new names and each split's files, each settled in that part's plan.
+- Whether the prelude's agreement with `ryo-api` can be held by a cheap test; if not, it is checked by hand at the end of part 3.
