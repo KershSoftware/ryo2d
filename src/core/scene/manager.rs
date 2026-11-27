@@ -434,6 +434,20 @@ impl SceneManager {
         self.reset(scene, world);
         true
       }
+      // A change with no transition is the plain change
+      SceneAction::PushWith(scene, Transition::None) => {
+        self.handle_action(SceneAction::Push(scene), world)
+      }
+      SceneAction::PopWith(Transition::None) => self.handle_action(SceneAction::Pop, world),
+      SceneAction::PopReturnWith(data, Transition::None) => {
+        self.handle_action(SceneAction::PopReturn(data), world)
+      }
+      SceneAction::SwitchWith(scene, Transition::None) => {
+        self.handle_action(SceneAction::Switch(scene), world)
+      }
+      SceneAction::ResetWith(scene, Transition::None) => {
+        self.handle_action(SceneAction::Reset(scene), world)
+      }
       SceneAction::PushWith(scene, transition) => {
         self.start_transition(transition, PendingAction::Push(scene));
         true
@@ -459,6 +473,7 @@ impl SceneManager {
   }
 
   fn start_transition(&mut self, transition: Transition, action: PendingAction) {
+    // `handle_action` applies a change with no transition as the plain change
     if matches!(transition, Transition::None) {
       return;
     }
@@ -2895,5 +2910,131 @@ mod tests {
     let mut ran = run_scene_systems(&mut world, &mut m);
     ran.sort_unstable();
     assert_eq!(ran, ["a", "b"]);
+  }
+
+  type Tags = Arc<Mutex<Vec<String>>>;
+
+  /// A scene that logs its lifecycle under its name, and what it is handed
+  /// back on resume.
+  struct Tagged {
+    log: Tags,
+    name: &'static str,
+  }
+
+  impl Tagged {
+    fn new(log: &Tags, name: &'static str) -> Box<Tagged> {
+      Box::new(Tagged {
+        log: log.clone(),
+        name,
+      })
+    }
+    fn note(&self, event: &str) {
+      self
+        .log
+        .lock()
+        .unwrap()
+        .push(format!("{} {event}", self.name));
+    }
+  }
+
+  impl Scene for Tagged {
+    fn name(&self) -> &str {
+      self.name
+    }
+    fn on_enter(&mut self, _ctx: &mut SceneContext) {
+      self.note("enter");
+    }
+    fn on_exit(&mut self, _ctx: &mut SceneContext) {
+      self.note("exit");
+    }
+    fn on_pause(&mut self, _ctx: &mut SceneContext) {
+      self.note("pause");
+    }
+    fn on_resume(&mut self, _ctx: &mut SceneContext, returned: Option<Box<dyn std::any::Any>>) {
+      match returned.and_then(|data| data.downcast::<u32>().ok()) {
+        Some(value) => self.note(&format!("resume {value}")),
+        None => self.note("resume"),
+      }
+    }
+  }
+
+  /// What a scene action did: whether the game runs on, the scenes' log,
+  /// the stack, and whether a transition runs.
+  type Outcome = (bool, Vec<String>, Vec<String>, bool);
+
+  /// Applies `action` to a stack of a with b over it, after `before`.
+  fn outcome(
+    before: impl FnOnce(&mut SceneManager, &mut World, &Tags),
+    action: impl FnOnce(&Tags) -> SceneAction,
+  ) -> Outcome {
+    let log: Tags = Arc::default();
+    let mut world = world();
+    let mut m = SceneManager::with_scene(Tagged::new(&log, "a"));
+    m.enter_initial(&mut world);
+    m.handle_action(SceneAction::Push(Tagged::new(&log, "b")), &mut world);
+    before(&mut m, &mut world, &log);
+    log.lock().unwrap().clear();
+    let running = m.handle_action(action(&log), &mut world);
+    let stack = m.scene_names().into_iter().map(String::from).collect();
+    let log = log.lock().unwrap().clone();
+    (running, log, stack, m.is_transitioning())
+  }
+
+  #[test]
+  fn a_change_with_no_transition_happens_at_once() {
+    type Make = fn(&Tags) -> SceneAction;
+    let pairs: [(&str, Make, Make); 4] = [
+      (
+        "push",
+        |log| SceneAction::PushWith(Tagged::new(log, "c"), Transition::None),
+        |log| SceneAction::Push(Tagged::new(log, "c")),
+      ),
+      (
+        "switch",
+        |log| SceneAction::SwitchWith(Tagged::new(log, "c"), Transition::None),
+        |log| SceneAction::Switch(Tagged::new(log, "c")),
+      ),
+      (
+        "reset",
+        |log| SceneAction::ResetWith(Tagged::new(log, "c"), Transition::None),
+        |log| SceneAction::Reset(Tagged::new(log, "c")),
+      ),
+      (
+        "pop",
+        |_| SceneAction::PopWith(Transition::None),
+        |_| SceneAction::Pop,
+      ),
+    ];
+    for (kind, with_none, plain) in pairs {
+      let with_none = outcome(|_, _, _| {}, with_none);
+      let plain = outcome(|_, _, _| {}, plain);
+      assert_eq!(with_none, plain, "{kind}");
+      assert!(!with_none.3, "{kind}: no transition runs");
+    }
+  }
+
+  #[test]
+  fn a_pop_with_no_transition_still_returns_its_data() {
+    let with_none = outcome(
+      |_, _, _| {},
+      |_| SceneAction::PopReturnWith(Box::new(7u32), Transition::None),
+    );
+    let plain = outcome(|_, _, _| {}, |_| SceneAction::PopReturn(Box::new(7u32)));
+    assert_eq!(with_none, plain);
+    assert_eq!(with_none.1, ["b exit", "a resume 7"]);
+  }
+
+  #[test]
+  fn a_change_with_no_transition_during_a_running_one_is_the_plain_change() {
+    let fading = |m: &mut SceneManager, world: &mut World, log: &Tags| {
+      let fade = Transition::fade(Duration::from_millis(50));
+      m.handle_action(SceneAction::SwitchWith(Tagged::new(log, "f"), fade), world);
+      assert!(m.is_transitioning());
+    };
+    let with_none = outcome(fading, |log| {
+      SceneAction::SwitchWith(Tagged::new(log, "c"), Transition::None)
+    });
+    let plain = outcome(fading, |log| SceneAction::Switch(Tagged::new(log, "c")));
+    assert_eq!(with_none, plain);
   }
 }

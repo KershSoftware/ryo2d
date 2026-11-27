@@ -346,7 +346,7 @@ fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
 | `Reset(scene)` | Clear the stack, start fresh (runs cleanup) |
 | `Quit` | Exit |
 
-`PushWith`, `PopWith`, `PopReturnWith`, `SwitchWith`, `ResetWith` take a `Transition`: `Transition::fade(Duration::from_millis(400))`, `fade_white`, `fade_color(duration, r, g, b)`, `slide(duration, SlideDirection::Left)`.
+`PushWith`, `PopWith`, `PopReturnWith`, `SwitchWith`, `ResetWith` take a `Transition`: `Transition::fade(Duration::from_millis(400))`, `fade_white`, `fade_color(duration, r, g, b)`, `slide(duration, SlideDirection::Left)`. With `Transition::None` (the default) the action is the plain one: `SwitchWith(scene, Transition::None)` switches at once, as `Switch(scene)` does.
 
 <!-- with: use std::time::Duration; #[derive(Default)] struct Level; impl Scene for Level {} -->
 ```rust

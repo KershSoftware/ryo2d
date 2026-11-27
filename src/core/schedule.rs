@@ -97,6 +97,69 @@ pub enum PostUpdateSet {
   Extract,
 }
 
+// Each set enum lists itself and names each set through an exhaustive match,
+// so a new set is a compile error beside its list. The scene check
+// (`engine_sets`) is built from the lists.
+
+impl FixedSet {
+  pub(crate) const ALL: [FixedSet; 10] = [
+    FixedSet::Snapshot,
+    FixedSet::Juice,
+    FixedSet::Scene,
+    FixedSet::Game,
+    FixedSet::Movement,
+    FixedSet::Physics,
+    FixedSet::Transforms,
+    FixedSet::Skeletons,
+    FixedSet::Particles,
+    FixedSet::Trails,
+  ];
+
+  /// The set's name, as an error names it.
+  pub(crate) fn name(self) -> &'static str {
+    match self {
+      FixedSet::Snapshot => "FixedSet::Snapshot",
+      FixedSet::Juice => "FixedSet::Juice",
+      FixedSet::Scene => "FixedSet::Scene",
+      FixedSet::Game => "FixedSet::Game",
+      FixedSet::Movement => "FixedSet::Movement",
+      FixedSet::Physics => "FixedSet::Physics",
+      FixedSet::Transforms => "FixedSet::Transforms",
+      FixedSet::Skeletons => "FixedSet::Skeletons",
+      FixedSet::Particles => "FixedSet::Particles",
+      FixedSet::Trails => "FixedSet::Trails",
+    }
+  }
+}
+
+impl UpdateSet {
+  pub(crate) const ALL: [UpdateSet; 1] = [UpdateSet::Game];
+
+  /// The set's name, as an error names it.
+  pub(crate) fn name(self) -> &'static str {
+    match self {
+      UpdateSet::Game => "UpdateSet::Game",
+    }
+  }
+}
+
+impl PostUpdateSet {
+  pub(crate) const ALL: [PostUpdateSet; 3] = [
+    PostUpdateSet::Transforms,
+    PostUpdateSet::Camera,
+    PostUpdateSet::Extract,
+  ];
+
+  /// The set's name, as an error names it.
+  pub(crate) fn name(self) -> &'static str {
+    match self {
+      PostUpdateSet::Transforms => "PostUpdateSet::Transforms",
+      PostUpdateSet::Camera => "PostUpdateSet::Camera",
+      PostUpdateSet::Extract => "PostUpdateSet::Extract",
+    }
+  }
+}
+
 fn new_schedule(label: impl ScheduleLabel) -> Schedule {
   let mut schedule = Schedule::new(label);
   schedule.set_executor(SingleThreadedExecutor::new());
@@ -330,25 +393,11 @@ enum Placement {
 }
 
 /// The engine's sets a scene's systems may name, and their names.
-fn engine_sets() -> [(InternedSystemSet, &'static str); 13] {
-  [
-    (FixedSet::Snapshot.intern(), "FixedSet::Snapshot"),
-    (FixedSet::Juice.intern(), "FixedSet::Juice"),
-    (FixedSet::Scene.intern(), "FixedSet::Scene"),
-    (FixedSet::Game.intern(), "FixedSet::Game"),
-    (FixedSet::Movement.intern(), "FixedSet::Movement"),
-    (FixedSet::Physics.intern(), "FixedSet::Physics"),
-    (FixedSet::Transforms.intern(), "FixedSet::Transforms"),
-    (FixedSet::Particles.intern(), "FixedSet::Particles"),
-    (FixedSet::Trails.intern(), "FixedSet::Trails"),
-    (UpdateSet::Game.intern(), "UpdateSet::Game"),
-    (
-      PostUpdateSet::Transforms.intern(),
-      "PostUpdateSet::Transforms",
-    ),
-    (PostUpdateSet::Camera.intern(), "PostUpdateSet::Camera"),
-    (PostUpdateSet::Extract.intern(), "PostUpdateSet::Extract"),
-  ]
+fn engine_sets() -> impl Iterator<Item = (InternedSystemSet, &'static str)> {
+  let fixed = FixedSet::ALL.map(|set| (set.intern(), set.name()));
+  let update = UpdateSet::ALL.map(|set| (set.intern(), set.name()));
+  let post_update = PostUpdateSet::ALL.map(|set| (set.intern(), set.name()));
+  fixed.into_iter().chain(update).chain(post_update)
 }
 
 /// Whether a scene's systems in `phase`, which run in the phase's `Game`
@@ -364,6 +413,7 @@ fn holds(phase: Phase, placement: Placement, set: InternedSystemSet) -> bool {
       FixedSet::Movement,
       FixedSet::Physics,
       FixedSet::Transforms,
+      FixedSet::Skeletons,
       FixedSet::Particles,
       FixedSet::Trails,
     ]),
@@ -736,5 +786,43 @@ mod tests {
       world.resource::<Log>().0,
       ["first", "pre", "fixed", "update", "post", "last"]
     );
+  }
+
+  #[test]
+  fn a_scene_system_named_into_the_skeleton_set_is_refused() {
+    let mut world = World::new();
+    let mut scene = SceneSchedules::default();
+    assert_eq!(
+      scene.add_systems(
+        Phase::FixedUpdate,
+        push("in").in_set(FixedSet::Skeletons),
+        &mut world
+      ),
+      Err(SceneScheduleError::EngineSet("FixedSet::Skeletons"))
+    );
+    assert_eq!(
+      scene.add_systems(
+        Phase::FixedUpdate,
+        push("before").before(FixedSet::Skeletons),
+        &mut world
+      ),
+      Ok(())
+    );
+  }
+
+  #[test]
+  fn the_scene_check_knows_every_engine_set() {
+    let known: Vec<_> = engine_sets().collect();
+    let knows =
+      |set: InternedSystemSet, name: &str| known.iter().any(|(s, n)| *s == set && *n == name);
+    for set in FixedSet::ALL {
+      assert!(knows(set.intern(), set.name()), "{set:?}");
+    }
+    for set in UpdateSet::ALL {
+      assert!(knows(set.intern(), set.name()), "{set:?}");
+    }
+    for set in PostUpdateSet::ALL {
+      assert!(knows(set.intern(), set.name()), "{set:?}");
+    }
   }
 }
