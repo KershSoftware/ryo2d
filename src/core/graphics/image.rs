@@ -11,7 +11,7 @@ pub enum ImageError {
   Decode(#[from] image::ImageError),
   /// The bytes do not fill an image of the size given (`Image::from_rgba`):
   /// their count is not `width * height * 4`, a side is zero, or the count
-  /// the size needs is too large to count
+  /// the size needs is past `u32::MAX`
   #[error("{len} bytes do not make a {width}x{height} RGBA image")]
   Size {
     /// How many bytes were given
@@ -98,7 +98,22 @@ pub(crate) fn no_images() -> &'static crate::core::asset::Assets<Image> {
   NONE.get_or_init(crate::core::asset::Assets::new)
 }
 
+/// The bytes of a `width` by `height` RGBA image, or `None` past
+/// `u32::MAX`: an image's drawing code indexes its bytes with `u32`
+/// products of its sides (`(y * width + x) * 4`), so no image holds more
+fn byte_count(width: u32, height: u32) -> Option<usize> {
+  width
+    .checked_mul(height)?
+    .checked_mul(4)
+    .and_then(|bytes| usize::try_from(bytes).ok())
+}
+
 impl Image {
+  /// The image of no pixels, 0 by 0
+  fn nothing() -> Image {
+    Self::from_parts(Vec::new(), 0, 0, true)
+  }
+
   /// Check if all pixels in the data are fully opaque (alpha=255)
   pub(crate) fn check_opaque(data: &[u8]) -> bool {
     data.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255)
@@ -146,12 +161,9 @@ impl Image {
   ///
   /// # Errors
   /// [`ImageError::Size`] when `data` is not `width * height * 4` bytes, a
-  /// side is zero, or that count is too large to count
+  /// side is zero, or that count is past `u32::MAX`
   pub fn from_rgba(data: Vec<u8>, width: u32, height: u32) -> Result<Image, ImageError> {
-    let needed = (width as usize)
-      .checked_mul(height as usize)
-      .and_then(|pixels| pixels.checked_mul(4))
-      .filter(|&needed| needed > 0);
+    let needed = byte_count(width, height).filter(|&needed| needed > 0);
     if needed != Some(data.len()) {
       return Err(ImageError::Size {
         len: data.len(),
@@ -186,9 +198,16 @@ impl Image {
     Self::from_parts(data, width, height, is_opaque)
   }
 
-  /// Create a solid color rectangle image
+  /// Create a solid color rectangle image. One whose bytes would be past
+  /// `u32::MAX` has no pixels
   pub fn solid_rect(width: u32, height: u32, r: u8, g: u8, b: u8, a: u8) -> Self {
-    let mut data = vec![0u8; (width * height * 4) as usize];
+    let Some(bytes) = byte_count(width, height) else {
+      crate::warn_once!(
+        "Image::solid_rect: a {width}x{height} image is too large: it has no pixels"
+      );
+      return Self::nothing();
+    };
+    let mut data = vec![0u8; bytes];
     for pixel in data.as_chunks_mut::<4>().0 {
       pixel[0] = r;
       pixel[1] = g;
@@ -203,10 +222,17 @@ impl Image {
   /// The image will be `diameter x diameter` pixels, with a circle centered in it.
   /// Note: All pixels (including transparent ones) have the same RGB color to prevent
   /// black fringing during bilinear interpolation in rotated/scaled rendering.
+  /// One whose bytes would be past `u32::MAX` has no pixels.
   pub fn solid_circle(diameter: u32, r: u8, g: u8, b: u8, a: u8) -> Self {
+    let Some(bytes) = byte_count(diameter, diameter) else {
+      crate::warn_once!(
+        "Image::solid_circle: a diameter of {diameter} is too large: it has no pixels"
+      );
+      return Self::nothing();
+    };
     // Initialize all pixels with the target color (not black) to prevent
     // black fringing during bilinear interpolation at edges
-    let mut data = vec![0u8; (diameter * diameter * 4) as usize];
+    let mut data = vec![0u8; bytes];
     for pixel in data.as_chunks_mut::<4>().0 {
       pixel[0] = r;
       pixel[1] = g;
@@ -249,9 +275,16 @@ impl Image {
   ///
   /// Note: All pixels (including transparent ones) have the same RGB color to prevent
   /// black fringing during bilinear interpolation in rotated/scaled rendering.
+  /// One whose bytes would be past `u32::MAX` has no pixels.
   pub fn solid_ellipse(width: u32, height: u32, r: u8, g: u8, b: u8, a: u8) -> Self {
+    let Some(bytes) = byte_count(width, height) else {
+      crate::warn_once!(
+        "Image::solid_ellipse: a {width}x{height} image is too large: it has no pixels"
+      );
+      return Self::nothing();
+    };
     // Initialize all pixels with the target color to prevent fringing
-    let mut data = vec![0u8; (width * height * 4) as usize];
+    let mut data = vec![0u8; bytes];
     for pixel in data.as_chunks_mut::<4>().0 {
       pixel[0] = r;
       pixel[1] = g;
@@ -415,18 +448,30 @@ impl Image {
   /// * `scale_x` - Horizontal scale factor
   /// * `scale_y` - Vertical scale factor
   pub fn scaled_xy(&self, scale_x: f32, scale_y: f32) -> Self {
+    if !(scale_x.is_finite() && scale_y.is_finite()) {
+      crate::warn_once!(
+        "Image::scaled_xy: a scale of {scale_x} by {scale_y} is not finite: it has no pixels"
+      );
+      return Self::nothing();
+    }
     if scale_x <= 0.0 || scale_y <= 0.0 {
-      return Self::from_parts(Vec::new(), 0, 0, true);
+      return Self::nothing();
     }
 
     let new_width = (self.width as f32 * scale_x).ceil() as u32;
     let new_height = (self.height as f32 * scale_y).ceil() as u32;
 
     if new_width == 0 || new_height == 0 {
-      return Self::from_parts(Vec::new(), 0, 0, true);
+      return Self::nothing();
     }
+    let Some(bytes) = byte_count(new_width, new_height) else {
+      crate::warn_once!(
+        "Image::scaled_xy: {new_width}x{new_height} (a scale of {scale_x} by {scale_y}) is too large: it has no pixels"
+      );
+      return Self::nothing();
+    };
 
-    let mut data = vec![0u8; (new_width * new_height * 4) as usize];
+    let mut data = vec![0u8; bytes];
 
     for dy in 0..new_height {
       for dx in 0..new_width {
@@ -694,6 +739,44 @@ mod tests {
       Image::from_rgba(vec![], 65_536, 65_536),
       Err(ImageError::Size { .. })
     ));
+  }
+
+  /// Whether `image` has no pixels
+  fn has_no_pixels(image: &Image) -> bool {
+    image.data().is_empty() && u64::from(image.width()) * u64::from(image.height()) == 0
+  }
+
+  #[test]
+  fn a_solid_image_too_large_to_count_has_no_pixels() {
+    assert!(has_no_pixels(&Image::solid_rect(
+      65_536, 65_536, 1, 2, 3, 255
+    )));
+    assert!(has_no_pixels(&Image::solid_circle(65_536, 1, 2, 3, 255)));
+    assert!(has_no_pixels(&Image::solid_ellipse(
+      65_536, 65_536, 1, 2, 3, 255
+    )));
+  }
+
+  #[test]
+  fn a_scale_that_is_not_finite_gives_no_pixels() {
+    let image = Image::solid_rect(2, 2, 1, 2, 3, 255);
+    assert!(has_no_pixels(&image.scaled_xy(f32::INFINITY, 1.0)));
+    assert!(has_no_pixels(&image.scaled_xy(f32::NAN, 1.0)));
+  }
+
+  #[test]
+  fn ordinary_and_zero_sizes_make_the_images_they_did() {
+    let rect = Image::solid_rect(3, 2, 1, 2, 3, 255);
+    assert_eq!((rect.width(), rect.height(), rect.data().len()), (3, 2, 24));
+    let flat = Image::solid_rect(5, 0, 1, 2, 3, 255);
+    assert_eq!((flat.width(), flat.height(), flat.data().len()), (5, 0, 0));
+    let circle = Image::solid_circle(0, 1, 2, 3, 255);
+    assert_eq!((circle.width(), circle.height()), (0, 0));
+    let scaled = rect.scaled_xy(2.0, 0.5);
+    assert_eq!(
+      (scaled.width(), scaled.height(), scaled.data().len()),
+      (6, 1, 24)
+    );
   }
 
   #[test]

@@ -102,7 +102,7 @@ Light2D::point(color, radius).with_shadows().with_shadow_color(Color::new(50, 30
 ```rust
 LightOccluder2D::rect(width, height);                  // centred on the entity
 LightOccluder2D::rect_offset(x, y, width, height);
-LightOccluder2D::circle(radius, segments);
+LightOccluder2D::circle(radius, segments);             // 4 to 1,024 segments
 LightOccluder2D::line(start, end, thickness);          // Vec2 points
 LightOccluder2D::polygon(vec![Vec2::ZERO, Vec2::new(64.0, 0.0), Vec2::new(32.0, 48.0)]);   // CCW winding
 LightOccluder2D::chain(vec![Vec2::new(0.0, 32.0), Vec2::ZERO, Vec2::new(64.0, 0.0)]);       // open: no edge back to the start

@@ -54,6 +54,12 @@ pub(crate) const MIN_FRAME_DURATION: f32 = 0.001;
 /// to it
 pub(crate) const MAX_ANIMATION_SPEED: f32 = 1000.0;
 
+/// A time within this fraction of a frame's duration of the frame's end
+/// reaches it: one update by a time and many by its parts can differ by a
+/// rounding (`update(0.5)` against five `update(0.1)`, as 0.1 has no exact
+/// `f32`), and each must step the same frames
+const STEP_TOLERANCE: f32 = 1e-5;
+
 /// How an animation behaves when it reaches the end
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LoopMode {
@@ -336,8 +342,12 @@ impl Animator {
     self.time_in_frame += advance;
     self.take_whole_passes();
 
-    while self.time_in_frame >= self.animation.frame_duration(self.current_frame) {
-      self.time_in_frame -= self.animation.frame_duration(self.current_frame);
+    loop {
+      let duration = self.animation.frame_duration(self.current_frame);
+      if self.time_in_frame < duration * (1.0 - STEP_TOLERANCE) {
+        break;
+      }
+      self.time_in_frame = (self.time_in_frame - duration).max(0.0);
 
       if !self.advance_frame() {
         self.just_finished = true;
@@ -361,21 +371,30 @@ impl Animator {
         n => self.animation.duration() + durations[1..n - 1].iter().sum::<f32>(),
       },
     };
-    if pass <= 0.0 || self.time_in_frame < pass {
+    if pass <= 0.0 {
+      return;
+    }
+    let (time, pass) = (f64::from(self.time_in_frame), f64::from(pass));
+    let mut whole = (time / pass).floor();
+    let mut rest = time - whole * pass;
+    // A rest within the tolerance of a pass is a pass (as in the frame loop)
+    if pass - rest <= pass * f64::from(STEP_TOLERANCE) {
+      whole += 1.0;
+      rest = 0.0;
+    }
+    if whole < 1.0 {
       return;
     }
     if let LoopMode::Times(_) = self.animation.loop_mode {
       // Each pass ends a loop; the last loop is stepped through
       let remaining = self.loops_remaining.unwrap_or(1);
-      let whole = (f64::from(self.time_in_frame) / f64::from(pass)).floor();
       let passes = whole.min(f64::from(remaining.saturating_sub(1)));
       self.loops_remaining = Some(remaining - passes as u32);
       if passes < whole {
-        self.time_in_frame = (f64::from(self.time_in_frame) - passes * f64::from(pass)) as f32;
-        return;
+        rest = time - passes * pass;
       }
     }
-    self.time_in_frame %= pass;
+    self.time_in_frame = (rest as f32).max(0.0);
   }
 
   fn advance_frame(&mut self) -> bool {
@@ -783,6 +802,61 @@ mod tests {
     }
     animator.update(0.1);
     assert_eq!(animator.current_frame_index(), 1);
+  }
+
+  /// What can be seen of `animator`: its frame, the loops left, whether it
+  /// plays, and the frames the next `2 * frame_count` steps of `step` show
+  fn seen(mut animator: Animator, step: f32) -> (usize, Option<u32>, bool, Vec<usize>) {
+    let now = (
+      animator.current_frame_index(),
+      animator.loops_remaining,
+      animator.is_playing(),
+    );
+    let next = (0..2 * animator.animation.frame_count())
+      .map(|_| {
+        animator.update(step);
+        animator.current_frame_index()
+      })
+      .collect();
+    (now.0, now.1, now.2, next)
+  }
+
+  /// One update by `steps * step` leaves `animation` as `steps` updates of
+  /// `step` do, and finishes it if they finish it
+  fn one_big_update_equals_single_steps(animation: Animation, step: f32, steps: u32) {
+    let mut big = Animator::new(animation.clone());
+    big.update(step * steps as f32);
+    let mut stepped = Animator::new(animation);
+    let mut finished = false;
+    for _ in 0..steps {
+      stepped.update(step);
+      finished |= stepped.just_finished();
+    }
+    assert_eq!(big.just_finished(), finished, "{steps} steps of {step} s");
+    assert_eq!(
+      seen(big, step),
+      seen(stepped, step),
+      "{steps} steps of {step} s"
+    );
+  }
+
+  #[test]
+  fn a_long_update_of_a_counted_loop_equals_its_single_steps() {
+    let three = Animation::new("t", frames(2), 0.1).with_loop_mode(LoopMode::Times(3));
+    one_big_update_equals_single_steps(three, 0.1, 100);
+    let two = Animation::new("t", frames(2), 0.1).with_loop_mode(LoopMode::Times(2));
+    one_big_update_equals_single_steps(two.clone(), 0.1, 2);
+    let mut after_two = Animator::new(two);
+    after_two.update(0.2);
+    assert!(after_two.is_playing());
+    assert_eq!(after_two.current_frame_index(), 0);
+  }
+
+  #[test]
+  fn a_long_update_of_a_ping_pong_equals_its_single_steps() {
+    let ping = Animation::new("p", frames(3), 0.1).with_loop_mode(LoopMode::PingPong);
+    one_big_update_equals_single_steps(ping.clone(), 0.1, 5);
+    one_big_update_equals_single_steps(ping, 0.1, 1000);
   }
 
   #[test]

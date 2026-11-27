@@ -69,6 +69,12 @@ fn extent_of(vertices: &[Vec2]) -> f32 {
   })
 }
 
+/// The fewest segments `LightOccluder2D::circle` makes
+pub(crate) const MIN_CIRCLE_SEGMENTS: u32 = 4;
+
+/// The most segments `LightOccluder2D::circle` makes
+pub(crate) const MAX_CIRCLE_SEGMENTS: u32 = 1024;
+
 impl LightOccluder2D {
   /// Create an occluder from a list of vertices.
   ///
@@ -163,9 +169,16 @@ impl LightOccluder2D {
   ///
   /// # Arguments
   /// * `radius` - Radius of the circle
-  /// * `segments` - Number of segments (more = smoother, 8-16 is usually enough)
+  /// * `segments` - Number of segments (more = smoother, 8-16 is usually
+  ///   enough): 4 to `1024`; fewer are 4 and more are 1024
   pub fn circle(radius: f32, segments: u32) -> Self {
-    let segments = segments.max(4);
+    if !(MIN_CIRCLE_SEGMENTS..=MAX_CIRCLE_SEGMENTS).contains(&segments) {
+      crate::warn_once!(
+        "LightOccluder2D::circle: {segments} segments are {}",
+        segments.clamp(MIN_CIRCLE_SEGMENTS, MAX_CIRCLE_SEGMENTS)
+      );
+    }
+    let segments = segments.clamp(MIN_CIRCLE_SEGMENTS, MAX_CIRCLE_SEGMENTS);
     let mut vertices = Vec::with_capacity(segments as usize);
 
     for i in 0..segments {
@@ -337,6 +350,23 @@ mod tests {
     let occluder = LightOccluder2D::rect(100.0, 100.0);
     let edges: Vec<_> = occluder.edges().collect();
     assert_eq!(edges.len(), 4); // Rectangle has 4 edges
+  }
+
+  #[test]
+  fn a_circle_of_too_many_segments_keeps_the_most() {
+    assert_eq!(
+      LightOccluder2D::circle(10.0, u32::MAX).vertices().len(),
+      MAX_CIRCLE_SEGMENTS as usize
+    );
+    assert_eq!(MAX_CIRCLE_SEGMENTS, 1024);
+  }
+
+  #[test]
+  fn a_circle_of_few_segments_has_four_as_it_did() {
+    for segments in 0..=4 {
+      assert_eq!(LightOccluder2D::circle(10.0, segments).vertices().len(), 4);
+    }
+    assert_eq!(LightOccluder2D::circle(10.0, 1024).vertices().len(), 1024);
   }
 
   #[test]

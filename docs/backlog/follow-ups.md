@@ -1000,7 +1000,6 @@ Items from 4f on were copied from their execution records. Items from earlier su
 - Pre-existing, seen during 5a:
   - Flappy's restart menu ignores Enter during its fade-in after Game Over, and START loses its focus ring (on both trees).
   - The `dev_window` test needs a `target/` folder under the checkout, so it fails with an outside `CARGO_TARGET_DIR`.
-  - `Image::from_rgba` panics on a wrong length.
   - The text engine rebuilds Parley's font collection on every font add or free.
   - On wasm, the inline pump can stall a frame on one large decode beyond its 4 ms budget.
 - Speed:
