@@ -103,21 +103,27 @@ pub enum ProjectError {
   /// The project file exists but could not be read
   #[error("could not read {}", path.display())]
   Read {
+    /// The file that could not be read
     path: PathBuf,
+    /// The operating system's error
     #[source]
     source: std::io::Error,
   },
   /// The project file is not TOML
   #[error("{} is not valid TOML", path.display())]
   Parse {
+    /// The file whose text is not TOML
     path: PathBuf,
+    /// The parser's error, with the line and column
     #[source]
     source: toml::de::Error,
   },
   /// The save folder did not exist and could not be created
   #[error("could not create the save folder {}", path.display())]
   SaveFolder {
+    /// The save folder that could not be created
     path: PathBuf,
+    /// The operating system's error
     #[source]
     source: std::io::Error,
   },
@@ -197,7 +203,9 @@ impl Workspace {
   ///
   /// # Errors
   ///
-  /// Returns an error if the current directory cannot be determined.
+  /// [`ProjectError::CurrentDir`] when the current folder cannot be read, and
+  /// as [`discover_from`](Self::discover_from) for the Ryo.toml it finds (a
+  /// release build reads no file).
   pub fn discover() -> Result<Self, ProjectError> {
     // What reading Ryo.toml logs reaches the engine's outputs
     crate::core::logging::ensure();
@@ -287,6 +295,12 @@ impl Workspace {
   ///
   /// Searches the given directory and up to 3 parent directories
   /// for `Ryo.toml` (case-insensitive).
+  ///
+  /// # Errors
+  ///
+  /// [`ProjectError::Read`] when the Ryo.toml found cannot be read, and
+  /// [`ProjectError::Parse`] when it is not TOML. Finding none is not an
+  /// error: the start folder gets the defaults.
   pub fn discover_from(start: &Path) -> Result<Self, ProjectError> {
     // What reading Ryo.toml logs reaches the engine's outputs
     crate::core::logging::ensure();
@@ -337,6 +351,11 @@ impl Workspace {
   ///
   /// If `Ryo.toml` exists in the directory (case-insensitive), it will be parsed.
   /// Otherwise, default settings are used.
+  ///
+  /// # Errors
+  ///
+  /// [`ProjectError::Read`] when the folder's Ryo.toml cannot be read, and
+  /// [`ProjectError::Parse`] when it is not TOML.
   pub fn from_path(root: impl AsRef<Path>) -> Result<Self, ProjectError> {
     // What reading Ryo.toml logs reaches the engine's outputs
     crate::core::logging::ensure();

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::project::ProjectLayer;
 use super::workspace::{CONFIG_FILENAME, Workspace};
+use crate::core::error::ErrorReport;
 
 /// The text of a game's Ryo.toml, read when the game compiles
 /// (`ryo2d::project!()`) and given to the engine with
@@ -47,7 +48,7 @@ impl ProjectFile {
     {
       Ok(workspace) => workspace,
       Err(error) => {
-        log::warn!("{error}; the project file is ignored");
+        log::warn!("{}; the project file is ignored", error.report());
         return None;
       }
     };
