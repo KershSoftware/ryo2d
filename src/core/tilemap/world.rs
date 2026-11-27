@@ -522,6 +522,22 @@ mod tests {
   }
 
   #[test]
+  fn a_world_file_whose_map_is_missing_names_the_map() {
+    let files = files_with(&[(
+      "a.world",
+      r#"{"maps":[{"fileName":"missing.tmj","x":0,"y":0,"width":1,"height":1}]}"#,
+    )]);
+    let mut world = world_over(files);
+    let Err(error) = AssetsView::new(&mut world).load_now::<TileWorld>("a.world") else {
+      panic!("a world with no map loaded");
+    };
+    assert_eq!(
+      error.missing().map(ToString::to_string),
+      Some("missing.tmj".to_string())
+    );
+  }
+
+  #[test]
   fn levels_in_counts_overlap_not_touching() {
     let mut world = world_over(files_with(&[]));
     let rooms = load_world(&mut world, "tiled/worlds/rooms.world").expect("loads");

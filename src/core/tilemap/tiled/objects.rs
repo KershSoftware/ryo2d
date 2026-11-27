@@ -128,7 +128,7 @@ fn read_alignment(
   }
   let bytes = cx
     .read(&asset)
-    .map_err(|e| AssetError::decode(from, format!("{place}: {}", e.report())))?;
+    .map_err(|e| AssetError::decode_caused(from, place, e))?;
   let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
   let raw: RawTileset = if xml {
     std::str::from_utf8(bytes)
@@ -159,7 +159,7 @@ fn template(
 ) -> Result<(Arc<RawTemplate>, String), AssetError> {
   let joined = join(px.path(), place, written)?;
   let asset = AssetPath::parse(&joined)
-    .map_err(|e| px.fail(place, format!("the template {written:?}: {}", e.report())))?;
+    .map_err(|e| px.fail_caused(place, format!("the template {written:?}"), e))?;
   let key = asset.as_str().to_string();
   if let Some(found) = state.templates.get(&key) {
     return Ok((found.clone(), key));
@@ -174,7 +174,7 @@ fn template(
   }
   let bytes = cx
     .read(&asset)
-    .map_err(|e| px.fail(place, format!("the template {written:?}: {}", e.report())))?;
+    .map_err(|e| px.fail_caused(place, format!("the template {written:?}"), e))?;
   let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
   let raw: RawTemplate = if xml {
     std::str::from_utf8(bytes)
@@ -355,10 +355,11 @@ fn build_object(
           format!("the template {written:?} holds its tileset inline, which is not supported"),
         ));
       };
-      let from = AssetPath::parse(&key).map_err(|e| px.fail(&place, e.report()))?;
+      let from =
+        AssetPath::parse(&key).map_err(|e| AssetError::decode_caused(px.path(), &place, e))?;
       let joined = join(&from, &place, source)?;
-      let normal = AssetPath::parse(&joined)
-        .map_err(|e| px.fail(&place, format!("{source:?}: {}", e.report())))?;
+      let normal =
+        AssetPath::parse(&joined).map_err(|e| px.fail_caused(&place, format!("{source:?}"), e))?;
       template_set = Some((entry.firstgid, normal.as_str().to_string()));
     }
     o.name = o.name.or_else(|| base.name.clone());

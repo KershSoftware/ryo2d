@@ -16,7 +16,7 @@ use crate::core::graphics::Image;
 use crate::core::hash::{FastMap, FastSet};
 use crate::core::tilemap::tiled::build::{
   DependencyPlaces, MAX_MAP_CELLS, MAX_TILES, Unread, cell_count, check_map_cells, check_tileset,
-  check_used_ids, engine_cells, fail, join, layer_cells, load_dep,
+  check_used_ids, engine_cells, fail, fail_caused, join, layer_cells, load_dep,
 };
 use crate::core::tilemap::tiled::json::parse;
 use crate::core::tilemap::{
@@ -1011,11 +1011,11 @@ fn level_layers(
     ));
   };
   let joined = join(path, &place, written)?;
-  let file = AssetPath::parse(&joined)
-    .map_err(|e| fail(path, &place, format!("{written:?}: {}", e.report())))?;
+  let file =
+    AssetPath::parse(&joined).map_err(|e| fail_caused(path, &place, format!("{written:?}"), e))?;
   let bytes = cx
     .read(&file)
-    .map_err(|e| fail(path, &place, format!("{written:?}: {}", e.report())))?;
+    .map_err(|e| fail_caused(path, &place, format!("{written:?}"), e))?;
   let mut external: RawLevel = parse(&file, &bytes)?;
   if external.iid != raw.iid {
     return Err(fail(

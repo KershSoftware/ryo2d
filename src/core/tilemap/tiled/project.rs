@@ -161,11 +161,14 @@ impl TiledProject {
     let name = configured.unwrap_or(DEFAULT_PROJECT);
     let fail =
       |what: String| AssetError::decode(cx.path(), format!("the Tiled project {name:?}: {what}"));
-    let path = AssetPath::parse(name).map_err(|e| fail(e.report()))?;
+    let caused = |error: AssetError| {
+      AssetError::decode_caused(cx.path(), format!("the Tiled project {name:?}"), error)
+    };
+    let path = AssetPath::parse(name).map_err(caused)?;
     let bytes = match cx.read(&path) {
       Ok(bytes) => bytes,
       Err(AssetError::NotFound { .. }) if configured.is_none() => return Ok(None),
-      Err(e) => return Err(fail(e.report())),
+      Err(e) => return Err(caused(e)),
     };
     TiledProject::parse(&bytes).map(Some).map_err(fail)
   }
@@ -200,6 +203,16 @@ impl<'a> Props<'a> {
   /// A load error at `place`
   pub(crate) fn fail(&self, place: &str, what: impl std::fmt::Display) -> AssetError {
     AssetError::decode(&self.path, format!("{place}: {what}"))
+  }
+
+  /// A load error at `place` caused by another asset error, kept as its source
+  pub(crate) fn fail_caused(
+    &self,
+    place: &str,
+    what: impl std::fmt::Display,
+    cause: AssetError,
+  ) -> AssetError {
+    super::build::fail_caused(&self.path, place, what, cause)
   }
 
   /// The file being loaded

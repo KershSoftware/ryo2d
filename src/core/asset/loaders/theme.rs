@@ -49,7 +49,7 @@ impl AssetLoader for ThemeLoader {
         AssetError::Dependency { .. } => error,
         // A path the registry refused (one that leaves the asset root, or
         // no loader for it) is the theme's mistake
-        refused => AssetError::decode(&path, format!("the skin {name:?}: {}", refused.report())),
+        refused => AssetError::decode_caused(&path, format!("the skin {name:?}"), refused),
       })?;
       skin.image = Some(loaded);
     }
@@ -212,6 +212,20 @@ mod tests {
       panic!("a broken file loads");
     };
     assert!(error.contains("broken.theme.ron"), "{error}");
+  }
+
+  #[test]
+  fn a_theme_whose_image_is_missing_names_the_image() {
+    let files = MemorySource::new();
+    files.insert("a.theme.ron", skinned("missing.png"));
+    let mut world = registry_over(files);
+    let Err(error) = AssetsView::new(&mut world).load_now::<Theme>("a.theme.ron") else {
+      panic!("a theme with no skin image loaded");
+    };
+    assert_eq!(
+      error.missing().map(ToString::to_string),
+      Some("missing.png".to_string())
+    );
   }
 
   #[test]

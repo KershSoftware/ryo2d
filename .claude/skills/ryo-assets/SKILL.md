@@ -2,7 +2,7 @@
 name: ryo-assets
 description: "Assets - loading images, SVG, shaders, fonts, UI files, themes, audio (clips, sound and music definitions, the mixer), particle effects, skeletons and tile maps (Tiled maps, tilesets and worlds, LDtk projects) through the registry (load_now and load), asset paths, handles and what keeps an asset alive, load states and loading screens, embedded assets with add, hot reload and AssetEvent, custom asset types and loaders, and the debug checker."
 metadata:
-  version: 1.10.0
+  version: 1.11.0
 ---
 
 # Ryo2D Assets
@@ -150,6 +150,17 @@ impl Scene for Loading {
 - `stats() -> AssetStats` counts loaded, loading and failed assets per type (`types: Vec<TypeStats { name, loaded, loading, failed }>`), for a debug overlay.
 - Loads land in the pump at the start of the frame (`PreUpdate`), before `ui` and `update`: a `load` asked for in `on_enter` usually lands a few frames later. When a transition entered the scene, the pump runs right after it in the same frame, so a small file can land in that frame (on the web, where the pump runs the loads itself, it often does).
 - `AssetError` (`#[non_exhaustive]`): `NotFound { path }`, `Io { path, source }`, `Decode { path, source }`, `NoLoader { path, extension }`, `Dependency { path, dependency, error }`, `Cycle { path, chain }`, `InvalidPath { path, reason }`. `Display` is one line naming the path (`could not load "level.ron"`) and the causes are its `source()` chain: `error.report()` is the error with every cause on one line, as the engine's warnings print it. The engine warns once about every failure in the log, so a game only handles what it can do something about.
+- `error.missing() -> Option<&AssetPath>` is the file that was not there, the asset's own or one it needed (a sound's clip, a theme's skin image, a map's tileset, a world's map), however deep in the causes; `None` when nothing was missing:
+
+  ```rust
+  match ctx.assets().load_now::<Sound>("sfx/jump.sound.ron") {
+    Ok(sound) => { ctx.audio().play(&sound); }
+    Err(error) => match error.missing() {
+      Some(file) => warn!("{file} is not in assets/"),
+      None => warn!("{}", error.report()),
+    },
+  }
+  ```
 
 ## 5. Made in code, and embedded
 
@@ -320,7 +331,7 @@ Then `ctx.assets().load_now::<Level>("levels/one.level")`, or `load` it.
   }
   ```
 - `type Settings` is any `Default + Clone + Hash + Eq + Send + Sync + 'static` type (`()` for none). Settings are part of the asset's key: one file loaded with two settings (`load_with`) is two assets.
-- Fail a bad file with `AssetError::decode(cx.path(), error)`, from any error type or a message, rather than panic. In native builds a loader that panics fails its asset (`AssetError::Decode`), not the game; the web build aborts on a panic, so there a panicking loader ends the game.
+- Fail a bad file with `AssetError::decode(cx.path(), error)`, from any error type or a message, rather than panic. When what failed is another asset error (a path in the file the registry refused, a file `cx.load` could not load), keep it as the cause with `AssetError::decode_caused(cx.path(), "the background", error)`, saying where the file names it: its report reads `could not load "<path>": the background: <the cause's report>`, and `missing()` still finds the file. A dependency's own failure can pass through as it is (`AssetError::Dependency`). In native builds a loader that panics fails its asset (`AssetError::Decode`), not the game; the web build aborts on a panic, so there a panicking loader ends the game.
 - `extensions` are matched without regard to case, and one written with its dot (`".level"`) is taken as `"level"`. A game loader for an extension an engine loader of the same type takes replaces the engine's.
 - A type only ever made in code needs no loader: `impl Asset for Note {}`, then `ctx.assets().add(Note(..))`.
 

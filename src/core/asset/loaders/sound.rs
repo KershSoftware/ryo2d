@@ -87,10 +87,9 @@ impl AssetLoader for SoundLoader {
             AssetError::Dependency { .. } => error,
             // A path the registry refused (one that leaves the asset root, or
             // no loader for it) is the definition's mistake
-            refused => AssetError::decode(
-              &path,
-              format!("the clip {:?}: {}", clip.path, refused.report()),
-            ),
+            refused => {
+              AssetError::decode_caused(&path, format!("the clip {:?}", clip.path), refused)
+            }
           })?;
       clips.push(SoundClip {
         clip: handle,
@@ -712,6 +711,20 @@ mod tests {
     );
     assert!(error.contains("sfx/lost.sound.ron"), "{error}");
     assert!(error.contains("sfx/nowhere.wav"), "{error}");
+  }
+
+  #[test]
+  fn a_sound_whose_clip_is_missing_names_the_clip() {
+    let files = MemorySource::new();
+    files.insert("a.sound.ron", r#"(clips: [(path: "missing.ogg")])"#);
+    let mut world = registry_over(files);
+    let Err(error) = AssetsView::new(&mut world).load_now::<Sound>("a.sound.ron") else {
+      panic!("a sound with no clip loaded");
+    };
+    assert_eq!(
+      error.missing().map(ToString::to_string),
+      Some("missing.ogg".to_string())
+    );
   }
 
   /// Files whose clip `held` is not read until the test lets it go

@@ -81,6 +81,69 @@ impl AssetError {
     }
   }
 
+  /// A `Decode` error caused by another error, such as a dependency that
+  /// did not load: `context` says where the file named it, and the cause
+  /// stays the error's source, so [`AssetError::missing`] finds a file the
+  /// cause did not find. Its report is `could not load "<path>": <context>:
+  /// <the cause's report>`
+  ///
+  /// ```
+  /// use ryo2d::prelude::*;
+  ///
+  /// let sound = AssetPath::parse("sfx/jump.sound.ron")?;
+  /// let clip = AssetPath::parse("sfx/jump.wav")?;
+  /// let error = AssetError::decode_caused(
+  ///   &sound,
+  ///   "the clip \"sfx/jump.wav\"",
+  ///   AssetError::NotFound { path: clip.clone() },
+  /// );
+  /// assert_eq!(
+  ///   error.report(),
+  ///   "could not load \"sfx/jump.sound.ron\": the clip \"sfx/jump.wav\": no asset at \"sfx/jump.wav\""
+  /// );
+  /// assert_eq!(error.missing(), Some(&clip));
+  /// # Ok::<(), AssetError>(())
+  /// ```
+  pub fn decode_caused(
+    path: &AssetPath,
+    context: impl Into<String>,
+    cause: impl std::error::Error + Send + Sync + 'static,
+  ) -> AssetError {
+    AssetError::Decode {
+      path: path.clone(),
+      source: Box::new(Caused {
+        context: context.into(),
+        cause: Box::new(cause),
+      }),
+    }
+  }
+
+  /// The path of the file that was not found: this error's, or one of its
+  /// causes' (a dependency that is not there, a file a loader read). `None`
+  /// when nothing was missing
+  ///
+  /// ```
+  /// use ryo2d::prelude::*;
+  ///
+  /// let sound = AssetPath::parse("sfx/jump.sound.ron")?;
+  /// let error = AssetError::decode(&sound, "bad syntax");
+  /// assert_eq!(error.missing(), None);
+  /// # Ok::<(), AssetError>(())
+  /// ```
+  pub fn missing(&self) -> Option<&AssetPath> {
+    let mut error: Option<&(dyn std::error::Error + 'static)> = Some(self);
+    while let Some(current) = error {
+      let asset = current
+        .downcast_ref::<AssetError>()
+        .or_else(|| current.downcast_ref::<Arc<AssetError>>().map(|a| &**a));
+      if let Some(AssetError::NotFound { path }) = asset {
+        return Some(path);
+      }
+      error = current.source();
+    }
+    None
+  }
+
   /// The error and every cause under it on one line, each after a colon:
   /// what the engine's warnings print. `Display` gives only the first part
   /// (`could not load "level.ron"`), and the reason is in the causes
@@ -102,9 +165,59 @@ impl AssetError {
   }
 }
 
+/// What `AssetError::decode_caused` keeps: where the file named the cause,
+/// shown as the message, and the cause as its source
+#[derive(Debug)]
+struct Caused {
+  context: String,
+  cause: Box<dyn std::error::Error + Send + Sync>,
+}
+
+impl std::fmt::Display for Caused {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.write_str(&self.context)
+  }
+}
+
+impl std::error::Error for Caused {
+  fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+    Some(&*self.cause)
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  fn path(text: &str) -> AssetPath {
+    match AssetPath::parse(text) {
+      Ok(path) => path,
+      Err(error) => panic!("a valid path: {}", error.report()),
+    }
+  }
+
+  #[test]
+  fn a_caused_decode_error_reports_context_then_cause() {
+    let (file, clip) = (path("a.sound.ron"), path("missing.ogg"));
+    let cause = Arc::new(AssetError::NotFound { path: clip.clone() });
+    let error = AssetError::decode_caused(&file, "line 3, the clip", cause);
+    assert!(
+      error
+        .report()
+        .starts_with("could not load \"a.sound.ron\": line 3, the clip: "),
+      "{}",
+      error.report()
+    );
+    assert_eq!(error.missing(), Some(&clip));
+  }
+
+  #[test]
+  fn an_error_with_nothing_missing_names_no_file() {
+    assert_eq!(
+      AssetError::decode(&path("a.txt"), "bad byte").missing(),
+      None
+    );
+  }
 
   #[test]
   fn a_report_follows_the_sources() {

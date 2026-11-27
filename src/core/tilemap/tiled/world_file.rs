@@ -218,13 +218,13 @@ impl AssetLoader for TileWorldLoader {
         .width
         .zip(entry.height)
         .map(|(w, h)| Vec2::new(w as f32, h as f32));
-      let file = AssetPath::parse(&joined)
-        .map_err(|e| AssetError::decode(&path, format!("{place}: {}", e.report())))?;
+      let file =
+        AssetPath::parse(&joined).map_err(|e| AssetError::decode_caused(&path, &place, e))?;
       let bytes = cx
         .read(&file)
-        .map_err(|e| AssetError::decode(&path, format!("{place}: {}", e.report())))?;
-      let (offset, size) = map_rect(&file, &bytes, listed)
-        .map_err(|e| AssetError::decode(&path, format!("{place}: {}", e.report())))?;
+        .map_err(|e| AssetError::decode_caused(&path, &place, e))?;
+      let (offset, size) =
+        map_rect(&file, &bytes, listed).map_err(|e| AssetError::decode_caused(&path, &place, e))?;
       taken.insert(joined);
       levels.push((
         entry.file_name.clone(),
@@ -256,23 +256,20 @@ impl AssetLoader for TileWorldLoader {
           };
           let written = name_with(&parts, counters);
           let joined = join(&path, &place, &written)?;
-          let file = AssetPath::parse(&joined)
-            .map_err(|e| AssetError::decode(&path, format!("{place}: {}", e.report())))?;
+          let file =
+            AssetPath::parse(&joined).map_err(|e| AssetError::decode_caused(&path, &place, e))?;
           let bytes = match cx.read(&file) {
             Ok(bytes) => bytes,
             Err(AssetError::NotFound { .. }) if x == 0 => break 'rows,
             Err(AssetError::NotFound { .. }) => break,
             Err(error) => {
-              return Err(AssetError::decode(
-                &path,
-                format!("{place}: {}", error.report()),
-              ));
+              return Err(AssetError::decode_caused(&path, &place, error));
             }
           };
           found += 1;
           if taken.insert(joined) {
             let (offset, size) = map_rect(&file, &bytes, None)
-              .map_err(|e| AssetError::decode(&path, format!("{place}: {}", e.report())))?;
+              .map_err(|e| AssetError::decode_caused(&path, &place, e))?;
             let handle = load_dep::<TileMap>(cx, &path, &place, &written, &mut places)?;
             let place_on = |n: i32, multiplier: i32, offset: i32| {
               n.checked_mul(multiplier)

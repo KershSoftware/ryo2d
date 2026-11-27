@@ -182,7 +182,7 @@ pub(super) fn dependency<T: Asset>(
     AssetError::Dependency { .. } => error,
     // A path the registry refused (one that leaves the asset root, or no
     // loader for it) is the file's mistake
-    refused => AssetError::decode(path, format!("{field}: {file:?}: {}", refused.report())),
+    refused => AssetError::decode_caused(path, format!("{field}: {file:?}"), refused),
   })
 }
 
@@ -1064,6 +1064,18 @@ mod tests {
     // A path the registry refuses is the file's own mistake
     let error = failure(r#"(image: "../spark.png")"#);
     assert!(error.contains("../spark.png"), "{error}");
+  }
+
+  #[test]
+  fn a_particle_effect_whose_image_is_missing_names_the_image() {
+    let mut world = registry_over(files(&[(PATH, r#"(image: "missing.png")"#)]));
+    let Err(error) = AssetsView::new(&mut world).load_now::<ParticleEffect>(PATH) else {
+      panic!("an effect with no image loaded");
+    };
+    assert_eq!(
+      error.missing().map(ToString::to_string),
+      Some("missing.png".to_string())
+    );
   }
 
   /// Pumps until `done`, for at most 5 s

@@ -47,6 +47,17 @@ pub(crate) fn fail(path: &AssetPath, place: &str, what: impl Display) -> AssetEr
   AssetError::decode(path, format!("{place}: {what}"))
 }
 
+/// A load error at `place` caused by another asset error (a file that did
+/// not load or read, a path refused), kept as its source
+pub(crate) fn fail_caused(
+  path: &AssetPath,
+  place: &str,
+  what: impl Display,
+  cause: impl std::error::Error + Send + Sync + 'static,
+) -> AssetError {
+  AssetError::decode_caused(path, format!("{place}: {what}"), cause)
+}
+
 /// `written`, a path in the file at `path`, as a path from the asset root
 pub(crate) fn join(path: &AssetPath, place: &str, written: &str) -> Result<String, AssetError> {
   if written.starts_with(['/', '\\']) {
@@ -99,7 +110,7 @@ impl DependencyPlaces {
       return None;
     };
     let (_, place) = self.0.iter().find(|(d, _)| d == dependency.as_str())?;
-    Some(dependency_error(path, place, dependency, error))
+    Some(dependency_error(path, place, dependency, Arc::clone(error)))
   }
 }
 
@@ -137,12 +148,13 @@ fn dependency_error(
   path: &AssetPath,
   place: &str,
   dependency: &AssetPath,
-  error: &AssetError,
+  error: Arc<AssetError>,
 ) -> AssetError {
-  fail(
+  fail_caused(
     path,
     place,
-    format!("{:?} did not load: {}", dependency.as_str(), error.report()),
+    format!("{:?} did not load", dependency.as_str()),
+    error,
   )
 }
 
@@ -162,8 +174,8 @@ pub(crate) fn load_dep<T: Asset>(
   cx.load::<T>(&joined).map_err(|error| match error {
     AssetError::Dependency {
       dependency, error, ..
-    } => dependency_error(path, place, &dependency, &error),
-    refused => fail(path, place, format!("{written:?}: {}", refused.report())),
+    } => dependency_error(path, place, &dependency, error),
+    refused => fail_caused(path, place, format!("{written:?}"), refused),
   })
 }
 

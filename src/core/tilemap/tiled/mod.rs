@@ -973,6 +973,38 @@ mod tests {
   }
 
   #[test]
+  fn a_tiled_map_whose_tileset_is_missing_names_the_tileset() {
+    let map = map_json(
+      "",
+      &tile_layer(""),
+      r#"{"firstgid":1,"source":"missing.tsj"}"#,
+    );
+    let files = files_with(&[("m.tmj", &map)]);
+    // at once, and on the workers, where the server tells the loader
+    let mut world = world_over(files.clone());
+    let Err(now) = AssetsView::new(&mut world).load_now::<TileMap>("m.tmj") else {
+      panic!("a map with no tileset loaded");
+    };
+    let mut world = world_over(files);
+    let server = world.resource::<AssetServer>().clone();
+    let map = server.load::<TileMap>("m.tmj");
+    pump_until(&mut world, |_| {
+      matches!(server.state(&map), crate::core::asset::LoadState::Failed(_))
+    });
+    let crate::core::asset::LoadState::Failed(queued) = server.state(&map) else {
+      panic!("{:?}", server.state(&map));
+    };
+    for error in [now, queued] {
+      assert_eq!(
+        error.missing().map(ToString::to_string),
+        Some("missing.tsj".to_string()),
+        "{}",
+        error.report()
+      );
+    }
+  }
+
+  #[test]
   fn a_gid_outside_every_tileset_fails_with_its_layer_and_cell() {
     let layer =
       r#"{"id":1,"name":"walls","type":"tilelayer","width":2,"height":2,"data":[0,3,0,0]}"#;

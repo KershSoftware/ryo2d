@@ -113,9 +113,7 @@ impl AssetLoader for MusicLoader {
             AssetError::Dependency { .. } => error,
             // A path the registry refused (one that leaves the asset root,
             // or no loader for it) is the definition's mistake
-            refused => {
-              AssetError::decode(&path, format!("the clip {clip:?}: {}", refused.report()))
-            }
+            refused => AssetError::decode_caused(&path, format!("the clip {clip:?}"), refused),
           })?;
         MusicData::Looping {
           clip,
@@ -194,7 +192,7 @@ fn decode(
   clip: &str,
 ) -> Result<(AssetPath, StaticSoundData), AssetError> {
   let path = AssetPath::parse(clip)
-    .map_err(|error| AssetError::decode(music, format!("the clip {clip:?}: {}", error.report())))?;
+    .map_err(|error| AssetError::decode_caused(music, format!("the clip {clip:?}"), error))?;
   let needs = |error: AssetError| AssetError::Dependency {
     path: music.clone(),
     dependency: path.clone(),
@@ -687,6 +685,28 @@ mod tests {
       );
       assert!(error.contains("music/lost.music.ron"), "{text}: {error}");
       assert!(error.contains("music/nowhere.wav"), "{text}: {error}");
+    }
+  }
+
+  #[test]
+  fn a_music_file_whose_clip_is_missing_names_the_clip() {
+    for text in [
+      r#"(clip: "missing.ogg")"#,
+      r#"(intro: "missing.ogg", loop: "here.wav")"#,
+    ] {
+      let source = MemorySource::new();
+      source.insert("a.music.ron", text);
+      source.insert("here.wav", fixture("tone.wav"));
+      let mut world = World::new();
+      insert_registry(&mut world, AssetServer::new(source));
+      let Err(error) = AssetsView::new(&mut world).load_now::<Music>("a.music.ron") else {
+        panic!("{text} loaded");
+      };
+      assert_eq!(
+        error.missing().map(ToString::to_string),
+        Some("missing.ogg".to_string()),
+        "{text}"
+      );
     }
   }
 
