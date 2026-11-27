@@ -61,10 +61,12 @@ Dependencies point toward the core: the optional crates and the CLI depend on `r
 ./dev check        # Compilation check (engine + all examples)
 ./dev lint         # Run clippy (engine + all examples)
 ./dev test         # Run every test in the workspace
-./dev test:all     # The same with the ignored tests that need only a GPU, then the build without tools
+./dev test:all     # Every test in the workspace, then the release build without tools (tests/no_tools.rs)
 ./dev coverage     # Generate code coverage report
 ./dev help         # Show available commands
 ```
+
+The scripts are `./dev.sh` here and `./dev.ps1` on Windows. The ignored tests are hand-run timings and clipboard tests, and no `./dev` command runs them; run one by name: `cargo test -p ryo2d --lib --release -- --ignored <name>`.
 
 **Example Workflow:**
 1. When working on game projects → use `ryo2d build/run/dev` from the project directory

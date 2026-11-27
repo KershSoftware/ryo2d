@@ -22,7 +22,7 @@
 #     ./dev.sh test:unit               - Run the engine's unit tests only
 #     ./dev.sh test:integration        - Run the engine's tests/integration only
 #     ./dev.sh test:e2e                - Run tests/e2e (requires GPU)
-#     ./dev.sh test:all                - Run the workspace's tests with the ignored ones that need only a GPU, then the build without tools' tests/no_tools.rs
+#     ./dev.sh test:all                - Run every test in the workspace, then the release build without tools (tests/no_tools.rs)
 #     ./dev.sh coverage                - Unit test coverage (default)
 #     ./dev.sh coverage:unit           - Unit test coverage
 #     ./dev.sh coverage:integration    - Integration test coverage
@@ -516,18 +516,20 @@ case "$COMMAND" in
         cargo test --test integration
         ;;
     test:e2e)
-        echo -e "${CYAN}Running e2e tests (includes ignored tests requiring GPU)...${NC}"
-        cargo test --test e2e -- --include-ignored
+        echo -e "${CYAN}Running e2e tests...${NC}"
+        cargo test --test e2e
         ;;
     test:all)
-        # The ignored tests that need only a GPU run; the skipped ones are the
-        # timings and measurements (run in release by hand) and the clipboard tests
-        echo -e "${CYAN}Running every test in the workspace, ignored ones included...${NC}"
-        cargo test --workspace --no-fail-fast --lib --bins --tests -- --include-ignored --skip path_timing --skip line_time_splits_into_vertex_and_fragment --skip one_tile_edit_timing --skip chunk_swap_timing --skip hex_one_tile_edit_timing --skip hex_static_part_counts --skip one_tile_edit_sync_timing --skip a_landed_dense_map_s_steady_frame_timing --skip spawning_a_256_map_adds_under_half_a_millisecond_to_any_frame --skip hex_ring_heavy_edit_timing --skip best_tile_timing_on_a_255_tile_set --skip floors_frame_timing --skip hand_made_chunks_idle_timing --skip crossing_timing --skip reload_timing --skip navigation_window_timing --skip copy_with_selection_copies_to_clipboard --skip copy_without_selection_returns_false --skip cut_removes_selection_and_copies --skip paste_inserts_text_at_cursor --skip paste_replaces_selection --skip paste_converts_newlines_to_spaces
-        # The doc tests run as they are: their ignored examples are not tests
-        cargo test --workspace --no-fail-fast --doc
+        echo -e "${CYAN}Running every test in the workspace, then the release build without tools...${NC}"
+        # Both steps run even when the first fails
+        failed=""
+        cargo test --workspace --no-fail-fast || failed="$failed the workspace's tests"
         # The build without tools: tests/no_tools.rs is empty in a debug build
-        cargo test -p ryo2d --release --test no_tools
+        cargo test -p ryo2d --release --test no_tools || failed="$failed the release build without tools"
+        if [ -n "$failed" ]; then
+            echo -e "${RED}Failed:${failed}${NC}"
+            exit 1
+        fi
         ;;
     coverage|coverage:unit)
         echo -e "${CYAN}Generating unit test coverage report...${NC}"
@@ -621,7 +623,7 @@ case "$COMMAND" in
         echo "    ./dev.sh test:unit               - Run the engine's unit tests only"
         echo "    ./dev.sh test:integration        - Run the engine's tests/integration only"
         echo "    ./dev.sh test:e2e                - Run tests/e2e (requires GPU)"
-        echo "    ./dev.sh test:all                - Run the workspace's tests with the ignored ones that need only a GPU, then the build without tools' tests/no_tools.rs"
+        echo "    ./dev.sh test:all                - Run every test in the workspace, then the release build without tools (tests/no_tools.rs)"
         echo "    ./dev.sh coverage                - Unit test coverage (default)"
         echo "    ./dev.sh coverage:unit           - Unit test coverage"
         echo "    ./dev.sh coverage:integration    - Integration test coverage"
