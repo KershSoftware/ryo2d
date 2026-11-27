@@ -787,6 +787,13 @@ impl PostProcessPipeline {
         continue;
       }
 
+      // The pipeline was built above; an effect without one is skipped before
+      // the buffers swap, so the effects after it read what this one would have
+      if self.get_pipeline(effect).is_none() {
+        crate::warn_once!("post-process: an effect has no pipeline, so it is skipped");
+        continue;
+      }
+
       // Write this pass's params first; each pass owns its buffer for the frame
       let is_god_rays = matches!(effect, PostProcessEffect::GodRays { .. });
       let uniform_index = if is_god_rays {
@@ -801,10 +808,8 @@ impl PostProcessPipeline {
           .write(device, queue, bytemuck::bytes_of(&params))
       };
 
-      // The pipeline was built above; an effect without one is skipped before
-      // the buffers swap, so the effects after it read what this one would have
+      // Borrowed only now: the writes above need `self` mutably
       let Some(pipeline) = self.get_pipeline(effect) else {
-        crate::warn_once!("post-process: an effect has no pipeline, so it is skipped");
         continue;
       };
 

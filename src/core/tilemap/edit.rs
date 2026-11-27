@@ -90,10 +90,13 @@ pub(crate) fn unknown_target(world: &World, map: Entity, layer: LayerRef<'_>) ->
   })
 }
 
-/// Warns once (a call site) when an edit's map or layer is not there
+/// Warns when an edit's map or layer is not there: once for each distinct
+/// mistake (the map and what is missing on it), however many edits repeat it
 pub(crate) fn warn_unknown_target(world: &World, map: Entity, layer: LayerRef<'_>) {
   if let Some(why) = unknown_target(world, map, layer) {
-    crate::warn_once!("tile edit: {why}: nothing changed");
+    crate::core::ui::theme::warn_once(format!("tile edit:{map}:{why}"), || {
+      format!("tile edit: map {map}: {why}: nothing changed")
+    });
   }
 }
 
@@ -756,6 +759,7 @@ mod tests {
 
   use super::*;
   use crate::core::asset::Assets;
+  use crate::core::tilemap::MapsView;
   use crate::core::tilemap::test_util::MapWorld;
   use crate::core::tilemap::{TileMap, Tileset, TilesetImage, TilesetSource};
 
@@ -822,12 +826,30 @@ mod tests {
       fill_intgrid(world, map, "Grund".into(), IVec2::ZERO, IVec2::ONE, 1),
       0
     );
-    assert!(set_tile(
-      world,
-      map,
-      "Ground".into(),
-      IVec2::ZERO,
-      Some(tile)
-    ));
+    let mut view = MapsView::new(world);
+    assert!(!view.set_intgrid(map, "Grund", IVec2::ZERO, 1));
+    assert!(!view.set_terrain(map, "Grund", IVec2::ZERO, "any", Some("any")));
+    assert!(view.set_tile(map, "Ground", IVec2::ZERO, Some(tile)));
+  }
+
+  #[test]
+  fn each_misspelt_layer_warns_once_whichever_edit_names_it() {
+    let log = crate::core::testing::capture_log();
+    let mut tilemap = TileMap::new(UVec2::splat(4), UVec2::splat(16));
+    tilemap.add_tile_layer("Ground");
+    let mut maps = MapWorld::new();
+    let handle = maps.world.resource_mut::<Assets<TileMap>>().add(tilemap);
+    let map = maps.spawn(MapRoot::new(handle));
+    let mut view = MapsView::new(&mut maps.world);
+    view.set_tile(map, "Grundd", IVec2::ZERO, None);
+    view.fill(map, "Grundd", IVec2::ZERO, IVec2::ONE, None);
+    view.set_terrain(map, "Grundd", IVec2::ZERO, "any", None);
+    assert_eq!(log.containing("Grundd"), 1);
+    view.set_intgrid(map, "Gruund", IVec2::ZERO, 1);
+    view.fill_intgrid(map, "Gruund", IVec2::ZERO, IVec2::ONE, 1);
+    view.set_tile(map, 9usize, IVec2::ZERO, None);
+    assert_eq!(log.containing("Gruund"), 1);
+    assert_eq!(log.containing("no layer 9"), 1);
+    assert_eq!(log.containing("Grundd"), 1, "a repeat is silent");
   }
 }
