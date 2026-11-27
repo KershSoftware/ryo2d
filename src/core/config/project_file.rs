@@ -4,8 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use super::project::ProjectLayer;
-use super::workspace::{CONFIG_FILENAME, Workspace};
-use crate::core::error::ErrorReport;
+use super::workspace::{CONFIG_FILENAME, ProjectError, Workspace};
 
 /// The text of a game's Ryo.toml, read when the game compiles
 /// (`ryo2d::project!()`) and given to the engine with
@@ -41,17 +40,13 @@ impl ProjectFile {
   }
 
   /// What the engine takes from the file, resolving as a release build does.
-  /// `None` without a file, or when its text is not TOML (warned).
-  pub(crate) fn read(&self) -> Option<FileProject> {
-    let text = self.text?;
-    let workspace = match Workspace::from_toml_str(text, Path::new(CONFIG_FILENAME), PathBuf::new())
-    {
-      Ok(workspace) => workspace,
-      Err(error) => {
-        log::warn!("{}; the project file is ignored", error.report());
-        return None;
-      }
+  /// `None` without a file; text that is not TOML is a
+  /// [`ProjectError::Parse`] naming `Ryo.toml`.
+  pub(crate) fn read(&self) -> Result<Option<FileProject>, ProjectError> {
+    let Some(text) = self.text else {
+      return Ok(None);
     };
+    let workspace = Workspace::from_toml_str(text, Path::new(CONFIG_FILENAME), PathBuf::new())?;
     // Without a folder to name the project after, an unnamed one has no name
     let name = text
       .parse::<toml::Table>()
@@ -66,11 +61,11 @@ impl ProjectFile {
       .filter(|name| !name.trim().is_empty());
     let mut layer = ProjectLayer::for_release(&workspace);
     layer.title = workspace.project().title.clone().or_else(|| name.clone());
-    Some(FileProject {
+    Ok(Some(FileProject {
       layer,
       name,
       save_folder: workspace.config().release.save_folder.clone(),
-    })
+    }))
   }
 }
 

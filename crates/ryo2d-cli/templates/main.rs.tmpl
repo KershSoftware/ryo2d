@@ -52,18 +52,14 @@ impl Scene for GameScene {
   }
 }
 
-fn main() {
+fn main() -> EngineResult<()> {
   // A 1280x720 canvas, drawn at the window's resolution and scaled to fit
   // it. For pixel art, use `.pixel_art(320, 180)` instead: a fixed target
   // scaled by whole numbers.
-  let engine = EngineBuilder::new()
+  EngineBuilder::new()
     .resolution(1280, 720)
     .fixed_hz(60)
     .start_scene(GameScene)
-    .build();
-
-  if let Err(e) = engine.run() {
-    eprintln!("Engine error: {}", e);
-    std::process::exit(1);
-  }
+    .build()
+    .run()
 }

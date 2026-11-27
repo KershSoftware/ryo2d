@@ -41,7 +41,7 @@
 use breakout::prelude::*;
 use ryo2d::prelude::*;
 
-fn main() {
+fn main() -> EngineResult<()> {
   let builder = EngineBuilder::new()
     .resolution(1280, 720)
     .target_fps(144)
@@ -55,9 +55,5 @@ fn main() {
   // The web has no file system: the levels are built into the game
   #[cfg(target_arch = "wasm32")]
   let builder = builder.asset_source(breakout::embedded());
-  let engine = builder.build();
-
-  if let Err(e) = engine.run() {
-    eprintln!("Engine error: {}", e);
-  }
+  builder.build().run()
 }

@@ -16,7 +16,7 @@ use super::{Engine, EngineEvent, FrameOutcome, SceneHost};
 use crate::core::audio::AudioEngine;
 use crate::core::config::DisplayMode;
 use crate::core::cursor::{CursorRequest, CursorShape};
-use crate::core::error::ErrorReport;
+use crate::core::error::EngineError;
 use crate::core::graphics::WgpuRenderer;
 use crate::core::graphics::renderer::RendererSettings;
 use crate::core::graphics::screen::initial_window_size;
@@ -379,8 +379,7 @@ impl Engine {
         }
       }
       Err(error) => {
-        log::error!("{}", error.report());
-        self.startup_error = Some(error);
+        self.fail(error.into());
         event_loop.exit();
       }
     }
@@ -714,7 +713,7 @@ impl Engine {
     );
     let outcome = self.frame(None);
     self.skip_present = false;
-    if matches!(outcome, FrameOutcome::Quit | FrameOutcome::Fatal(_)) {
+    if self.ends_run(outcome) {
       event_loop.exit();
       return;
     }
@@ -770,8 +769,8 @@ impl ApplicationHandler<EngineEvent> for Engine {
 
     let window = match event_loop.create_window(window_attrs) {
       Ok(window) => Arc::new(window),
-      Err(e) => {
-        log::error!("Failed to create window: {}", e);
+      Err(error) => {
+        self.fail(EngineError::Window(error));
         event_loop.exit();
         return;
       }
@@ -811,8 +810,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
     match pollster::block_on(WgpuRenderer::new(Arc::clone(&window), settings)) {
       Ok(renderer) => self.finish_gpu_setup(event_loop, window, renderer),
       Err(error) => {
-        log::error!("{}", error.report());
-        self.startup_error = Some(error);
+        self.fail(error.into());
         event_loop.exit();
       }
     }
@@ -1017,7 +1015,8 @@ impl ApplicationHandler<EngineEvent> for Engine {
         self.skip_present = !should_present(self.window_occluded, false, true);
         let outcome = self.frame(None);
         self.skip_present = false;
-        if matches!(outcome, FrameOutcome::Quit | FrameOutcome::Fatal(_)) {
+        let presented = matches!(outcome, FrameOutcome::Presented);
+        if self.ends_run(outcome) {
           event_loop.exit();
           return;
         }
@@ -1033,7 +1032,6 @@ impl ApplicationHandler<EngineEvent> for Engine {
           .renderer
           .as_ref()
           .is_some_and(WgpuRenderer::presentation_blocks);
-        let presented = matches!(outcome, FrameOutcome::Presented);
         if should_pace_frames(presentation_blocks, presented) {
           self.pace_frame();
         }

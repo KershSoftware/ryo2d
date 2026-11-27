@@ -14,15 +14,11 @@
 use leap_king::prelude::*;
 use ryo2d::prelude::*;
 
-fn main() {
-  let engine = EngineBuilder::new()
+fn main() -> EngineResult<()> {
+  EngineBuilder::new()
     .resolution(1280, 720)
     .target_fps(144)
     .start_scene(MenuScene::new())
-    .build();
-
-  if let Err(e) = engine.run() {
-    eprintln!("Engine error: {}", e);
-    std::process::exit(1);
-  }
+    .build()
+    .run()
 }

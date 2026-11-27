@@ -35,7 +35,7 @@
 use flappy::prelude::*;
 use ryo2d::prelude::*;
 
-fn main() {
+fn main() -> EngineResult<()> {
   // Check if debug_scene is enabled in Ryo.toml [env] section
   let start_debug = Workspace::discover()
     .ok()
@@ -54,7 +54,5 @@ fn main() {
     builder.start_scene(MenuScene::new()).build()
   };
 
-  if let Err(e) = engine.run() {
-    eprintln!("Engine error: {}", e);
-  }
+  engine.run()
 }

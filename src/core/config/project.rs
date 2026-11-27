@@ -651,7 +651,7 @@ mod tests {
 
     let env = embedded_config_env(&workspace(text));
     let release = ProjectLayer::from_embedded(lookup_in(&env)).unwrap();
-    let web = ProjectFile::from_toml(text).read().unwrap().layer;
+    let web = ProjectFile::from_toml(text).read().unwrap().unwrap().layer;
     assert_eq!(
       resolve_settings(&web, &BuilderOverrides::default()),
       resolve_settings(&release, &BuilderOverrides::default()),

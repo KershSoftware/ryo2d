@@ -87,6 +87,7 @@ pub use ui::{UiCacheStats, UiHarness};
 pub use crate::core::logging::{LogCapture, capture_log, capture_log_bounded};
 pub use crate::core::render::UiRenderStats;
 pub use crate::core::saves::MemorySaves;
+pub(crate) use gpu::shared_device;
 pub use gpu::shared_gpu;
 
 use std::time::Duration;

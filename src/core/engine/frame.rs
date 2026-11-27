@@ -21,7 +21,6 @@ use crate::core::diagnostics::OverlayMode;
 use crate::core::ecs::kernel::Messages;
 use crate::core::ecs::kernel::{CheckChangeTicks, DetectChanges};
 use crate::core::ecs::{On, Res, ResMut, Resource, World};
-use crate::core::error::ErrorReport;
 use crate::core::input::{Binding, Input, InputEvent, PlayerEvent, PlayerJoined, PlayerPadLost};
 use crate::core::messages::update_messages;
 use crate::core::scene::SceneAction;
@@ -79,7 +78,6 @@ impl Engine {
 
   fn frame_in_scope(&mut self, real_delta: Option<Duration>) -> FrameOutcome {
     if let Some(error) = self.renderer.as_ref().and_then(|r| r.take_fault()) {
-      log::error!("{}", error.report());
       return FrameOutcome::Fatal(error);
     }
     let frame_start = Instant::now();

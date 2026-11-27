@@ -18,16 +18,13 @@
 use bullet_hell::scenes::MenuScene;
 use ryo2d::prelude::*;
 
-fn main() {
-  let engine = EngineBuilder::new()
+fn main() -> EngineResult<()> {
+  EngineBuilder::new()
     .resolution(1920, 1080)
     .target_fps(144)
     .fixed_hz(144)
     .start_scene(MenuScene::new())
     .with_user_preferences([UserPreference::DisplayMode])
-    .build();
-
-  if let Err(e) = engine.run() {
-    eprintln!("Engine error: {}", e);
-  }
+    .build()
+    .run()
 }

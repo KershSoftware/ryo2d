@@ -116,8 +116,12 @@ impl HeadlessEngine {
     options: OffscreenOptions,
     scale_factor: f64,
   ) -> Result<Self, HeadlessError> {
-    let (device, queue) = shared_gpu()?;
     let mut engine = builder.build_headless();
+    // A project that could not be used stops the engine before it starts
+    if let Some(error) = engine.project_failure() {
+      return Err(HeadlessError::Project(error));
+    }
+    let (device, queue) = shared_gpu()?;
     // On before the start scene enters, so what it plays is in the log
     if let Some(mut audio) = engine.world_mut().get_resource_mut::<AudioEngine>() {
       audio.set_logging(true);
@@ -1080,5 +1084,37 @@ impl HeadlessLogFeed {
   /// The warnings and errors the ring dropped before the feed read them
   pub fn missed(&self) -> u64 {
     self.0.missed()
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::core::config::ProjectError;
+  use crate::core::scene::{Scene, SceneAction, SceneContext};
+
+  struct EmptyScene;
+
+  impl Scene for EmptyScene {
+    fn update(&mut self, _ctx: &mut SceneContext, _dt: f32) -> SceneAction {
+      SceneAction::Continue
+    }
+  }
+
+  #[test]
+  fn a_headless_engine_reports_a_project_file_that_cannot_be_read() {
+    let result = HeadlessEngine::new(
+      EngineBuilder::new()
+        .resolution(64, 64)
+        .start_scene(EmptyScene)
+        .discovered(Err(ProjectError::Read {
+          path: "Ryo.toml".into(),
+          source: std::io::Error::other("denied"),
+        })),
+    );
+    assert!(matches!(
+      result,
+      Err(HeadlessError::Project(ProjectError::Read { .. }))
+    ));
   }
 }

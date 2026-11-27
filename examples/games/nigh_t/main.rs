@@ -11,14 +11,11 @@ mod look;
 mod scenes;
 use scenes::MainMenuScene;
 
-fn main() {
-  let engine = EngineBuilder::new()
+fn main() -> EngineResult<()> {
+  EngineBuilder::new()
     .resolution(1920, 1080)
     .target_fps(144)
     .start_scene(MainMenuScene::new())
-    .build();
-
-  if let Err(e) = engine.run() {
-    eprintln!("Engine error: {}", e);
-  }
+    .build()
+    .run()
 }

@@ -2869,10 +2869,12 @@ mod console {
   #[test]
   fn the_builder_s_warnings_are_in_the_console() {
     let _log = crate::core::testing::capture_log();
-    // A Ryo.toml that is not TOML: the builder warns as it resolves
+    // A Ryo.toml key the engine does not know: the builder warns as it resolves
     let resolved = EngineBuilder::new()
       .resolution(64, 64)
-      .project(crate::core::config::ProjectFile::from_toml("not [ toml"))
+      .project(crate::core::config::ProjectFile::from_toml(
+        "[system]\nconsole_shows_this_key = true\n",
+      ))
       .start_scene(EmptyScene)
       .resolve_in(None, true);
     let mut e = Engine::new(resolved, true);
@@ -2881,7 +2883,7 @@ mod console {
     let console = e.world.resource::<Console>();
     assert!(
       console.lines().any(|line| {
-        line.text.contains("the project file is ignored") && line.color == colors::WARNING
+        line.text.contains("console_shows_this_key") && line.color == colors::WARNING
       }),
       "{:#?}",
       console.lines().map(|line| &line.text).collect::<Vec<_>>()
@@ -3362,4 +3364,133 @@ fn rumble_stops_on_pause_focus_loss_scene_change_and_exit() {
   e.world.resource_mut::<Time>().game.resume();
   e.game_focus_changed(false);
   assert!(!e.rumble_may_play(), "unfocused");
+}
+
+mod failures {
+  use super::*;
+  use crate::core::config::{ProjectError, ProjectFile, Workspace};
+  use crate::core::graphics::GpuError;
+
+  fn builder() -> EngineBuilder {
+    EngineBuilder::new()
+      .resolution(64, 64)
+      .start_scene(EmptyScene)
+  }
+
+  fn lost(message: &str) -> GpuError {
+    GpuError::DeviceLost {
+      reason: wgpu::DeviceLostReason::Unknown,
+      message: message.into(),
+    }
+  }
+
+  fn read_error() -> ProjectError {
+    ProjectError::Read {
+      path: "Ryo.toml".into(),
+      source: std::io::Error::other("denied"),
+    }
+  }
+
+  /// The error `Workspace::from_path` gives for a Ryo.toml that is not TOML
+  fn parse_error() -> ProjectError {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Ryo.toml"), "title = \n").unwrap();
+    match Workspace::from_path(dir.path()) {
+      Err(error) => error,
+      Ok(_) => panic!("a Ryo.toml that is not TOML loaded"),
+    }
+  }
+
+  #[test]
+  fn a_fatal_frame_ends_the_run_and_run_returns_it() {
+    let mut engine = builder().build_headless();
+    assert!(!engine.ends_run(FrameOutcome::Presented));
+    assert!(!engine.ends_run(FrameOutcome::Skipped));
+    assert!(engine.ends_run(FrameOutcome::Fatal(lost("gone"))));
+    assert!(matches!(
+      engine.finish_run(),
+      Err(EngineError::Gpu(GpuError::DeviceLost { .. }))
+    ));
+  }
+
+  #[test]
+  fn quitting_ends_the_run_without_an_error() {
+    let mut engine = builder().build_headless();
+    assert!(engine.ends_run(FrameOutcome::Quit));
+    assert!(engine.finish_run().is_ok());
+  }
+
+  #[test]
+  fn the_first_failure_is_the_one_returned() {
+    let mut engine = builder().build_headless();
+    engine.fail(EngineError::Gpu(lost("first")));
+    assert!(engine.ends_run(FrameOutcome::Fatal(lost("second"))));
+    let Err(error) = engine.finish_run() else {
+      panic!("the run ended without its failure");
+    };
+    let report = format!("{error:?}");
+    assert!(
+      report.contains("first") && !report.contains("second"),
+      "{report}"
+    );
+  }
+
+  #[test]
+  fn a_failure_is_logged_once_with_its_causes() {
+    let log = crate::core::testing::capture_log();
+    let mut engine = builder().build_headless();
+    engine.fail(EngineError::Project(read_error()));
+    engine.fail(EngineError::Project(read_error()));
+    let lines = log
+      .records()
+      .into_iter()
+      .filter(|record| {
+        record.level == log::Level::Error
+          && record.message.contains("could not read Ryo.toml: denied")
+      })
+      .count();
+    assert_eq!(lines, 1, "{:#?}", log.warnings_and_errors());
+  }
+
+  #[test]
+  fn a_project_file_that_is_not_toml_stops_the_run() {
+    let mut engine = builder().discovered(Err(parse_error())).build_headless();
+    assert!(matches!(
+      engine.finish_run(),
+      Err(EngineError::Project(ProjectError::Parse { .. }))
+    ));
+  }
+
+  #[test]
+  fn an_engine_error_s_debug_is_its_report() {
+    let error = EngineError::Project(read_error());
+    assert_eq!(error.to_string(), "could not read Ryo.toml");
+    assert_eq!(format!("{error:?}"), "could not read Ryo.toml: denied");
+  }
+
+  #[test]
+  fn a_compiled_in_project_file_that_is_not_toml_stops_the_run() {
+    let resolved = builder()
+      .project(ProjectFile::from_toml("title = \n"))
+      .resolve_in(None, true);
+    let mut engine = Engine::new(resolved, true);
+    assert!(matches!(
+      engine.finish_run(),
+      Err(EngineError::Project(ProjectError::Parse { .. }))
+    ));
+  }
+
+  #[test]
+  fn an_engine_whose_project_file_failed_keeps_its_storage_in_memory() {
+    let resolved = builder()
+      .discovered(Err(parse_error()))
+      .resolve_discovered(false);
+    assert!(resolved.memory_saves.is_some());
+    // A windowed build of a project that loads keeps its saves on disk
+    let dir = tempfile::tempdir().unwrap();
+    let resolved = builder()
+      .discovered(Workspace::from_path(dir.path()))
+      .resolve_discovered(false);
+    assert!(resolved.memory_saves.is_none());
+  }
 }

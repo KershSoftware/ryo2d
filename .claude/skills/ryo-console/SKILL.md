@@ -2,7 +2,7 @@
 name: ryo-console
 description: Developer console - registering commands for a scene (ctx.console().command) or the whole run (EngineBuilder::console_command), Command's arguments and printing, scene changes from a command, the built-in commands (debug overlays, time scale, log levels), help and Tab completion, the log's warnings in the console, and what a shipped build has (none of it).
 metadata:
-  version: 1.7.0
+  version: 1.8.0
 ---
 
 # Ryo2D Developer Console
@@ -61,21 +61,23 @@ impl Scene for Level {
 
 <!-- with: #[derive(Resource, Default)] struct Gold(u32); struct Menu; impl Scene for Menu {} -->
 ```rust
-EngineBuilder::new()
-  .insert_resource(Gold::default())
-  .console_command(
-    CommandSpec::new("game:gold", "Add gold").usage("game:gold <amount>"),
-    |world, cmd| {
-      let amount: u32 = cmd.arg(0)?;
-      world.resource_mut::<Gold>().0 += amount;
-      cmd.print(format!("{amount} gold added"));
-      Ok(())
-    },
-  )
-  .remove_console_command("system:version") // a built-in the game does not want
-  .start_scene(Menu)
-  .build()
-  .run()?;
+fn main() -> EngineResult<()> {
+  EngineBuilder::new()
+    .insert_resource(Gold::default())
+    .console_command(
+      CommandSpec::new("game:gold", "Add gold").usage("game:gold <amount>"),
+      |world, cmd| {
+        let amount: u32 = cmd.arg(0)?;
+        world.resource_mut::<Gold>().0 += amount;
+        cmd.print(format!("{amount} gold added"));
+        Ok(())
+      },
+    )
+    .remove_console_command("system:version") // a built-in the game does not want
+    .start_scene(Menu)
+    .build()
+    .run()
+}
 ```
 
 - A builder command named like a built-in replaces the built-in, and a later `console_command` of the same name replaces an earlier one.

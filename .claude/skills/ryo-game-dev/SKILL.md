@@ -2,7 +2,7 @@
 name: ryo-game-dev
 description: Building games with Ryo2D - scenes, entities, queries, systems, resources, messages, time and input, logging (info!, warn!, warn_once! and the log file), a scene's console commands, and headless tests.
 metadata:
-  version: 2.14.0
+  version: 2.15.0
 ---
 
 # Ryo2D Game Developer
@@ -101,16 +101,17 @@ impl Scene for Level {
   }
 }
 
-fn main() {
+fn main() -> EngineResult<()> {
   // Resolution, vsync and fps come from Ryo.toml
   EngineBuilder::new()
     .title("My Game")
     .start_scene(Level::default())
     .build()
     .run()
-    .unwrap();
 }
 ```
+
+`run` returns when the game quits or the window closes. If something ended the run instead (a `Ryo.toml` that cannot be read or is not TOML, the window, the GPU), `run` returns that failure and `main` prints it with its causes (`Error: Ryo.toml is not valid TOML: ` and the parser's line, column and reason) and exits with code 1; the log has the same line. A broken `Ryo.toml` stops the game before its window opens, so it never runs on defaults the project did not mean.
 
 ## The Scene Trait
 

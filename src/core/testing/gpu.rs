@@ -6,23 +6,29 @@
 use std::sync::{Arc, OnceLock};
 
 use super::HeadlessError;
+use crate::core::graphics::GpuError;
 
 type Gpu = (Arc<wgpu::Device>, Arc<wgpu::Queue>);
 
-static SHARED: OnceLock<Option<Gpu>> = OnceLock::new();
+static SHARED: OnceLock<Result<Gpu, GpuError>> = OnceLock::new();
 
 /// The process-wide headless device and queue, created on first use.
 ///
 /// Returns [`HeadlessError::NoGpu`] when the machine has no usable adapter.
 pub fn shared_gpu() -> Result<Gpu, HeadlessError> {
+  shared_device().map_err(|_| HeadlessError::NoGpu)
+}
+
+/// [`shared_gpu`], keeping wgpu's reason when there is no device
+pub(crate) fn shared_device() -> Result<Gpu, GpuError> {
   SHARED
     .get_or_init(|| pollster::block_on(create()))
     .as_ref()
     .map(|(device, queue)| (Arc::clone(device), Arc::clone(queue)))
-    .ok_or(HeadlessError::NoGpu)
+    .map_err(Clone::clone)
 }
 
-async fn create() -> Option<Gpu> {
+async fn create() -> Result<Gpu, GpuError> {
   let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
   descriptor.backends = wgpu::Backends::all();
   let instance = wgpu::Instance::new(descriptor);
@@ -34,7 +40,7 @@ async fn create() -> Option<Gpu> {
       apply_limit_buckets: false,
     })
     .await
-    .ok()?;
+    .map_err(|error| GpuError::NoAdapter(Arc::new(error)))?;
   // Timestamps where the adapter has them, for the benches' GPU times
   let features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
   let (device, queue) = adapter
@@ -47,6 +53,6 @@ async fn create() -> Option<Gpu> {
       trace: wgpu::Trace::Off,
     })
     .await
-    .ok()?;
-  Some((Arc::new(device), Arc::new(queue)))
+    .map_err(|error| GpuError::RequestDevice(Arc::new(error)))?;
+  Ok((Arc::new(device), Arc::new(queue)))
 }

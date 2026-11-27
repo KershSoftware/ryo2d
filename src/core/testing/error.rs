@@ -1,6 +1,7 @@
 //! Why a headless engine could not start, step or give its frame
 
 use crate::core::capture::CaptureError;
+use crate::core::config::ProjectError;
 use crate::core::graphics::GpuError;
 
 /// Errors from running the engine headless (`ryo2d::testing`)
@@ -26,4 +27,8 @@ pub enum HeadlessError {
   /// Reading a frame back failed
   #[error(transparent)]
   Capture(#[from] CaptureError),
+
+  /// The project's Ryo.toml could not be used
+  #[error(transparent)]
+  Project(#[from] ProjectError),
 }

@@ -38,7 +38,7 @@ use crate::core::ecs::propagate::propagate_transforms;
 use crate::core::ecs::{
   FallbackErrorHandler, IntoScheduleConfigs, Message, Mut, Resource, ScheduleSystem, World,
 };
-use crate::core::error::{EngineError, EngineResult};
+use crate::core::error::{EngineError, EngineResult, ErrorReport};
 use crate::core::gameplay::register_gameplay_systems;
 use crate::core::graphics::camera_mut::{
   camera_shake_system, camera_view_system, spawn_main_camera,
@@ -375,8 +375,9 @@ pub struct Engine {
   slow_frame: slow_frame::SlowFrameHold,
   surface_needs_reconfigure: bool,
   scale_factor: f64,
-  // Why the window's GPU setup failed, returned from `run`
-  startup_error: Option<crate::core::graphics::GpuError>,
+  /// The first failure of the run (a project file that could not be used,
+  /// the window, the GPU), returned from `run`
+  exit_error: Option<EngineError>,
   // Delivers the web's asynchronous GPU setup and save store to the event loop
   #[cfg(target_arch = "wasm32")]
   proxy: Option<EventLoopProxy<EngineEvent>>,
@@ -440,13 +441,6 @@ pub(crate) enum FrameOutcome {
   /// The scene or console asked to quit; nothing was rendered
   Quit,
   /// Rendering failed fatally
-  #[cfg_attr(
-    target_arch = "wasm32",
-    expect(
-      dead_code,
-      reason = "only the native offscreen run and headless harness read the error"
-    )
-  )]
   Fatal(crate::core::graphics::GpuError),
 }
 
@@ -677,6 +671,7 @@ impl Engine {
       settings_writer,
       saves,
       memory_saves,
+      project_error,
     } = resolved;
 
     // The log is installed before anything logs; another `log` logger set
@@ -688,14 +683,17 @@ impl Engine {
     }
 
     let initial_size = (config.width, config.height);
+    // A project that could not be used keeps nothing on disk, as headless
+    // runs do: the run ends before its first frame
+    let keeps_files = !headless && project_error.is_none();
     #[cfg(not(target_arch = "wasm32"))]
     let log_folder = workspace
       .as_ref()
-      .filter(|_| !headless)
+      .filter(|_| keeps_files)
       .map(crate::core::config::Workspace::save_location);
 
     // Tell players and developers where settings and saves are kept
-    if !headless && let Some(workspace) = &workspace {
+    if keeps_files && let Some(workspace) = &workspace {
       log::info!("Save data: {}", workspace.save_location().display());
     }
 
@@ -852,7 +850,7 @@ impl Engine {
     });
     register_engine_systems(&mut schedules);
 
-    Engine {
+    let mut engine = Engine {
       config,
       window: None,
       renderer: None,
@@ -950,7 +948,7 @@ impl Engine {
       slow_frame: slow_frame::SlowFrameHold::default(),
       surface_needs_reconfigure: false,
       scale_factor: 1.0,
-      startup_error: None,
+      exit_error: None,
       #[cfg(target_arch = "wasm32")]
       proxy: None,
       #[cfg(target_arch = "wasm32")]
@@ -975,18 +973,33 @@ impl Engine {
       #[cfg(target_arch = "wasm32")]
       store_name,
       memory_saves,
+    };
+    if let Some(error) = project_error {
+      engine.fail(error.into());
     }
+    engine
   }
 
   // =============================================================================
   // Main Loop
   // =============================================================================
 
-  /// Run the engine
+  /// Run the engine until the game quits or the window closes.
+  ///
+  /// Returns the failure that ended the run: a Ryo.toml that could not be
+  /// used (before any window opens), the window or event loop, or the GPU.
+  /// The failure is also written to the log once, with its causes. On the
+  /// web the browser takes the loop and this returns at once, so only a
+  /// failure found before then is returned; a later one is logged.
   ///
   /// With `RYO_HEADLESS=1` in a dev build this renders offscreen instead of
   /// opening a window (see [`capture`](crate::core::capture)).
   pub fn run(mut self) -> EngineResult<()> {
+    // A project that could not be used stops the run before it starts
+    if self.exit_error.is_some() {
+      return self.finish_run();
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     if self.offscreen_run {
       return self.run_offscreen();
@@ -1005,9 +1018,13 @@ impl Engine {
       frame_rate_summary(self.vsync, self.config.target_fps)
     );
 
-    let event_loop = EventLoop::<EngineEvent>::with_user_event()
-      .build()
-      .map_err(|e| EngineError::Window(format!("{}", e)))?;
+    let event_loop = match EventLoop::<EngineEvent>::with_user_event().build() {
+      Ok(event_loop) => event_loop,
+      Err(error) => {
+        self.fail(EngineError::EventLoop(error));
+        return self.finish_run();
+      }
+    };
 
     // The browser owns the loop: hand the engine to it and return
     #[cfg(target_arch = "wasm32")]
@@ -1020,17 +1037,53 @@ impl Engine {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-      let ran = event_loop
-        .run_app(&mut self)
-        .map_err(|e| EngineError::Window(format!("Event loop error: {}", e)));
+      if let Err(error) = event_loop.run_app(&mut self) {
+        self.fail(EngineError::EventLoop(error));
+      }
       // Lines logged after the loop's last event reach the file too
       crate::core::logging::flush_log_file();
-      ran?;
-      match self.startup_error.take() {
-        Some(error) => Err(EngineError::Gpu(error)),
-        None => Ok(()),
+      self.finish_run()
+    }
+  }
+
+  /// Keeps the first failure of the run and writes its report to the log
+  /// once; a failure after the first is dropped (the run is already ending)
+  pub(crate) fn fail(&mut self, error: EngineError) {
+    if self.exit_error.is_some() {
+      return;
+    }
+    crate::core::logging::in_scope(self.log_scope, || log::error!("{}", error.report()));
+    self.exit_error = Some(error);
+  }
+
+  /// Whether `outcome` ends the run; a fatal one is kept with [`fail`](Self::fail)
+  pub(crate) fn ends_run(&mut self, outcome: FrameOutcome) -> bool {
+    match outcome {
+      FrameOutcome::Presented | FrameOutcome::Skipped => false,
+      FrameOutcome::Quit => true,
+      FrameOutcome::Fatal(error) => {
+        self.fail(error.into());
+        true
       }
     }
+  }
+
+  /// The kept failure, taken, when it is a project that could not be used
+  /// (`HeadlessEngine`, which reports it in place of a run)
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) fn project_failure(&mut self) -> Option<crate::core::config::ProjectError> {
+    match self.exit_error.take()? {
+      EngineError::Project(error) => Some(error),
+      other => {
+        self.exit_error = Some(other);
+        None
+      }
+    }
+  }
+
+  /// What `run` returns once the loop has ended: the kept failure, if any
+  pub(crate) fn finish_run(&mut self) -> EngineResult<()> {
+    self.exit_error.take().map_or(Ok(()), Err)
   }
 
   /// A windowed native engine keeps the log in its save folder and writes a
@@ -1092,8 +1145,13 @@ impl Engine {
   /// asset's load) gets the wall time a windowed run would give it.
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn run_offscreen_frames(&mut self) -> EngineResult<bool> {
-    let (device, queue) =
-      crate::core::testing::shared_gpu().map_err(|e| EngineError::Render(e.to_string()))?;
+    let (device, queue) = match crate::core::testing::shared_device() {
+      Ok(gpu) => gpu,
+      Err(error) => {
+        self.fail(error.into());
+        return self.finish_run().map(|()| false);
+      }
+    };
     let mapping = ScreenMapping::new(self.config.presentation, self.game_size(), 1.0);
     self.init_gpu(
       WgpuRenderer::new_offscreen_mapped(
@@ -1106,22 +1164,13 @@ impl Engine {
     );
 
     let dt = self.fixed_timestep();
-    let mut fatal = None;
     loop {
       let started = std::time::Instant::now();
       let outcome = self.frame(Some(dt));
       self.apply_headless_requests();
       let reports = self.capture.poll_writes();
       self.report_captures(reports);
-      match outcome {
-        FrameOutcome::Quit => break,
-        FrameOutcome::Fatal(error) => {
-          fatal = Some(error);
-          break;
-        }
-        FrameOutcome::Presented | FrameOutcome::Skipped => {}
-      }
-      if self.capture.exit_requested() {
+      if self.ends_run(outcome) || self.capture.exit_requested() {
         break;
       }
       if let Some(rest) = self
@@ -1138,9 +1187,7 @@ impl Engine {
     self.flush_saves();
     let reports = self.capture.finish();
     self.report_captures(reports);
-    if let Some(error) = fatal {
-      return Err(EngineError::Gpu(error));
-    }
+    self.finish_run()?;
     Ok(self.capture.exit_with_failure())
   }
 
@@ -1768,6 +1815,11 @@ pub struct EngineBuilder {
   project_file: ProjectFile,
   /// The game's settings sections, registered as `game_settings` is called
   sections: SectionRegistry,
+  /// Why the project discovery found could not be used, kept for `run`
+  project_error: Option<crate::core::config::ProjectError>,
+  /// What a test has discovery find, in place of `Workspace::discover`
+  #[cfg(test)]
+  discovered: Option<Result<crate::core::config::Workspace, crate::core::config::ProjectError>>,
 }
 
 impl EngineBuilder {
@@ -1791,6 +1843,9 @@ impl EngineBuilder {
       memory_saves: None,
       project_file: ProjectFile::none(),
       sections: SectionRegistry::default(),
+      project_error: None,
+      #[cfg(test)]
+      discovered: None,
     }
   }
 
@@ -2317,8 +2372,37 @@ impl EngineBuilder {
     if !headless {
       crate::core::config::save_location::enter_bundle_dir();
     }
-    let workspace = crate::core::config::Workspace::discover().ok();
-    self.resolve_in(workspace.as_ref(), headless)
+    self.resolve_discovered(headless)
+  }
+
+  /// [`resolve`](Self::resolve) against the project discovery finds. A
+  /// project that could not be used resolves with no project files, and
+  /// the error is kept for `run` to return.
+  fn resolve_discovered(mut self, headless: bool) -> ResolvedBuild {
+    #[cfg(test)]
+    let found = self
+      .discovered
+      .take()
+      .unwrap_or_else(crate::core::config::Workspace::discover);
+    #[cfg(not(test))]
+    let found = crate::core::config::Workspace::discover();
+    match found {
+      Ok(workspace) => self.resolve_in(Some(&workspace), headless),
+      Err(error) => {
+        self.project_error = Some(error);
+        self.resolve_in(None, headless)
+      }
+    }
+  }
+
+  /// Have discovery find `found` instead of looking from the working folder
+  #[cfg(test)]
+  pub(crate) fn discovered(
+    mut self,
+    found: Result<crate::core::config::Workspace, crate::core::config::ProjectError>,
+  ) -> Self {
+    self.discovered = Some(found);
+    self
   }
 
   /// [`resolve`](Self::resolve) against an explicit workspace (`None` = no project files).
@@ -2326,7 +2410,11 @@ impl EngineBuilder {
   /// Order: engine defaults → embedded values (release) or Ryo.toml (dev) →
   /// builder calls, the game's defaults → the player's settings file over the
   /// settings the `with_user_preferences` filters keep, read through the save
-  /// storage (a headless build's memory store, never the disk).
+  /// storage (a headless build's memory store, never the disk). A project
+  /// that could not be used (discovery's error, or the compiled-in file's)
+  /// is kept for `run`, and its saves and settings stay in memory too, as
+  /// headless ones do, so nothing is written under the defaults it fell
+  /// back to.
   fn resolve_in(
     self,
     workspace: Option<&crate::core::config::Workspace>,
@@ -2340,10 +2428,14 @@ impl EngineBuilder {
       .initial_scene
       .expect("EngineBuilder requires a scene - call .start_scene() before .build()");
 
+    let mut project_error = self.project_error;
     let embedded = ProjectLayer::from_embedded(compiled_embedded_value);
     let on_disk = workspace.filter(|ws| ws.has_config_file());
     let file = if embedded.is_none() && on_disk.is_none() {
-      self.project_file.read()
+      self.project_file.read().unwrap_or_else(|error| {
+        project_error.get_or_insert(error);
+        None
+      })
     } else {
       None
     };
@@ -2391,10 +2483,11 @@ impl EngineBuilder {
       cfg!(target_arch = "wasm32"),
     );
 
-    // Headless saves and settings stay in memory, never on disk
+    // Headless saves and settings stay in memory, never on disk, and so do
+    // those of a project that could not be used
     let memory_saves = self
       .memory_saves
-      .or_else(|| headless.then(MemorySaves::new));
+      .or_else(|| (headless || project_error.is_some()).then(MemorySaves::new));
     let saves = SaveService::new(self.save_versions);
     if let Some(storage) = save_storage(memory_saves.as_ref(), workspace) {
       saves.set_storage(storage);
@@ -2462,6 +2555,7 @@ impl EngineBuilder {
         .unwrap_or(cfg!(debug_assertions) && !headless),
       saves,
       memory_saves,
+      project_error,
     }
   }
 }
@@ -2577,6 +2671,8 @@ struct ResolvedBuild {
   /// The store a headless engine (or a builder's `memory_saves`) keeps its
   /// saves and settings in
   memory_saves: Option<MemorySaves>,
+  /// Why the project could not be used, for `run` to return
+  project_error: Option<crate::core::config::ProjectError>,
 }
 
 impl Default for EngineBuilder {

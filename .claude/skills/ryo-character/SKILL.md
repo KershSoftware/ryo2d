@@ -2,7 +2,7 @@
 name: ryo-character
 description: Characters - the character controller, platformer and top-down movement presets, MoveIntent and the movement actions, one-way platforms, triggers with pickups, kill zones, checkpoints and respawns, tile colliders and knockback.
 metadata:
-  version: 1.7.0
+  version: 1.8.0
 ---
 
 # Ryo2D Characters
@@ -504,7 +504,7 @@ impl Scene for Dungeon {
   }
 }
 
-fn main() {
+fn main() -> EngineResult<()> {
   EngineBuilder::new()
     .title("Dungeon")
     // Characters never get gravity; this keeps the crate on the floor plan too
@@ -512,7 +512,6 @@ fn main() {
     .start_scene(Dungeon::default())
     .build()
     .run()
-    .unwrap();
 }
 ```
 

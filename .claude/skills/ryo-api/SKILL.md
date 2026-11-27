@@ -1645,7 +1645,7 @@ A screen written in a `.ui.ron` file loads into the same `UiNode`. The guide is 
 
 | Type | Variants | Alias |
 |---|---|---|
-| `EngineError` | `Window(String)`, `Render(String)`, `Project(ProjectError)`, `Gpu(GpuError)` | `EngineResult<T>` |
+| `EngineError` | `EventLoop(winit::error::EventLoopError)`, `Window(winit::error::OsError)` (each the winit error as its source), `Gpu(GpuError)`, `Project(ProjectError)`; `#[non_exhaustive]`; its `Debug` is its report | `EngineResult<T>` |
 | `ProjectError` | `CurrentDir(io::Error)`, `Read { path, source: io::Error }`, `Parse { path, source: toml::de::Error }`, `SaveFolder { path, source: io::Error }` (from `Workspace`'s readers and `save_data_dir`; a folder with no `Ryo.toml` gives the defaults, and a wrong value or unknown key only warns) | |
 | `GpuError` | `NoAdapter`, `RequestDevice`, `CreateSurface` (each with wgpu's error as its source), `NoSurfaceFormat`, `DeviceLost { reason: wgpu::DeviceLostReason, message: String }`, `Fault` (an uncaught wgpu error, its source), `Surface` (the surface's validation error); `Clone`, `#[non_exhaustive]` | |
 | `AssetError` | `NotFound`, `Io`, `Decode`, `NoLoader`, `Dependency`, `Cycle`, `InvalidPath` (see [Assets](#assets)); shared as `Arc<AssetError>` | |
@@ -1659,6 +1659,20 @@ A screen written in a `.ui.ron` file loads into the same `UiNode`. The guide is 
 | `ReplicationError` | `SerializationError`, `DeserializationError` (`String`), `TypeMismatch { expected, found }`, `UnknownComponent(ComponentTypeId)`, `EntityNotFound(u64)` | `ReplicationResult<T>` |
 
 All are `thiserror` enums (`Display`, `Error`); `GpuError` and `ProjectError` convert into `EngineError` with `?`.
+
+`Engine::run` returns the first failure of the run, which it has also logged once with its causes: a Ryo.toml that cannot be read or is not TOML (the compiled-in `ryo2d::project!()` one too), returned before any window opens; the window or event loop; the GPU at start-up or a fatal frame (a lost device, an uncaught wgpu error). Quitting or closing the window is `Ok(())`. On the web `run` returns at once, so only a project error comes back; later failures are logged. A game's `main` returns it, and Rust prints `Error: ` and the `Debug`, which is the report, then exits with code 1:
+
+<!-- with: struct GameScene; impl Scene for GameScene {} -->
+```rust
+fn main() -> EngineResult<()> {
+  EngineBuilder::new()
+    .resolution(1280, 720)
+    .fixed_hz(60)
+    .start_scene(GameScene)
+    .build()
+    .run()
+}
+```
 
 `ErrorReport` (in the prelude, implemented for every `std::error::Error` and `dyn Error`, and callable on a `Box<dyn Error>` through the box): `report() -> String` is the error's message and each cause's, joined with `": "` (`outer: inner: innermost`). `Display` gives only the first part, and the reason is usually in the causes, so a log line or a message the player reads uses `error.report()`, not `{error}`. `AssetError::report` and the CLI's `CliError::report` give the same text.
 
@@ -1771,7 +1785,7 @@ See the `ryo-procgen` skill and `crates/ryo2d-procgen/AGENTS.md`, `crates/ryo2d-
 | `press_pad_n(pad: u8, GamepadButton)` / `release_pad_n` / `tap_pad_n`, `set_stick_n(pad, Stick, x, y)`, `set_trigger_n(pad, Trigger, value)`, `connect_pad_n(pad)`, `disconnect_pad_n(pad)` | numbered virtual pads 0 to 3; a disconnected pad releases what it held and gets its `PadId` back on reconnecting |
 | `ui_focused() -> Option<UiId>`, `ui_focusables() -> Vec<(UiId, Rect)>`, `focus_ui(UiId)` | the focus the last step resolved; what the D-pad can land on in the top scene (focusable, enabled, shown, in a scope, not `nav_skip`, inside the innermost trap; rects in UI units); a focus request for the next step |
 | `StepOutcome` | `Running` \| `Quit` |
-| `HeadlessError` | `NoGpu` \| `Resolution { width, height, max }` \| `NoFrame` (no frame presented yet) \| `Gpu(GpuError)` \| `Capture(CaptureError)` |
+| `HeadlessError` | `NoGpu` \| `Resolution { width, height, max }` \| `NoFrame` (no frame presented yet) \| `Gpu(GpuError)` \| `Capture(CaptureError)` \| `Project(ProjectError)` (a Ryo.toml that could not be used; `new_or_skip` skips only for `NoGpu`) |
 | `shared_gpu()` | one GPU device shared across tests |
 | `ryo2d::testing::capture_log() -> LogCapture`, `capture_log_bounded(limit: usize) -> LogCapture` | free functions: collect the records logged on this thread, and by the threads of an engine, world or asset server built after it, until it drops (open it first; other tests' records never reach it); its records skip the terminal, and are printed if the test fails. `_bounded` keeps the newest `limit` (for a flood). Drop it on the thread that opened it |
 | `LogCapture` | `records() -> Vec<LogRecord>`, `count(ryo2d::logging::Level) -> usize` (exactly that level), `warnings() -> Vec<String>`, `warnings_and_errors() -> Vec<String>`, `containing(&str) -> usize`, `containing_all(&[&str]) -> usize`, `from_target(prefix: &str) -> Vec<LogRecord>` (the target or under it, by whole `::` segments: `game` takes `game::menu`, not `gamepad`), `seen() -> u64` (every record, those a bounded capture dropped too), `scope() -> u64` |

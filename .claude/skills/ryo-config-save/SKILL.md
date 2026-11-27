@@ -109,6 +109,7 @@ difficulty = "normal"
 | `[env]` | No | `config.env_str/env_bool/env_int/env_float(key)`, `has_env` |
 
 - A key that a known section (`[project]`, `[paths]`, `[system]`, `[debug]`, `[release]`, `[tilemap]`) does not have warns once at startup, naming the nearest known key. A value of the wrong type warns and is ignored. `[env]` and the game's own sections are free-form.
+- A `Ryo.toml` that cannot be read or is not TOML stops the game: `Engine::run` returns `EngineError::Project(ProjectError)` before any window opens (logged once with its causes), and a `main` that returns `EngineResult<()>` prints it and exits with code 1. Until then nothing is written to disk: no save folder, `system.json` or log file is made under the defaults the engine fell back to.
 - `audio_buffer_frames`, `resolution`, `pixel_art` and the background settings are the project's only: the player does not keep them.
 - `[debug]` holds the developer tools' switches, for a build with the tools (`cargo run`, `ryo2d dev`, `ryo2d build --dev-tools`). Unset, `console` and `dev_window_keys` are on and the rest off. A game built with plain `ryo2d build` has no tools and ignores the section (without a warning), but for `disable_debug_keys`, which still turns F5 off.
 
@@ -125,7 +126,7 @@ EngineBuilder::new()
   .run()
 ```
 
-- `project!()` reads `Ryo.toml`, else `ryo.toml`, beside the crate's `Cargo.toml`; `project!("config/Game.toml")` names another path from there. Cargo rebuilds when the file changes. With no file it gives none, and the game runs on the engine's and the builder's values.
+- `project!()` reads `Ryo.toml`, else `ryo.toml`, beside the crate's `Cargo.toml`; `project!("config/Game.toml")` names another path from there. Cargo rebuilds when the file changes. With no file it gives none, and the game runs on the engine's and the builder's values. A file that is not TOML stops the game as a broken `Ryo.toml` on disk does (`run` returns `ProjectError::Parse`, naming `Ryo.toml`), on the web too, where `run` returns it before handing the loop to the browser.
 - The engine uses it only where it finds no project of its own: on the web, or natively when no Ryo.toml is in the working directory or above. Its values resolve as a `ryo2d build` of the same file would. A release build's embedded values, and a Ryo.toml on disk, come first, so the call is harmless natively.
 - It also names the web's save store: `[release] save_folder`, else `[project] name`, else the window title (warned once, since every game on one site would share that store). The name is permanent once the game ships: changing it loses the players' web saves.
 
