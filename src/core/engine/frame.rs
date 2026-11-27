@@ -1456,7 +1456,7 @@ mod tests {
     #[derive(Resource)]
     struct Dropped(AssetId<Image>);
 
-    /// Holds an image it made, and leaves at once through a fade
+    /// Holds an image it made, and leaves through a short fade
     #[derive(Default)]
     struct Leaving {
       image: Option<Handle<Image>>,
@@ -1472,10 +1472,12 @@ mod tests {
         if std::mem::replace(&mut self.left, true) {
           return SceneAction::Continue;
         }
-        // The switch happens in the next frame's transition, in `PreUpdate`
+        // The switch happens in the next frame's transition, in `PreUpdate`:
+        // the fade's 1 ms out is over in the next frame's step (a fade of no
+        // length would switch at once)
         SceneAction::SwitchWith(
           Box::new(Entering::default()),
-          Transition::fade(Duration::ZERO),
+          Transition::fade(Duration::from_millis(1)),
         )
       }
     }

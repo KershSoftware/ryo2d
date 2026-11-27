@@ -1,6 +1,7 @@
 //! The engine's phases and the schedules behind them.
 
 use std::any::TypeId;
+use std::cmp::Ordering;
 use std::panic::Location;
 
 use crate::core::ecs::kernel::{
@@ -50,112 +51,110 @@ impl Phase {
   ];
 }
 
-/// Order inside `FixedUpdate`.
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum FixedSet {
-  /// Remember where everything was, for interpolation
-  Snapshot,
-  /// Animation, tweens, squash and stretch
-  Juice,
-  /// The scene's `update`
-  Scene,
-  /// The scenes' fixed systems, and builder systems that name no other place
-  Game,
-  /// Trigger behaviours, tile collider rebuilds, movement input, knockback
-  /// and the movement presets
-  Movement,
-  /// The physics step: one system running physics' own schedule
-  Physics,
-  /// Transform propagation
-  Transforms,
-  /// Skeleton animation and pose (after propagation, so a skeleton stands
-  /// where its entity does)
-  Skeletons,
-  /// The particle step: emitters spawn, and their particles move and die
-  /// (after propagation and floors, so an emitter spawned this step emits
-  /// from where it stands)
-  Particles,
-  /// Trail point recording
-  Trails,
+/// Declares one of the engine's set enums together with its `ALL` list and
+/// its sets' names, so the enum and the list are written once and cannot
+/// differ: the scene check (`engine_sets`) is built from the lists.
+macro_rules! engine_set_enum {
+  (
+    $(#[$meta:meta])*
+    $vis:vis enum $name:ident {
+      $($(#[$variant_meta:meta])* $variant:ident,)*
+    }
+  ) => {
+    $(#[$meta])*
+    $vis enum $name {
+      $($(#[$variant_meta])* $variant,)*
+    }
+
+    impl $name {
+      /// Every set, in declaration order.
+      pub(crate) const ALL: [$name; [$(stringify!($variant)),*].len()] = [$($name::$variant),*];
+
+      /// The set's name, as an error names it.
+      pub(crate) fn name(self) -> &'static str {
+        match self {
+          $($name::$variant => concat!(stringify!($name), "::", stringify!($variant)),)*
+        }
+      }
+    }
+  };
 }
 
-/// Order inside `Update`.
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum UpdateSet {
-  /// The scenes' per-frame systems, and builder systems that name no other place
-  Game,
+engine_set_enum! {
+  /// Order inside `FixedUpdate`.
+  #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+  pub enum FixedSet {
+    /// Remember where everything was, for interpolation
+    Snapshot,
+    /// Animation, tweens, squash and stretch
+    Juice,
+    /// The scene's `update`
+    Scene,
+    /// The scenes' fixed systems, and builder systems that name no other place
+    Game,
+    /// Trigger behaviours, tile collider rebuilds, movement input, knockback
+    /// and the movement presets
+    Movement,
+    /// The physics step: one system running physics' own schedule
+    Physics,
+    /// Transform propagation
+    Transforms,
+    /// Skeleton animation and pose (after propagation, so a skeleton stands
+    /// where its entity does)
+    Skeletons,
+    /// The particle step: emitters spawn, and their particles move and die
+    /// (after propagation and floors, so an emitter spawned this step emits
+    /// from where it stands)
+    Particles,
+    /// Trail point recording
+    Trails,
+  }
 }
 
-/// Order inside `PostUpdate`.
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PostUpdateSet {
-  /// Transform propagation for per-frame changes
-  Transforms,
-  /// Camera shake and follow, in real time
-  Camera,
-  /// Anything that prepares render data
-  Extract,
+engine_set_enum! {
+  /// Order inside `Update`.
+  #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+  pub enum UpdateSet {
+    /// The scenes' per-frame systems, and builder systems that name no other place
+    Game,
+  }
 }
 
-// Each set enum lists itself and names each set through an exhaustive match,
-// so a new set is a compile error beside its list. The scene check
-// (`engine_sets`) is built from the lists.
+engine_set_enum! {
+  /// Order inside `PostUpdate`.
+  #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+  pub enum PostUpdateSet {
+    /// Transform propagation for per-frame changes
+    Transforms,
+    /// Camera shake and follow, in real time
+    Camera,
+    /// Anything that prepares render data
+    Extract,
+  }
+}
 
 impl FixedSet {
-  pub(crate) const ALL: [FixedSet; 10] = [
-    FixedSet::Snapshot,
-    FixedSet::Juice,
-    FixedSet::Scene,
-    FixedSet::Game,
-    FixedSet::Movement,
-    FixedSet::Physics,
-    FixedSet::Transforms,
-    FixedSet::Skeletons,
-    FixedSet::Particles,
-    FixedSet::Trails,
-  ];
-
-  /// The set's name, as an error names it.
-  pub(crate) fn name(self) -> &'static str {
+  /// Where the set runs against `Game`, where scene systems run. An
+  /// exhaustive match, so a new set must be placed here.
+  fn against_game(self) -> Ordering {
     match self {
-      FixedSet::Snapshot => "FixedSet::Snapshot",
-      FixedSet::Juice => "FixedSet::Juice",
-      FixedSet::Scene => "FixedSet::Scene",
-      FixedSet::Game => "FixedSet::Game",
-      FixedSet::Movement => "FixedSet::Movement",
-      FixedSet::Physics => "FixedSet::Physics",
-      FixedSet::Transforms => "FixedSet::Transforms",
-      FixedSet::Skeletons => "FixedSet::Skeletons",
-      FixedSet::Particles => "FixedSet::Particles",
-      FixedSet::Trails => "FixedSet::Trails",
+      FixedSet::Snapshot | FixedSet::Juice | FixedSet::Scene => Ordering::Less,
+      FixedSet::Game => Ordering::Equal,
+      FixedSet::Movement
+      | FixedSet::Physics
+      | FixedSet::Transforms
+      | FixedSet::Skeletons
+      | FixedSet::Particles
+      | FixedSet::Trails => Ordering::Greater,
     }
   }
 }
 
 impl UpdateSet {
-  pub(crate) const ALL: [UpdateSet; 1] = [UpdateSet::Game];
-
-  /// The set's name, as an error names it.
-  pub(crate) fn name(self) -> &'static str {
+  /// Where the set runs against `Game`, where scene systems run.
+  fn against_game(self) -> Ordering {
     match self {
-      UpdateSet::Game => "UpdateSet::Game",
-    }
-  }
-}
-
-impl PostUpdateSet {
-  pub(crate) const ALL: [PostUpdateSet; 3] = [
-    PostUpdateSet::Transforms,
-    PostUpdateSet::Camera,
-    PostUpdateSet::Extract,
-  ];
-
-  /// The set's name, as an error names it.
-  pub(crate) fn name(self) -> &'static str {
-    match self {
-      PostUpdateSet::Transforms => "PostUpdateSet::Transforms",
-      PostUpdateSet::Camera => "PostUpdateSet::Camera",
-      PostUpdateSet::Extract => "PostUpdateSet::Extract",
+      UpdateSet::Game => Ordering::Equal,
     }
   }
 }
@@ -403,23 +402,25 @@ fn engine_sets() -> impl Iterator<Item = (InternedSystemSet, &'static str)> {
 /// Whether a scene's systems in `phase`, which run in the phase's `Game`
 /// set, really are `placement` the engine's `set`.
 fn holds(phase: Phase, placement: Placement, set: InternedSystemSet) -> bool {
-  let any = |sets: &[FixedSet]| sets.iter().any(|fixed| fixed.intern() == set);
-  match (phase, placement) {
-    (Phase::FixedUpdate, Placement::In) => set == FixedSet::Game.intern(),
-    (Phase::FixedUpdate, Placement::After) => {
-      any(&[FixedSet::Snapshot, FixedSet::Juice, FixedSet::Scene])
-    }
-    (Phase::FixedUpdate, Placement::Before) => any(&[
-      FixedSet::Movement,
-      FixedSet::Physics,
-      FixedSet::Transforms,
-      FixedSet::Skeletons,
-      FixedSet::Particles,
-      FixedSet::Trails,
-    ]),
-    (Phase::Update, Placement::In) => set == UpdateSet::Game.intern(),
-    _ => false,
-  }
+  let against_game = match phase {
+    Phase::FixedUpdate => FixedSet::ALL
+      .into_iter()
+      .find(|fixed| fixed.intern() == set)
+      .map(FixedSet::against_game),
+    Phase::Update => UpdateSet::ALL
+      .into_iter()
+      .find(|update| update.intern() == set)
+      .map(UpdateSet::against_game),
+    _ => None,
+  };
+  // The scene's systems are in `Game`: after the sets before it, before the
+  // sets after it
+  matches!(
+    (placement, against_game),
+    (Placement::In, Some(Ordering::Equal))
+      | (Placement::After, Some(Ordering::Less))
+      | (Placement::Before, Some(Ordering::Greater))
+  )
 }
 
 /// The first of the engine's sets that `members` name in a way that does not
@@ -427,7 +428,7 @@ fn holds(phase: Phase, placement: Placement, set: InternedSystemSet) -> bool {
 fn misplaced(graph: &ScheduleGraph, phase: Phase, members: &[NodeId]) -> Option<&'static str> {
   let hierarchy = graph.hierarchy().graph();
   let dependency = graph.dependency().graph();
-  engine_sets().into_iter().find_map(|(set, name)| {
+  engine_sets().find_map(|(set, name)| {
     let set_node = NodeId::Set(graph.system_sets.get_key(set)?);
     let names = |&member: &NodeId, placement| match placement {
       Placement::In => hierarchy.contains_edge(set_node, member),
@@ -823,6 +824,36 @@ mod tests {
     }
     for set in PostUpdateSet::ALL {
       assert!(knows(set.intern(), set.name()), "{set:?}");
+    }
+  }
+
+  #[test]
+  fn every_fixed_set_is_placed_as_the_frame_runs_it() {
+    let mut world = World::new();
+    world.init_resource::<Log>();
+    let mut s = EngineSchedules::new();
+    for set in FixedSet::ALL {
+      s.add_systems(Phase::FixedUpdate, push(set.name()).in_set(set));
+    }
+    s.run(Phase::FixedUpdate, &mut world);
+    let ran = log(&world);
+    let at = |set: FixedSet| ran.iter().position(|name| *name == set.name());
+    let game = at(FixedSet::Game);
+    for set in FixedSet::ALL {
+      let place = at(set).zip(game).map(|(set, game)| set.cmp(&game));
+      assert_eq!(place, Some(set.against_game()), "{set:?} in {ran:?}");
+      let scene_in = holds(Phase::FixedUpdate, Placement::In, set.intern());
+      let scene_after = holds(Phase::FixedUpdate, Placement::After, set.intern());
+      let scene_before = holds(Phase::FixedUpdate, Placement::Before, set.intern());
+      assert_eq!(
+        (scene_in, scene_after, scene_before),
+        (
+          place == Some(Ordering::Equal),
+          place == Some(Ordering::Less),
+          place == Some(Ordering::Greater)
+        ),
+        "{set:?}"
+      );
     }
   }
 }

@@ -217,6 +217,13 @@ impl Transition {
       Transition::Slide { duration, .. } => *duration,
     }
   }
+
+  /// Whether the transition takes no time: `None`, or a fade or slide of
+  /// zero length. A scene change with one happens at once, as the plain
+  /// change does.
+  pub fn takes_no_time(&self) -> bool {
+    self.duration().is_zero()
+  }
 }
 
 /// Direction for slide transitions.

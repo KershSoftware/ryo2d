@@ -434,18 +434,20 @@ impl SceneManager {
         self.reset(scene, world);
         true
       }
-      // A change with no transition is the plain change
-      SceneAction::PushWith(scene, Transition::None) => {
+      // A change with a transition that takes no time is the plain change
+      SceneAction::PushWith(scene, transition) if transition.takes_no_time() => {
         self.handle_action(SceneAction::Push(scene), world)
       }
-      SceneAction::PopWith(Transition::None) => self.handle_action(SceneAction::Pop, world),
-      SceneAction::PopReturnWith(data, Transition::None) => {
+      SceneAction::PopWith(transition) if transition.takes_no_time() => {
+        self.handle_action(SceneAction::Pop, world)
+      }
+      SceneAction::PopReturnWith(data, transition) if transition.takes_no_time() => {
         self.handle_action(SceneAction::PopReturn(data), world)
       }
-      SceneAction::SwitchWith(scene, Transition::None) => {
+      SceneAction::SwitchWith(scene, transition) if transition.takes_no_time() => {
         self.handle_action(SceneAction::Switch(scene), world)
       }
-      SceneAction::ResetWith(scene, Transition::None) => {
+      SceneAction::ResetWith(scene, transition) if transition.takes_no_time() => {
         self.handle_action(SceneAction::Reset(scene), world)
       }
       SceneAction::PushWith(scene, transition) => {
@@ -472,11 +474,9 @@ impl SceneManager {
     }
   }
 
+  /// Start a transition that takes time; `handle_action` applies a change
+  /// with one that takes none as the plain change.
   fn start_transition(&mut self, transition: Transition, action: PendingAction) {
-    // `handle_action` applies a change with no transition as the plain change
-    if matches!(transition, Transition::None) {
-      return;
-    }
     self.transition_state = Some(TransitionState {
       transition,
       elapsed: Duration::ZERO,
@@ -2959,8 +2959,8 @@ mod tests {
   }
 
   /// What a scene action did: whether the game runs on, the scenes' log,
-  /// the stack, and whether a transition runs.
-  type Outcome = (bool, Vec<String>, Vec<String>, bool);
+  /// the stack, whether a transition runs, and the fade overlay's opacity.
+  type Outcome = (bool, Vec<String>, Vec<String>, bool, f32);
 
   /// Applies `action` to a stack of a with b over it, after `before`.
   fn outcome(
@@ -2977,40 +2977,64 @@ mod tests {
     let running = m.handle_action(action(&log), &mut world);
     let stack = m.scene_names().into_iter().map(String::from).collect();
     let log = log.lock().unwrap().clone();
-    (running, log, stack, m.is_transitioning())
+    (
+      running,
+      log,
+      stack,
+      m.is_transitioning(),
+      m.transition_overlay_alpha(),
+    )
   }
 
-  #[test]
-  fn a_change_with_no_transition_happens_at_once() {
-    type Make = fn(&Tags) -> SceneAction;
-    let pairs: [(&str, Make, Make); 4] = [
+  /// Each `*With` action with `transition` does what the plain action does,
+  /// and leaves no transition running and no overlay.
+  fn assert_each_change_is_the_plain_one(transition: fn() -> Transition) {
+    type With = fn(&Tags, Transition) -> SceneAction;
+    type Plain = fn(&Tags) -> SceneAction;
+    let pairs: [(&str, With, Plain); 5] = [
       (
         "push",
-        |log| SceneAction::PushWith(Tagged::new(log, "c"), Transition::None),
+        |log, t| SceneAction::PushWith(Tagged::new(log, "c"), t),
         |log| SceneAction::Push(Tagged::new(log, "c")),
       ),
       (
         "switch",
-        |log| SceneAction::SwitchWith(Tagged::new(log, "c"), Transition::None),
+        |log, t| SceneAction::SwitchWith(Tagged::new(log, "c"), t),
         |log| SceneAction::Switch(Tagged::new(log, "c")),
       ),
       (
         "reset",
-        |log| SceneAction::ResetWith(Tagged::new(log, "c"), Transition::None),
+        |log, t| SceneAction::ResetWith(Tagged::new(log, "c"), t),
         |log| SceneAction::Reset(Tagged::new(log, "c")),
       ),
+      ("pop", |_, t| SceneAction::PopWith(t), |_| SceneAction::Pop),
       (
-        "pop",
-        |_| SceneAction::PopWith(Transition::None),
-        |_| SceneAction::Pop,
+        "pop return",
+        |_, t| SceneAction::PopReturnWith(Box::new(7u32), t),
+        |_| SceneAction::PopReturn(Box::new(7u32)),
       ),
     ];
-    for (kind, with_none, plain) in pairs {
-      let with_none = outcome(|_, _, _| {}, with_none);
+    for (kind, with, plain) in pairs {
+      let with = outcome(|_, _, _| {}, |log| with(log, transition()));
       let plain = outcome(|_, _, _| {}, plain);
-      assert_eq!(with_none, plain, "{kind}");
-      assert!(!with_none.3, "{kind}: no transition runs");
+      assert_eq!(with, plain, "{kind} with {:?}", transition());
+      assert!(!with.3, "{kind}: no transition runs");
+      assert_eq!(with.4, 0.0, "{kind}: no overlay");
     }
+  }
+
+  #[test]
+  fn a_change_with_no_transition_happens_at_once() {
+    assert_each_change_is_the_plain_one(|| Transition::None);
+  }
+
+  #[test]
+  fn a_change_with_a_transition_of_no_length_happens_at_once() {
+    assert_each_change_is_the_plain_one(|| Transition::fade(Duration::ZERO));
+    assert_each_change_is_the_plain_one(|| Transition::fade_white(Duration::ZERO));
+    assert_each_change_is_the_plain_one(|| {
+      Transition::slide(Duration::ZERO, crate::core::scene::SlideDirection::Left)
+    });
   }
 
   #[test]
