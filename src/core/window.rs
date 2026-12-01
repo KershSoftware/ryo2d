@@ -49,27 +49,64 @@ impl WindowRequest {
 
 /// What the game can read about its window, kept current by the engine.
 ///
-/// The engine keeps each of these here and nowhere else.
+/// The engine keeps each of these here and nowhere else. Its fields are
+/// private: a game reads them through these methods or `ctx.screen()`, and
+/// only the engine changes them.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct WindowInfo {
-  /// DPI scale factor: 1.0 on standard displays, 2.0 on HiDPI
-  pub scale_factor: f64,
-  pub display_mode: DisplayMode,
-  /// Whether frames wait for the display, as the renderer was last told
-  pub vsync: bool,
-  /// Render pixels to a UI unit, as in effect now: the unit a UI scale is asked for in,
-  /// whether it was asked for or is the automatic one
-  pub ui_scale: f32,
+  scale_factor: f64,
+  display_mode: DisplayMode,
+  vsync: bool,
+  ui_scale: f32,
 }
 
-impl Default for WindowInfo {
-  fn default() -> Self {
+impl WindowInfo {
+  /// The window facts at start-up: scale factor and UI scale 1 until the
+  /// window and the UI space say otherwise
+  pub(crate) fn new(display_mode: DisplayMode, vsync: bool) -> Self {
     Self {
       scale_factor: 1.0,
-      display_mode: DisplayMode::default(),
-      vsync: true,
+      display_mode,
+      vsync,
       ui_scale: 1.0,
     }
+  }
+
+  /// DPI scale factor: 1.0 on standard displays, 2.0 on HiDPI.
+  pub fn scale_factor(&self) -> f64 {
+    self.scale_factor
+  }
+
+  /// The display mode the window is in (windowed, borderless, fullscreen).
+  pub fn display_mode(&self) -> DisplayMode {
+    self.display_mode
+  }
+
+  /// Whether frames wait for the display, as the renderer was last told.
+  pub fn vsync(&self) -> bool {
+    self.vsync
+  }
+
+  /// Render pixels to a UI unit, as in effect now: the unit a UI scale is
+  /// asked for in, whether it was asked for or is the automatic one.
+  pub fn ui_scale(&self) -> f32 {
+    self.ui_scale
+  }
+
+  pub(crate) fn set_scale_factor(&mut self, scale_factor: f64) {
+    self.scale_factor = scale_factor;
+  }
+
+  pub(crate) fn set_display_mode(&mut self, display_mode: DisplayMode) {
+    self.display_mode = display_mode;
+  }
+
+  pub(crate) fn set_vsync(&mut self, vsync: bool) {
+    self.vsync = vsync;
+  }
+
+  pub(crate) fn set_ui_scale(&mut self, ui_scale: f32) {
+    self.ui_scale = ui_scale;
   }
 }
 
@@ -106,7 +143,7 @@ impl<'a> ScreenView<'a> {
     self
       .world
       .get_resource::<WindowInfo>()
-      .map_or(1.0, |info| info.scale_factor)
+      .map_or(1.0, WindowInfo::scale_factor)
   }
 
   /// The current display mode (windowed, borderless, fullscreen).
@@ -114,7 +151,7 @@ impl<'a> ScreenView<'a> {
     self
       .world
       .get_resource::<WindowInfo>()
-      .map(|info| info.display_mode)
+      .map(WindowInfo::display_mode)
       .unwrap_or_default()
   }
 
@@ -124,7 +161,7 @@ impl<'a> ScreenView<'a> {
     self
       .world
       .get_resource::<WindowInfo>()
-      .map_or(1.0, |info| info.ui_scale)
+      .map_or(1.0, WindowInfo::ui_scale)
   }
 
   /// Ask for a UI scale in render pixels per UI unit, or `None` for the

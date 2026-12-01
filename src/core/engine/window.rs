@@ -388,7 +388,7 @@ impl Engine {
   fn renderer_settings(&self) -> RendererSettings {
     RendererSettings {
       presentation: self.config.presentation,
-      vsync: Some(self.world.resource::<WindowInfo>().vsync),
+      vsync: Some(self.world.resource::<WindowInfo>().vsync()),
     }
   }
 
@@ -419,7 +419,7 @@ impl Engine {
     if let Some(renderer) = &mut self.renderer {
       renderer.set_vsync(vsync);
     }
-    self.world.resource_mut::<WindowInfo>().vsync = vsync;
+    self.world.resource_mut::<WindowInfo>().set_vsync(vsync);
   }
 
   /// Apply pending window configuration changes from the game, the display
@@ -474,7 +474,7 @@ impl Engine {
   /// OS's), into `Settings` as already applied, so nothing is asked of the
   /// window again: its display mode, and while windowed its logical size
   pub(super) fn follow_os_window(&mut self, mode: DisplayMode, logical_size: Option<(u32, u32)>) {
-    if mode != self.world.resource::<WindowInfo>().display_mode {
+    if mode != self.world.resource::<WindowInfo>().display_mode() {
       self.set_display_mode(mode);
     }
     if mode == DisplayMode::Windowed
@@ -494,7 +494,10 @@ impl Engine {
   /// The window is now in `mode` (the game's request, F5 or the OS):
   /// `WindowInfo` and `Settings` follow, the last as already applied
   fn set_display_mode(&mut self, mode: DisplayMode) {
-    self.world.resource_mut::<WindowInfo>().display_mode = mode;
+    self
+      .world
+      .resource_mut::<WindowInfo>()
+      .set_display_mode(mode);
     if let Some(mut settings) = self.world.get_resource_mut::<Settings>()
       && settings.display_mode() != mode
     {
@@ -750,7 +753,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
       self.config.window_size,
     );
 
-    let display_mode = self.world.resource::<WindowInfo>().display_mode;
+    let display_mode = self.world.resource::<WindowInfo>().display_mode();
     // Hidden until the first frame is presented, to avoid a white flash
     let window_attrs = WindowAttributes::default()
       .with_title(&self.config.settings.title)
@@ -1143,7 +1146,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
     if std::mem::take(&mut self.pending_toggle_borderless)
       && let Some(window) = self.window.clone()
     {
-      match self.world.resource::<WindowInfo>().display_mode {
+      match self.world.resource::<WindowInfo>().display_mode() {
         DisplayMode::Windowed => {
           // Clear maximized first: on Windows a maximized window's client area
           // is held to the work area, which keeps fullscreen off the taskbar

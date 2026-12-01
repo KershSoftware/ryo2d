@@ -539,12 +539,7 @@ pub(crate) fn init_world_resources(
   world.insert_resource(WindowRequest::default());
   world.insert_resource(CursorRequest::default());
   // The UI scale follows from the UI space, which `Engine::new` sets
-  world.insert_resource(WindowInfo {
-    scale_factor: 1.0,
-    display_mode: config.display_mode,
-    vsync,
-    ui_scale: 1.0,
-  });
+  world.insert_resource(WindowInfo::new(config.display_mode, vsync));
   world.insert_resource(RenderPipeline::default_2d());
   crate::core::text::insert_fonts(world);
   world.insert_resource(crate::core::text::TextIcons::default());
@@ -1064,7 +1059,7 @@ impl Engine {
     Self::print_startup_banner(
       &self.config,
       &self.debug,
-      self.world.resource::<WindowInfo>().vsync,
+      self.world.resource::<WindowInfo>().vsync(),
       self.debug_keys_enabled,
     );
 
@@ -1074,7 +1069,7 @@ impl Engine {
     log::info!(
       "Frame rate: {}",
       frame_rate_summary(
-        self.world.resource::<WindowInfo>().vsync,
+        self.world.resource::<WindowInfo>().vsync(),
         self.config.settings.target_fps
       )
     );
@@ -1429,7 +1424,7 @@ impl Engine {
       return;
     }
     self.last_window_size = (width, height);
-    let scale_factor = self.world.resource::<WindowInfo>().scale_factor;
+    let scale_factor = self.world.resource::<WindowInfo>().scale_factor();
     let mapping = ScreenMapping::new(self.config.presentation, (width, height), scale_factor);
     self.apply_mapping(mapping);
   }
@@ -1438,7 +1433,10 @@ impl Engine {
   /// the OS moved the window): `WindowInfo`, `Input` and the screen mapping
   /// (with the UI space) follow
   pub(crate) fn set_scale_factor(&mut self, scale_factor: f64) {
-    self.world.resource_mut::<WindowInfo>().scale_factor = scale_factor;
+    self
+      .world
+      .resource_mut::<WindowInfo>()
+      .set_scale_factor(scale_factor);
     self
       .world
       .resource_mut::<Input>()
@@ -1481,7 +1479,10 @@ impl Engine {
   /// The UI is now in `space`, and `WindowInfo` holds its scale
   fn set_ui_space(&mut self, space: UiSpace) {
     self.ui_space = space;
-    self.world.resource_mut::<WindowInfo>().ui_scale = space.px_scale;
+    self
+      .world
+      .resource_mut::<WindowInfo>()
+      .set_ui_scale(space.px_scale);
   }
 
   /// How the world reaches the window.

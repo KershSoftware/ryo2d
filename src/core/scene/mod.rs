@@ -557,7 +557,7 @@ pub(crate) fn init_world_resources_for_tests(world: &mut crate::core::ecs::World
   world.insert_resource(crate::core::graphics::RenderTargets::default());
   world.insert_resource(crate::core::render::DebugDraw::default());
   world.insert_resource(WindowRequest::default());
-  world.insert_resource(WindowInfo::default());
+  world.insert_resource(WindowInfo::new(Default::default(), true));
   world.insert_resource(CursorRequest::default());
   world.insert_resource(RenderPipeline::default_2d());
   #[cfg(dev_tools)]

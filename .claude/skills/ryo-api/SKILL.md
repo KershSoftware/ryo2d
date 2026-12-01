@@ -983,7 +983,7 @@ One registry for every asset type. `AssetServer` (a resource; systems take `Res<
 ## Window and cursor
 
 - `WindowRequest { pub ui_scale: Option<Option<f32>> }` (resource; its window size and display mode are the engine's, set from `Settings`): `new()`, `has_changes()`, `clear()`. Prefer `ctx.screen().set_ui_scale`. The window's size and display mode are the player's settings: `ctx.settings().set_window_size(w, h)`, `set_display_mode(mode)`.
-- `WindowInfo { scale_factor: f64, display_mode: DisplayMode, vsync: bool, ui_scale: f32 }` (resource kept current by the engine, the one place it keeps these): `vsync` is whether frames wait for the display, as the renderer was last told; `ui_scale` the render pixels per UI unit in effect, the scale asked for with `set_ui_scale` or the automatic one.
+- `WindowInfo` (resource kept current by the engine, the one place it keeps these; its fields are private and only the engine changes them): `scale_factor() -> f64`, `display_mode() -> DisplayMode`, `vsync() -> bool` (whether frames wait for the display, as the renderer was last told), `ui_scale() -> f32` (the render pixels per UI unit in effect, the scale asked for with `set_ui_scale` or the automatic one). A scene reads the same through `ctx.screen()`.
 - `ScreenView<'a>` (`ctx.screen()`; holds the context's world mutably, so take it for each use): `size() -> Vec2`, `scale_factor() -> f64`, `display_mode() -> DisplayMode`, `ui_scale() -> f32` (in effect now, in the unit `set_ui_scale` takes), `set_ui_scale(Option<f32>)` (a request, applied after the frame; `None` is the automatic scale). `let (w, h) = ctx.screen().size().into();`.
 - `CursorView<'a>` (`ctx.cursor()`; holds the context's world mutably, so take it for each use):
 

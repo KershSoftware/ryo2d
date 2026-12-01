@@ -328,7 +328,7 @@ impl Engine {
       applied.trigger_deadzone = trigger;
     }
 
-    let scale_factor = self.world.resource::<WindowInfo>().scale_factor;
+    let scale_factor = self.world.resource::<WindowInfo>().scale_factor();
     let mut request = self.world.resource_mut::<WindowRequest>();
     if let Some(mode) = changes.display_mode {
       request.display_mode = Some(mode);
@@ -756,7 +756,7 @@ impl Engine {
     self.renderer.as_ref().map_or(1.0, |renderer| {
       let scale = renderer.mapping().scale();
       if scale.is_finite() && scale > 0.0 {
-        self.world.resource::<WindowInfo>().scale_factor as f32 / scale
+        self.world.resource::<WindowInfo>().scale_factor() as f32 / scale
       } else {
         1.0
       }
