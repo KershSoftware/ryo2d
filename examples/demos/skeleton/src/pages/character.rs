@@ -170,7 +170,7 @@ impl DemoPage for CharacterPage {
       }
       // Drawn where it now is, not sliding back across the screen
       if wrapped {
-        ctx.skip_interpolation(hero);
+        ctx.world.skip_interpolation(hero);
       }
       hero::face(ctx, hero, direction < 0.0);
     }

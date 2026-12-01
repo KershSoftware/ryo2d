@@ -9,7 +9,8 @@ use ryo2d::prelude::*;
 pub fn bind_controls(ctx: &mut SceneContext) {
   use Binding::{Key, Pad};
   ctx
-    .actions()
+    .input
+    .actions_mut()
     // W jumps as well as Space (and the pad's South)
     .bind(
       "jump",

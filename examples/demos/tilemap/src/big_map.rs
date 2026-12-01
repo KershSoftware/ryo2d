@@ -317,7 +317,7 @@ impl DemoPage for BigMapPage {
       self.settling = 0;
     }
     self.settling = self.settling.saturating_add(1);
-    let live = ctx.resource::<FrameCost>().copied();
+    let live = ctx.world.get_resource::<FrameCost>().copied();
     if self.settling >= SETTLE && live.is_some() {
       self.cost[usize::from(self.shown)] = live;
     }

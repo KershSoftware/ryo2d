@@ -39,7 +39,7 @@ pub(crate) fn spawn_walker(ctx: &mut SceneContext, at: Vec2, walk: Walk, z: i32)
     ))
     .id();
   if let Some(image) = hero(ctx, walk.sprite) {
-    ctx.spawn_child(
+    ctx.world.spawn_child(
       walker,
       (
         Transform::IDENTITY.with_scale(Vec2::splat(walk.scale)),

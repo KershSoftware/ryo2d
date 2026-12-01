@@ -169,7 +169,7 @@ impl DemoPage for SettingsPage {
 
   fn update(&mut self, ctx: &mut SceneContext, _dt: f32) {
     if std::mem::take(&mut self.reset_controls) {
-      ctx.actions().reset_defaults();
+      ctx.input.actions_mut().reset_defaults();
     }
   }
 

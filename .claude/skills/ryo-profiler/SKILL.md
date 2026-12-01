@@ -2,7 +2,7 @@
 name: ryo-profiler
 description: Profiling Ryo2D games and the engine - profile_scope! and profile_function! (puffin, with the engine's profiler feature, recorded while scopes are on), ryo2d dev -p and the profiler window (F10), the engine's own scopes, the frame timing overlay and FrameCost, and performance analysis.
 metadata:
-  version: 1.5.0
+  version: 1.6.0
 ---
 
 # Ryo2D Profiler Specialist
@@ -38,7 +38,7 @@ A game's own readout reads the same smoothed numbers from `FrameCost`, a resourc
 
 ```rust
 fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) -> SceneAction {
-  if let Some(cost) = ctx.resource::<FrameCost>() {
+  if let Some(cost) = ctx.world.get_resource::<FrameCost>() {
     let line = format!(
       "update {:.2} ms  render {:.2} ms  present {:.2} ms  total {:.2} ms  {:.0} fps",
       cost.update_ms(),

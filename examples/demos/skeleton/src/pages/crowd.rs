@@ -232,13 +232,13 @@ impl DemoPage for CrowdPage {
       // A hero that went round is drawn where it is, not sliding back
       // across
       if wrapped {
-        ctx.skip_interpolation(hero);
+        ctx.world.skip_interpolation(hero);
       }
     }
   }
 
   fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) {
-    let frame = ctx.resource::<FrameCost>().copied().map_or_else(
+    let frame = ctx.world.get_resource::<FrameCost>().copied().map_or_else(
       || "Frame: measuring".to_string(),
       |cost| {
         format!(

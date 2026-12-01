@@ -52,7 +52,8 @@ pub(super) fn bind_actions(ctx: &mut SceneContext) {
     })
   };
   ctx
-    .actions()
+    .input
+    .actions_mut()
     .bind(
       "move_left",
       [

@@ -503,7 +503,7 @@ impl GameScene {
 impl Scene for GameScene {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
     // The game's one control, an action the player can rebind
-    ctx.actions().bind(
+    ctx.input.actions_mut().bind(
       "flap",
       [
         Binding::Key(KeyCode::Space),

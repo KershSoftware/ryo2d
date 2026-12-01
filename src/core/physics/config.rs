@@ -3,7 +3,7 @@
 use crate::core::ecs::{Resource, Vec2};
 
 /// Gravity, the pixel scale and solver effort. Edit it live through
-/// `ctx.resource_mut::<PhysicsConfig>()`; changes apply on the next step.
+/// `ctx.world.get_resource_mut::<PhysicsConfig>()`; changes apply on the next step.
 #[derive(Resource, Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct PhysicsConfig {

@@ -14,8 +14,14 @@ text. GPU-free: the renderer draws the bitmaps this module makes.
   and held by `BuiltinFonts`. Sources, licences and the subset command are
   in `src/assets/fonts/README.md`.
 - `Fonts` follows the font stores (`fonts_follow_assets`, by their change
-  lists): right after the asset pump, at the start of each UI pass and in
-  `ctx.fonts()`, so a scene sees a font it has just added. A freed font's
+  lists): right after the asset pump, at the start of each UI pass, at the
+  start of drawing a frame (before the renderers are taken, so an engine
+  with no GPU follows too, and before fonts are synced to the GPU and world
+  text is laid out) and in `ctx.fonts()`, so a scene sees a font it has
+  just added and a system's font is known before that frame's text is drawn
+  (`a_font_added_after_the_ui_pass_is_known_before_the_frame_s_text_is_drawn`).
+  A raw read of `Fonts` in a system sees a font added earlier in the same
+  frame only from the next of those points. A freed font's
   face leaves; a changed one takes its new data in place (same `FontId`,
   new face serial). Faces register in the order their fonts arrive, the
   built-ins first. Roles hold their font's handle (`set_role`).

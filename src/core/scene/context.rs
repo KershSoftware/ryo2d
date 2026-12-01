@@ -4,12 +4,9 @@ use crate::core::asset::{AssetsView, Handle};
 use crate::core::audio::AudioView;
 use crate::core::console::ConsoleScope;
 use crate::core::cursor::CursorView;
-use crate::core::ecs::{
-  Bundle, Entity, IntoScheduleConfigs, Message, Messages, Mut, Mutable, Resource, ScheduleSystem,
-  World, WorldExt,
-};
+use crate::core::ecs::{IntoScheduleConfigs, Message, Messages, Mut, ScheduleSystem, World};
 use crate::core::graphics::{CameraMut, RenderTargets};
-use crate::core::input::{Actions, Input};
+use crate::core::input::Input;
 use crate::core::lighting::LightingSettings;
 use crate::core::messages::{SceneMessages, register_message};
 use crate::core::particles::ParticlesView;
@@ -231,43 +228,14 @@ impl SceneContext<'_> {
     self.world.resource_mut::<Messages<T>>().write(message);
   }
 
-  // --- resources ---
-
-  pub fn resource<T: Resource>(&self) -> Option<&T> {
-    self.world.get_resource::<T>()
-  }
-
-  pub fn resource_mut<T: Resource<Mutability = Mutable>>(&mut self) -> Option<Mut<'_, T>> {
-    self.world.get_resource_mut::<T>()
-  }
-
-  /// The resource, inserting `T::default()` first if it is missing.
-  pub fn resource_or_default<T: Resource<Mutability = Mutable> + Default>(&mut self) -> Mut<'_, T> {
-    self.world.get_resource_or_insert_with(T::default)
-  }
-
-  pub fn insert_resource<T: Resource>(&mut self, value: T) {
-    self.world.insert_resource(value);
-  }
-
-  /// The game's actions and their bindings ([`Actions`]): bind "jump" here and
-  /// read it with `ctx.input.action_pressed("jump")`
-  pub fn actions(&mut self) -> &mut Actions {
-    self.input.actions_mut()
-  }
-
   /// Screen-wide post-process effects.
   pub fn effects(&mut self) -> Mut<'_, EffectsManager> {
     self.world.resource_mut::<EffectsManager>()
   }
 
-  /// The simulation: forces and impulses, queries and contact state.
-  pub fn physics(&self) -> &Physics {
-    self.world.resource::<Physics>()
-  }
-
-  /// The simulation, to apply forces and impulses (queued for the next step).
-  pub fn physics_mut(&mut self) -> Mut<'_, Physics> {
+  /// The simulation: forces and impulses (queued for the next step), queries
+  /// and contact state.
+  pub fn physics(&mut self) -> Mut<'_, Physics> {
     self.world.resource_mut::<Physics>()
   }
 
@@ -374,18 +342,6 @@ impl SceneContext<'_> {
   /// ```
   pub fn nodes(&mut self) -> NodesView<'_> {
     NodesView::new(self.world, self.messages, self.scope_id)
-  }
-
-  // --- hierarchy and interpolation ---
-
-  /// Spawn `bundle` as a child of `parent`.
-  pub fn spawn_child(&mut self, parent: Entity, bundle: impl Bundle) -> Entity {
-    self.world.spawn_child(parent, bundle)
-  }
-
-  /// Draw the entity at its new transform next frame instead of sliding there.
-  pub fn skip_interpolation(&mut self, entity: Entity) {
-    self.world.skip_interpolation(entity);
   }
 
   // --- screen and window ---

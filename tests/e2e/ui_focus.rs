@@ -226,7 +226,8 @@ struct Paused {
 impl Scene for Paused {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
     ctx
-      .actions()
+      .input
+      .actions_mut()
       .bind("jump", [Binding::Pad(GamepadButton::South)]);
   }
 
@@ -317,7 +318,8 @@ struct Lobby {
 impl Scene for Lobby {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
     ctx
-      .actions()
+      .input
+      .actions_mut()
       .bind("jump", [Binding::Pad(GamepadButton::South)]);
     ctx.input.join_on_press(2);
   }

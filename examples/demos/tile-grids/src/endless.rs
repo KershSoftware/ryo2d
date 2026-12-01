@@ -151,7 +151,7 @@ impl EndlessPage {
       ))
       .id();
     if let Some(image) = hero(ctx, DIGGER_SPRITE) {
-      let sprite = ctx.spawn_child(
+      let sprite = ctx.world.spawn_child(
         digger,
         (
           Transform::from_xy(0.0, -1.0),

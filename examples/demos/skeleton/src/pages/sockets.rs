@@ -55,8 +55,8 @@ impl Default for SocketsPage {
 fn arm(ctx: &mut SceneContext, hero: Entity, sword: &Handle<Image>) -> Entity {
   // The socket takes the bone's place, direction and scale each step; its
   // children follow as any child follows its parent
-  let socket = ctx.spawn_child(hero, BoneSocket::new("weapon"));
-  ctx.spawn_child(
+  let socket = ctx.world.spawn_child(hero, BoneSocket::new("weapon"));
+  ctx.world.spawn_child(
     socket,
     (
       // The image's centre is 118 along the blade from the grip
@@ -64,7 +64,7 @@ fn arm(ctx: &mut SceneContext, hero: Entity, sword: &Handle<Image>) -> Entity {
       Renderable::image(sword.clone()).with_z_order(1),
     ),
   );
-  ctx.spawn_child(
+  ctx.world.spawn_child(
     socket,
     (
       Transform::from_xy(258.0, 0.0),

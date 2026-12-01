@@ -2,7 +2,7 @@
 name: ryo-skeleton
 description: Skeletal animation - SkeletonData assets read from hot-reloading .skeleton.ron files or built in code (bones, slots, region attachments placed by two pixels with pivot and along, mesh, point and bounding-box attachments, skins, animations, events), the authoring loop of writing an animation and looking at its contact sheet (ryo2d sheet), meshes that bend (weighted over bones, moved by deform keys), Skeleton entities the engine poses and draws as it draws sprites (not drawn while off screen), SkeletonAnimation tracks (crossfades, layers, additive, queues, start offsets), SkeletonEvent and SkeletonTrackEvent messages and SkeletonSounds playing the events' sounds, BoneSocket children on bones, bone overrides for aiming, constraints (IK on one bone, two bones or a chain reaching a target bone, with a bend side, a chain kept to a side, a stretch limit and an exact solve under an unevenly scaled first bone; transform constraints copying a bone; springs giving hair, capes and tails secondary motion; keyed and overridden), skins, the debug:skeletons overlay, limits and testing.
 metadata:
-  version: 1.4.0
+  version: 1.5.0
 ---
 
 # Ryo2D Skeletons
@@ -1068,11 +1068,11 @@ A `BoneSocket` puts a child entity of the skeleton's entity on a bone: a weapon 
 <!-- given: hero: Entity, sword: Handle<Image> -->
 ```rust
 // The socket takes the bone's place, direction and scale
-let hand = ctx.spawn_child(hero, BoneSocket::new("weapon"));
+let hand = ctx.world.spawn_child(hero, BoneSocket::new("weapon"));
 // Its children follow as any child follows its parent
-ctx.spawn_child(hand, (Transform::from_xy(118.0, 0.0), Renderable::image(sword).with_z_order(1)));
+ctx.world.spawn_child(hand, (Transform::from_xy(118.0, 0.0), Renderable::image(sword).with_z_order(1)));
 // A light on the head, 20 up the bone, at its own size however the bone is scaled
-ctx.spawn_child(
+ctx.world.spawn_child(
   hero,
   (
     BoneSocket::new("head").with_offset(Transform::from_xy(0.0, -20.0)).without_scale(),
@@ -1083,7 +1083,7 @@ ctx.spawn_child(
 
 - **The socket entity's `Transform` is the engine's** while the socket is on it: place the entity with the socket's `offset` (its place, turn and scale in the bone's space), or put what you place on a child of the socket.
 - `bone` is a public `String`: rename it at any time to move the entity to another bone. It lands there at once, not sliding.
-- A socket is drawn between steps with its bone, as the skeleton's entity is (at the step rate if `Interpolated` was taken off that entity). A new socket, and a skeleton that `ctx.skip_interpolation` teleports, are drawn where they land; a particle emitter on a socket leaves no streak along a jump.
+- A socket is drawn between steps with its bone, as the skeleton's entity is (at the step rate if `Interpolated` was taken off that entity). A new socket, and a skeleton that `ctx.world.skip_interpolation` teleports, are drawn where they land; a particle emitter on a socket leaves no streak along a jump.
 - A flipped or mirrored skeleton mirrors its sockets, and a sprite on one mirrors with it.
 - A socket added while no step runs (the clock paused) is on its bone in that frame.
 - A skeleton can ride another's socket (a rider on a mount).
@@ -1484,7 +1484,7 @@ fn hair(builder: SkeletonDataBuilder) -> SkeletonDataBuilder {
 
 **When it rests and when it goes on.**
 
-- **It forgets** (every spring at rest, its bone where animation puts it) when the data is taken up (a new skeleton, a reload), when the skeleton appears, when its entity teleports (`ctx.skip_interpolation`, or a pool's acquire), after a step its entity spent `Disabled`, and when the game calls `Skeleton::reset_springs()` (a respawn, a cut). Without `skip_interpolation` a jump is taken in no faster than `limit`, so the bone is not flung far.
+- **It forgets** (every spring at rest, its bone where animation puts it) when the data is taken up (a new skeleton, a reload), when the skeleton appears, when its entity teleports (`ctx.world.skip_interpolation`, or a pool's acquire), after a step its entity spent `Disabled`, and when the game calls `Skeleton::reset_springs()` (a respawn, a cut). Without `skip_interpolation` a jump is taken in no faster than `limit`, so the bone is not flung far.
 - **A hold keeps it**: under a pause menu that holds its scene, or a paused clock, the springs stay as they were and go on from there. The game's speed slows them with the game; the skeleton's `time_scale` and an entry's `speed` do not change them.
 - **A flip mirrors it**: a character turned round with `flip_x` keeps its cape's swing, mirrored, so the cape swings on round.
 - **Placing again between steps** (a skeleton on a socket, a flip) uses the springs as they are and does not advance them.
@@ -1756,14 +1756,14 @@ An entity with a `Skeleton` and `Renderable::skeleton()` draws the regions and m
 
 `Renderable`'s `image`, `anchor` and `target` are not used: a skeleton's origin sits on its entity's position.
 
-- **A skeleton's entity is interpolated.** `Skeleton` adds `Interpolated` to its entity, so the entity, its bones and its sockets are drawn between fixed steps and move as one. Remove `Interpolated` for a skeleton drawn at the step rate (below): bones are drawn between steps only when the entity is. `ctx.skip_interpolation(entity)` after a teleport lands the bones and sockets with the entity; without it a skeleton moved a long way in one step is drawn sliding there for that step, as any interpolated entity is.
+- **A skeleton's entity is interpolated.** `Skeleton` adds `Interpolated` to its entity, so the entity, its bones and its sockets are drawn between fixed steps and move as one. Remove `Interpolated` for a skeleton drawn at the step rate (below): bones are drawn between steps only when the entity is. `ctx.world.skip_interpolation(entity)` after a teleport lands the bones and sockets with the entity; without it a skeleton moved a long way in one step is drawn sliding there for that step, as any interpolated entity is.
 - **Y-sorting.** A y-sorted skeleton's sort key is its entity's own y plus `YSort::sort_offset`: where it stands. Put the rig's origin at its feet. `YSort::foot_offset` measures down a sprite's image and plays no part. The key does not move with the pose or a flip.
 - **Shadows.** A blob or contact shadow is a sprite's, under where the entity stands, and suits a character. **A drop shadow is cast part by part, so where parts overlap it is darker than a sprite's even one**: a half-black shadow on a white floor leaves 187 of 255 under one part and 136 where two overlap. A drop shadow's `scale` shrinks the parts' shadows toward where the skeleton stands; a mesh casts its own shape. A part faded by its slot casts as much less.
 - **A sprite shader applies part by part.** A built-in effect or a game's own shader is run for each region and mesh: a flash whitens every part, a dissolve dissolves each, and **an outline or a glow outlines each region, not the figure, and leaves the meshes plain** (Meshes, Limits of drawing a mesh). A game shader's `in.uv` runs over the part's own rectangle of its image.
 - **A negative scale mirrors**, on a skeleton as on a sprite: a `Transform` scaled by -1 on one axis (on the entity or above it) draws what is under it mirrored, and both axes negative is a half turn. A scale that changes sign in a step is drawn through between steps (it closes to nothing and opens the other way); `flip_x` lands at once, which is what a character turning round wants.
 - **Use one atlas.** A skeleton whose regions share an image and blend is one draw item, whatever its slot count; each change of image or blend along the draw order starts another, and so does each mesh, which is an item of its own. A game shader on the entity makes each region an item of its own.
 - **A skeleton no camera can see is not drawn at all**: its box (each bone's place widened by the furthest any attachment of any skin on it reaches, and by its meshes' deform offsets, joined over this step's pose and the last) is tested against every camera on its render layers before any part is built, grown by an outline, a glow, a drop shadow and a blob or contact shadow. The box is conservative, so a skeleton with any part in view is never culled. **It is still stepped**: off screen it keeps animating, its events, constraints and springs run, and nothing pops when it comes back into view. Once a camera sees the box, each run of regions and each mesh is still culled by its own box. A socket's child is its own entity, drawn or culled on its own.
-- A skeleton moved while no step runs (a paused clock) is drawn where its entity is drawn in that frame, as a sprite is: its bones follow the entity with no step to pose them. After a teleport, `ctx.skip_interpolation(entity)` draws it at its new place at once, as for any interpolated entity.
+- A skeleton moved while no step runs (a paused clock) is drawn where its entity is drawn in that frame, as a sprite is: its bones follow the entity with no step to pose them. After a teleport, `ctx.world.skip_interpolation(entity)` draws it at its new place at once, as for any interpolated entity.
 
 <!-- given: hero: Entity -->
 ```rust

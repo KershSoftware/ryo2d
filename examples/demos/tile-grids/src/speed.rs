@@ -411,7 +411,7 @@ impl DemoPage for SpeedPage {
 
   fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) {
     self.view.measure(ui);
-    let cost = ctx.resource::<FrameCost>().copied();
+    let cost = ctx.world.get_resource::<FrameCost>().copied();
     let frame = cost.map_or_else(
       || "Frame: measuring".to_string(),
       |cost| {

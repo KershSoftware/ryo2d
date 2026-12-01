@@ -166,7 +166,7 @@
 //!
 //! Lights follow their entity's transform, so you can create dynamic
 //! lighting by moving the entity (or by spawning the light as a child of the
-//! entity it should follow, with `ctx.spawn_child`):
+//! entity it should follow, with `ctx.world.spawn_child`):
 //!
 //! ```rust,ignore
 //! fn update(&mut self, ctx: &mut SceneContext, dt: f32) -> SceneAction {

@@ -42,7 +42,7 @@ impl GameScene {
       .id();
     // The sprite is a child, so the jump's squash and stretch (a scale)
     // leaves the hitbox alone
-    ctx.spawn_child(
+    ctx.world.spawn_child(
       player_entity,
       (
         Transform::IDENTITY,

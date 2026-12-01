@@ -8,7 +8,8 @@ use ryo2d::prelude::*;
 pub fn bind_controls(ctx: &mut SceneContext) {
   use Binding::{Key, Mouse, Pad};
   ctx
-    .actions()
+    .input
+    .actions_mut()
     .bind(
       "launch",
       [

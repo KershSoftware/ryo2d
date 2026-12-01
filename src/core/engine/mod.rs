@@ -2119,7 +2119,7 @@ impl EngineBuilder {
   }
 
   /// Insert a resource every scene and system can reach
-  /// (`ctx.resource::<T>()`, `Res<T>`). It persists across scene changes.
+  /// (`ctx.world.get_resource::<T>()`, `Res<T>`). It persists across scene changes.
   pub fn insert_resource(mut self, value: impl Resource) -> Self {
     self
       .pending_resources

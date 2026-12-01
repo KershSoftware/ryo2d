@@ -2,7 +2,7 @@
 name: ryo-lighting
 description: 2D lighting - Light2D and LightOccluder2D entities (polygons and open chains), ctx.lighting() for ambient, atmosphere and on/off, shadows (tile maps' too), lights and shadows on storeys (Floor), volumetric beams, sprite shadows and ambient occlusion.
 metadata:
-  version: 2.7.0
+  version: 2.8.0
 ---
 
 # Ryo2D Lighting Specialist
@@ -146,7 +146,7 @@ let hero = ctx.world.spawn((
   Renderable::image(hero_look),
   Floor::On(1),
 )).id();
-ctx.spawn_child(hero, (Transform::from_xy(8.0, -12.0), Light2D::torch(160.0).with_shadows()));
+ctx.world.spawn_child(hero, (Transform::from_xy(8.0, -12.0), Light2D::torch(160.0).with_shadows()));
 // A pillar on that storey blocks the torch, not the ground floor's lights
 ctx.world.spawn((Transform::from_xy(400.0, 240.0), LightOccluder2D::rect(16.0, 16.0), Floor::On(1)));
 // A wall that blocks every storey's lights

@@ -141,7 +141,7 @@ Entities are not drawn by `render`: anything with `Transform` + `Renderable` is 
 | `ctx.time` | `&mut Time` | `real`, `game` and `fixed` clocks |
 | `ctx.input` | `&mut Input` | Keyboard, mouse, gamepad, text |
 
-Helpers: `assets()` (the asset registry: `load_now`, `load`, `add`, `get`; `ryo-assets`), `audio()` (play sounds and music, snapshots; `ryo-audio`), `saves()` (save, load, list and delete game saves; `ryo-config-save`), `settings()` (the player's settings: volumes, window size, display mode, vsync, the FPS counter and the game's own sections, applied at once and saved by the engine; `ryo-config-save`), `maps()` (spawned tile maps: read and edit tiles, Wang terrain, cells and world positions, world levels; `ryo-tilemap`), `camera()` (the main camera: position, zoom, rotation, shake, screen/world conversion), `actions()` (bind and rebind input actions), `ui_theme()` (the UI theme), `follow_ui_theme(handle)` (follow a `.theme.ron` asset), `render_targets()`, `add_systems`, `messages::<T>()`, `write_message`, `resource`, `resource_mut`, `resource_or_default`, `insert_resource`, `effects()`, `lighting()`, `look()`, `render_pipeline()`, `screen()` (`size()`, `scale_factor()`, `display_mode()`, `ui_scale()`, `set_ui_scale(Option<f32>)`), `cursor()` (the mouse cursor: `ctx.cursor().set(CursorStyle::Crosshair)`, `set_visible`, `set_confined`, `set_locked`, `set_custom`), `console()`, `spawn_child`, `skip_interpolation`. The accessors return `Mut<..>`; bind one for several calls: `let mut fx = ctx.effects();`.
+Helpers: `assets()` (the asset registry: `load_now`, `load`, `add`, `get`; `ryo-assets`), `audio()` (play sounds and music, snapshots; `ryo-audio`), `saves()` (save, load, list and delete game saves; `ryo-config-save`), `settings()` (the player's settings: volumes, window size, display mode, vsync, the FPS counter and the game's own sections, applied at once and saved by the engine; `ryo-config-save`), `maps()` (spawned tile maps: read and edit tiles, Wang terrain, cells and world positions, world levels; `ryo-tilemap`), `camera()` (the main camera: position, zoom, rotation, shake, screen/world conversion), `ui_theme()` (the UI theme), `follow_ui_theme(handle)` (follow a `.theme.ron` asset), `render_targets()`, `add_systems`, `messages::<T>()`, `write_message`, `effects()`, `lighting()`, `look()`, `render_pipeline()`, `screen()` (`size()`, `scale_factor()`, `display_mode()`, `ui_scale()`, `set_ui_scale(Option<f32>)`), `cursor()` (the mouse cursor: `ctx.cursor().set(CursorStyle::Crosshair)`, `set_visible`, `set_confined`, `set_locked`, `set_custom`), `console()`, `physics()`. The accessors return `Mut<..>`; bind one for several calls: `let mut fx = ctx.effects();`. What a field gives has no helper: `ctx.world` has the resources (`get_resource`, `get_resource_mut`, `get_resource_or_init`, `insert_resource`) and the hierarchy (`spawn_child`, `skip_interpolation`), and `ctx.input.actions_mut()` binds and rebinds input actions.
 
 **`time` and `input` are taken out of the world for the length of a callback.** Use the fields; `ctx.world.resource::<Time>()` panics inside a callback. Systems see them as resources (`Res<Time>`) as usual.
 
@@ -240,12 +240,12 @@ Scene systems see only the world: state in the scene's own fields is out of thei
 #[derive(Resource, Default)]
 struct Score(u32);
 
-EngineBuilder::new().insert_resource(Score::default()); // or ctx.insert_resource(..)
+EngineBuilder::new().insert_resource(Score::default()); // or ctx.world.insert_resource(..)
 
-if let Some(mut score) = ctx.resource_mut::<Score>() {
+if let Some(mut score) = ctx.world.get_resource_mut::<Score>() {
   score.0 += 1;
 }
-ctx.resource_or_default::<Score>().0 += 1;
+ctx.world.get_resource_or_init::<Score>().0 += 1;
 ```
 
 Resources outlive scene changes (`SceneCleanup::WORLD` despawns entities, not resources): use them for state shared across scenes. Systems use `Res<Score>` / `ResMut<Score>`.
@@ -308,7 +308,7 @@ Bind **actions** and read them, rather than raw keys: one name covers the keyboa
 fn on_enter(&mut self, ctx: &mut SceneContext) {
   use Binding::{Key, Pad};
   let stick_left = Binding::Stick(StickDirection { stick: Stick::Left, direction: Direction::Left });
-  ctx.actions()
+  ctx.input.actions_mut()
     .bind("jump", [Key(KeyCode::Space), Pad(GamepadButton::South)])
     .bind("left", [Key(KeyCode::KeyA), Key(KeyCode::ArrowLeft), stick_left])
     .bind("pause", [Key(KeyCode::KeyP), Pad(GamepadButton::Start)]);
@@ -324,11 +324,11 @@ fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
 }
 ```
 
-- `bind` sets an action's defaults; bindings the player changed (a `ui.rebind` row, `ctx.actions().rebind(..)`) stay, and binding again is harmless. `ctx.actions().reset_defaults()` puts them back. With `EngineBuilder::with_user_preferences([UserPreference::Bindings])` they are kept between runs in `system.json`, written a second after they change.
+- `bind` sets an action's defaults; bindings the player changed (a `ui.rebind` row, `ctx.input.actions_mut().rebind(..)`) stay, and binding again is harmless. `ctx.input.actions_mut().reset_defaults()` puts them back. With `EngineBuilder::with_user_preferences([UserPreference::Bindings])` they are kept between runs in `system.json`, written a second after they change.
 - Show what triggers an action with `ui.prompt("jump")` or `[prompt=jump]` in markup: a key on the keyboard, the right button for the pad's family.
 - Raw input is still there: `ctx.input.key_pressed(KeyCode::Space)`, `key_down`, `mouse_pressed(MouseButton::Left)`, `mouse_position()` (screen space: `ctx.camera().screen_to_world(Vec2::new(mx, my))` for the world).
 - One-shots (`action_pressed`, `key_pressed`, `mouse_pressed`, ...) are seen by the first fixed step of a frame; a press in a frame with no step reaches the next step. Handle a press once, in `update` or in a system.
-- `ctx.input.action_pressed_within("jump", 0.1)` is a press in the last 0.1 s of game time (a jump buffer), until `ctx.input.consume_action("jump")` takes it. `ctx.actions().set_group_enabled("driving", false)` silences the `driving.*` actions (a held one reads released once). Reading a name never bound warns once, naming the closest bound action. `ryo-controller` has the details.
+- `ctx.input.action_pressed_within("jump", 0.1)` is a press in the last 0.1 s of game time (a jump buffer), until `ctx.input.consume_action("jump")` takes it. `ctx.input.actions_mut().set_group_enabled("driving", false)` silences the `driving.*` actions (a held one reads released once). Reading a name never bound warns once, naming the closest bound action. `ryo-controller` has the details.
 - The UI pass runs before the fixed steps and consumes what it uses: a click on a button never reaches `update`, a focused text field takes the keyboard, and the arrows, Space and A are the UI's only while a focus scope (a menu) is on screen. Under a HUD with no scope they stay gameplay's.
 - A consumed key reads as not pressed and not held for the rest of the frame. `ctx.input.key_pressed_and_consume(key)` reads and consumes in one call.
 - **Menus** (title screen, pause menu, settings with rebinding, inventory, dialogue, quit confirmation): build them from the `ryo-ui` recipes, which handle the pad, the keys, the mouse and Back.
@@ -611,7 +611,7 @@ for broken in ctx.messages::<JointBroken>() {
 ### Recipe: a line-of-sight check
 
 ```rust
-fn can_see(ctx: &SceneContext, looker: Entity, target: Entity) -> bool {
+fn can_see(ctx: &mut SceneContext, looker: Entity, target: Entity) -> bool {
   let (Some(from), Some(to)) = (
     ctx.world.get::<GlobalTransform>(looker),
     ctx.world.get::<GlobalTransform>(target),
@@ -634,13 +634,13 @@ Queries see the world as the last step left it, so a wall spawned this tick does
 
 <!-- given: ship: Entity, sprite: Handle<Image> -->
 ```rust
-let turret = ctx.spawn_child(ship, (Transform::from_xy(0.0, -12.0), Renderable::image(sprite)));
+let turret = ctx.world.spawn_child(ship, (Transform::from_xy(0.0, -12.0), Renderable::image(sprite)));
 ctx.world.detach_keep_world(turret); // leave the parent, stay where it is
 ```
 
 - A child's `Transform` is relative to its parent; reparent by inserting `ChildOf(parent)`. Despawning a parent despawns its children.
 - Inserting a `Transform` places the entity at once (its `GlobalTransform` is right for the rest of the step); later edits through `get_mut` are propagated at the end of the step.
-- Smooth motion at a fixed rate below the display rate: add `Interpolated` to moving entities (it covers their children). After a teleport call `ctx.skip_interpolation(entity)` so it does not slide.
+- Smooth motion at a fixed rate below the display rate: add `Interpolated` to moving entities (it covers their children). After a teleport call `ctx.world.skip_interpolation(entity)` so it does not slide.
 
 ## Pooling
 

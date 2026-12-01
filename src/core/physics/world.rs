@@ -247,8 +247,8 @@ impl Push {
   }
 }
 
-/// The simulation. Read and steer it with `ctx.physics()` and
-/// `ctx.physics_mut()` (`Res<Physics>`/`ResMut<Physics>` in systems).
+/// The simulation. Read and steer it with `ctx.physics()`
+/// (`Res<Physics>`/`ResMut<Physics>` in systems).
 #[derive(Resource)]
 pub struct Physics {
   pub(crate) bodies: RigidBodySet,

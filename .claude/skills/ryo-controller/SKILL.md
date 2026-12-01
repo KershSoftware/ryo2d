@@ -2,7 +2,7 @@
 name: ryo-controller
 description: Gamepad/controller input with gilrs - buttons, sticks, triggers, actions and stick directions, analogue actions (vectors, axes) and deadzones the game and the player set, pad families and button prompts, the last-used device, and scripted or headless pad input.
 metadata:
-  version: 2.3.0
+  version: 2.4.0
 ---
 
 # Ryo2D Gamepad/Controller Specialist
@@ -52,7 +52,7 @@ Bind an action once and read it, instead of checking keys and buttons side by si
 fn on_enter(&mut self, ctx: &mut SceneContext) {
     use Binding::{Key, Pad};
     let stick = |direction| Binding::Stick(StickDirection { stick: Stick::Left, direction });
-    ctx.actions()
+    ctx.input.actions_mut()
         .bind("jump", [Key(KeyCode::Space), Pad(GamepadButton::South)])
         .bind("left", [Key(KeyCode::KeyA), Pad(GamepadButton::DPadLeft), stick(Direction::Left)])
         .bind("right", [Key(KeyCode::KeyD), Pad(GamepadButton::DPadRight), stick(Direction::Right)])
@@ -73,7 +73,7 @@ fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
 
 - `action_pressed` / `action_held` / `action_released` follow the one-shot rules of what they bind (seen by the first fixed step of a frame).
 - **Stick directions** are digital: `StickDirection { stick: Stick::Left | Stick::Right, direction: Direction::Up | Down | Left | Right }` goes down past 0.5 and comes up below 0.4, measured after the deadzone (a raw 0.55 reads 0.47), so a stick flick is one press. Read one directly with `ctx.input.stick_direction_pressed(dir)` (`_down`, `_released`).
-- **Rebinding:** `ctx.actions().rebind("jump", 0, Binding::Pad(GamepadButton::North))` replaces slot 0 (past the end it adds one); if other actions of the same group (`ui.*`, the game's, or a group such as `driving.*`) had that binding, they lose it, and it returns a `Rebound` saying what moved. One of the losers takes the binding the slot held (`swapped_with`): the first action the game bound itself, else an engine default (`move/*`, `jump`, `dash`) the game never bound, and only one the old binding would not double up on. So a game's own `left` rebound to D swaps with its own `right`, never with `move/right`, and a game on the presets rebinding its `fire` to Space swaps with `jump`; but breakout's `launch` rebound from W to D only takes D from `move/right`, because W is still `move/up`'s and giving it to `move/right` would push the paddle diagonally. The other losers are `taken_from`, and actions of the game's left with no key (for a key or mouse rebind) or no pad input (for a pad rebind) are `left_without` and warned in the log. A key the action already has in another slot swaps slots with the rebound one and takes nothing from other actions, so an action never holds one key twice. `Rebound::note()` is what a `ui.rebind` row shows under itself for two seconds: "Swapped with launch", "Swapped with launch; also taken from continue, jump", "Taken from move/right", then "; launch has no key now" (or "no button now", "have" for several); nothing when nothing moved (past the end with no collision, or the key already there). `reset_defaults()` puts every action back. Rebinding a name that was never bound does nothing and warns once, naming the closest bound action (the engine binds `move`, `jump` and `dash` from the start, so those are always there). `Binding::to_config()` / `parse` are the saved text (`"Pad:South"`, `"Stick:LeftUp"`). With `EngineBuilder::with_user_preferences([UserPreference::Bindings])` the bindings that differ from the defaults are kept in `system.json`: written with the player's settings a second after they change, and loaded at startup (`ryo-config-save`).
+- **Rebinding:** `ctx.input.actions_mut().rebind("jump", 0, Binding::Pad(GamepadButton::North))` replaces slot 0 (past the end it adds one); if other actions of the same group (`ui.*`, the game's, or a group such as `driving.*`) had that binding, they lose it, and it returns a `Rebound` saying what moved. One of the losers takes the binding the slot held (`swapped_with`): the first action the game bound itself, else an engine default (`move/*`, `jump`, `dash`) the game never bound, and only one the old binding would not double up on. So a game's own `left` rebound to D swaps with its own `right`, never with `move/right`, and a game on the presets rebinding its `fire` to Space swaps with `jump`; but breakout's `launch` rebound from W to D only takes D from `move/right`, because W is still `move/up`'s and giving it to `move/right` would push the paddle diagonally. The other losers are `taken_from`, and actions of the game's left with no key (for a key or mouse rebind) or no pad input (for a pad rebind) are `left_without` and warned in the log. A key the action already has in another slot swaps slots with the rebound one and takes nothing from other actions, so an action never holds one key twice. `Rebound::note()` is what a `ui.rebind` row shows under itself for two seconds: "Swapped with launch", "Swapped with launch; also taken from continue, jump", "Taken from move/right", then "; launch has no key now" (or "no button now", "have" for several); nothing when nothing moved (past the end with no collision, or the key already there). `reset_defaults()` puts every action back. Rebinding a name that was never bound does nothing and warns once, naming the closest bound action (the engine binds `move`, `jump` and `dash` from the start, so those are always there). `Binding::to_config()` / `parse` are the saved text (`"Pad:South"`, `"Stick:LeftUp"`). With `EngineBuilder::with_user_preferences([UserPreference::Bindings])` the bindings that differ from the defaults are kept in `system.json`: written with the player's settings a second after they change, and loaded at startup (`ryo-config-save`).
 - **The UI's actions** are pre-bound: `ui.up/down/left/right` (arrows, D-pad, left stick), `ui.confirm` (Enter, Space, South), `ui.back` (Escape, East), `ui.next` (Tab), `ui.tab_next` / `ui.tab_prev` (E / Q and the bumpers). Menus inside a focus scope are played with them; with no scope on screen the D-pad, the stick and A stay gameplay's (`ryo-ui`, Focus and Navigation).
 
 ## Analogue Actions: Vectors and Values
@@ -84,7 +84,7 @@ A 2D action (movement, aiming) is bound with `bind_vector` and read as a `Vec2`;
 <!-- self: player: Entity -->
 ```rust
 fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.actions()
+    ctx.input.actions_mut()
         .bind_vector(
             "move",
             VectorBinding::wasd()
@@ -115,7 +115,7 @@ fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
 - **`action_value`**: a 1D action's positive side minus its negative (two keys read -1, 0 or 1; a whole axis its value), a plain action's strongest binding (a key 1, an axis its value), a vector action's length. A plain or 1D action's `action_vector` is `(value, 0)`; an unknown name reads 0.
 - **`Binding::Axis { axis: PadAxis, sign: AxisSign }`**: `PadAxis::LeftX`, `LeftY`, `RightX`, `RightY` (stick y +up), `LeftTrigger`, `RightTrigger`; `AxisSign::Full` (`Binding::axis(..)`), `Positive` or `Negative` for a half (read 0 to 1). Its saved text is `"Axis:LeftX"`, `"Axis:LeftX+"`, `"Axis:LeftX-"`.
 - **Digital reads of analogue bindings** use the thresholds after the deadzone: `action_pressed("throttle")` presses when the trigger passes 0.5 and releases below 0.4; a stick axis half is its stick direction. The digital reads of a vector or 1D action are any of its parts' bindings.
-- **Each part is an action**: `bind_vector("move", ..)` makes `move/up`, `move/down`, `move/left` and `move/right`; `bind_axis("steer", ..)` makes `steer/positive` and `steer/negative`. The player rebinds a direction with a `ui.rebind("move/up")` row (one row per direction) or `ctx.actions().rebind("move/up", 0, ..)`, and each is saved under its own name. The stick and the deadzone stay the game's; `rebind("move", ..)` does nothing, and a `ui.rebind("move")` row captures nothing and warns, naming the parts. `names()` lists the composite and its parts: a settings screen built from it skips `actions.is_composite(name)`. `ui.prompt("move")` shows one binding per part on the device in use (`[W/A/S/D]`, or the four glyphs when the game registered them).
+- **Each part is an action**: `bind_vector("move", ..)` makes `move/up`, `move/down`, `move/left` and `move/right`; `bind_axis("steer", ..)` makes `steer/positive` and `steer/negative`. The player rebinds a direction with a `ui.rebind("move/up")` row (one row per direction) or `ctx.input.actions_mut().rebind("move/up", 0, ..)`, and each is saved under its own name. The stick and the deadzone stay the game's; `rebind("move", ..)` does nothing, and a `ui.rebind("move")` row captures nothing and warns, naming the parts. `names()` lists the composite and its parts: a settings screen built from it skips `actions.is_composite(name)`. `ui.prompt("move")` shows one binding per part on the device in use (`[W/A/S/D]`, or the four glyphs when the game registered them).
 - **A whole stick axis in a direction** is kept as that direction's half: `VectorBinding { left: vec![Binding::axis(PadAxis::LeftX)], .. }` (or a rebind of `move/left` to it) becomes `Axis:LeftX-`, so pushing right neither moves nor presses `move/left`.
 - **Players**: `ctx.input.player(p).action_vector("move")` / `.action_value(..)` read that player's pads (player 0's include the keyboard).
 
@@ -129,8 +129,8 @@ fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
         ctx.input.consume_action("jump");
     }
     // In the car the on-foot actions go quiet and the driving ones read
-    ctx.actions().set_group_enabled("game", !self.driving);
-    ctx.actions().set_group_enabled("driving", self.driving);
+    ctx.input.actions_mut().set_group_enabled("game", !self.driving);
+    ctx.input.actions_mut().set_group_enabled("driving", self.driving);
     SceneAction::Continue
 }
 ```

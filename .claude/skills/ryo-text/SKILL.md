@@ -2,7 +2,7 @@
 name: ryo-text
 description: "Text: fonts, styles, rich text and markup, inline icons, typewriter reveal and glyph effects, world text (Text2d) and the damage-number recipe."
 metadata:
-  version: 1.4.0
+  version: 1.5.0
 ---
 
 # Ryo2D Text Specialist
@@ -36,7 +36,7 @@ fn ui(&mut self, ui: &mut UiContext, _ctx: &mut SceneContext) -> SceneAction {
 
 ## 2. Fonts
 
-`Fonts` is a resource, reached with `ctx.fonts()` in scenes (`ResMut<Fonts>` in systems). Changes take effect at the start of the next frame; text using a changed font lays out again.
+`Fonts` is a resource, reached with `ctx.fonts()` in scenes (`ResMut<Fonts>` in systems). `Fonts` follows the font assets right after the asset pump, at the start of each UI pass, at the start of drawing a frame and in `ctx.fonts()`, so a system that adds a font sees its face from the next of those points; text using a changed font lays out again.
 
 - **Fonts are assets.** A `Font` (or `BitmapFont`) joins `Fonts` while it is in the asset registry, loaded or added from embedded bytes, and leaves, with its glyphs, once it is freed: hold its handle as long as text uses it (a scene field, a resource, or a role, which holds its own). In a scene `ctx.fonts()` already has a font just added; one loaded with `load` joins when it lands, and text naming it meanwhile falls back quietly, as an unknown family does.
 - Registering is idempotent: two fonts of the same bytes and face index, or bitmap fonts of the same family, sheet, cell and characters, share one face, and a `set_role` or `set_render` to what a font already is changes nothing, so no text lays out again.
@@ -218,7 +218,7 @@ let hint = RichText::new("Hold ").prompt("dash").plain(" to dash");
 
 - Prompts are resolved before layout, in the UI and on world text alike, and change when the player's device does.
 - A glyph registered in `TextIcons` under the binding's name draws as an inline icon: `prompt.key.<KeyCode>` (`prompt.key.Space`), `prompt.mouse.<Button>` (`prompt.mouse.Left`), `prompt.pad.<xbox|playstation|nintendo>.<GamepadButton>` (`prompt.pad.xbox.South`), `prompt.stick.<Stick><Direction>` (`prompt.stick.LeftUp`). Without one, a short label such as `[A]` or `[Space]` is drawn bold in the theme's accent colour, at the size and effects of the span it was written in (`[size=32]Press [prompt=start][/size]`).
-- An action with no binding shows `[?]`. Bind actions with `ctx.actions()` (`ryo-controller`).
+- An action with no binding shows `[?]`. Bind actions with `ctx.input.actions_mut()` (`ryo-controller`).
 
 ## 5. Icons
 
@@ -346,7 +346,7 @@ ctx.world.spawn((
 
 - Fields are public (`text`, `style`, `layout`, `lit`, `z_order`, `blend`, `opacity`); the type is `#[non_exhaustive]`, so build it with the builders.
 - A `Text2d` scaled to zero draws nothing and warns nothing, so a pop-in tween can start there; a non-finite transform is warned once per entity.
-- The component requires `Transform` and `TextBounds`. The entity's transform moves, turns and scales the text; make it a child (`ctx.spawn_child(parent, bundle)`) to follow a sprite.
+- The component requires `Transform` and `TextBounds`. The entity's transform moves, turns and scales the text; make it a child (`ctx.world.spawn_child(parent, bundle)`) to follow a sprite.
 - **`TextBounds { size, offset }`** is the laid-out block in world units before the entity's scale and rotation; `offset` runs from the entity's position to the block's top-left. It is updated when the text is drawn, so read it a frame after spawning.
 - **Opacity is applied when the text is drawn and is not part of the layout.** Changing it every frame lays nothing out again. A tween's alpha target drives it: `Tween::fade_out(0.4)` or `.to_alpha(0.0)` on the entity, exactly as for a `Renderable`. Never fade through `style.color`.
 - **Lighting:** lit text is darkened and coloured by the scene's lights like sprites; unlit text (the default) is drawn at full brightness.

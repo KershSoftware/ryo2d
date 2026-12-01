@@ -43,7 +43,7 @@ pub(crate) fn asset<T: Asset + Clone>(ctx: &mut SceneContext, handle: &Handle<T>
 /// a pad's left stick or D-pad moves and South jumps: the movement actions,
 /// with `move` bound to WASD in place of the arrows
 pub(crate) fn bindings(ctx: &mut SceneContext) -> MoveBindings {
-  ctx.actions().bind_vector(
+  ctx.input.actions_mut().bind_vector(
     "move",
     VectorBinding::wasd()
       .and(VectorBinding::dpad())
@@ -321,7 +321,7 @@ fn spawn_platformer_player(
     .id();
   if let Some(sprite) = sprite {
     // 16 px tall over a 14 px box: the sprite's feet on the box's
-    ctx.spawn_child(
+    ctx.world.spawn_child(
       player,
       (
         Transform::from_xy(0.0, -1.0),
@@ -355,7 +355,7 @@ pub(crate) fn spawn_top_down_player(
     .id();
   if let Some(sprite) = sprite {
     // The sprite stands on the circle: its bottom edge at the circle's
-    ctx.spawn_child(
+    ctx.world.spawn_child(
       player,
       (
         Transform::from_xy(0.0, -3.5),

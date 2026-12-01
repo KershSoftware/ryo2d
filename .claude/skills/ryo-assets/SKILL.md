@@ -2,7 +2,7 @@
 name: ryo-assets
 description: "Assets - loading images, SVG, shaders, fonts, UI files, themes, audio (clips, sound and music definitions, the mixer), particle effects, skeletons and tile maps (Tiled maps, tilesets and worlds, LDtk projects) through the registry (load_now and load), asset paths, handles and what keeps an asset alive, load states and loading screens, embedded assets with add, hot reload and AssetEvent, custom asset types and loaders, and the debug checker."
 metadata:
-  version: 1.11.0
+  version: 1.12.0
 ---
 
 # Ryo2D Assets
@@ -106,7 +106,7 @@ if let Some(backdrop) = &self.backdrop
       assets.load_now::<Image>("coin.png"),
       assets.load_now::<Font>("fonts/Game.ttf"),
     ) {
-      ctx.insert_resource(GameArt { coin, font });
+      ctx.world.insert_resource(GameArt { coin, font });
     }
   }
   ```

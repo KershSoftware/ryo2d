@@ -2,7 +2,7 @@
 name: ryo-particles
 description: Particles - ParticleEffect assets built in code or read from hot-reloading .particles.ron files (emission, shapes, curves and gradients, sprite sheets, forces, sub-emitters), ParticleEmitter entities the engine runs and draws, one-shots with ctx.particles().play_at, attractors, collisions, presets, pause and time, the budget.
 metadata:
-  version: 2.5.0
+  version: 2.6.0
 ---
 
 # Ryo2D Particles
@@ -303,7 +303,7 @@ ctx.world.spawn((
     .with_z(20)         // its draw order, over the effect's z
     .with_speed(0.5),   // its time as a multiple of game time (0 to 100)
 ));
-ctx.spawn_child(torch, (Transform::from_xy(0.0, -8.0), ParticleEmitter::new(fire)));
+ctx.world.spawn_child(torch, (Transform::from_xy(0.0, -8.0), ParticleEmitter::new(fire)));
 ```
 
 Other builders: `unscaled()` (real time, below), `stopped()` (emits nothing until `play`), `once()` (one cycle of its effect, even a looping one), `despawn_when_finished()`.
@@ -379,7 +379,7 @@ for finished in ctx.messages::<EmitterFinished>() {
 
 ### Teleports
 
-Moving an emitter far in one step would spread its stream along the jump. Call `ctx.skip_interpolation(entity)` after the move, on any emitter, `Interpolated` or not: its next step spawns at the new place only, so a teleport never streaks. An emitter just spawned or just enabled again does not streak either.
+Moving an emitter far in one step would spread its stream along the jump. Call `ctx.world.skip_interpolation(entity)` after the move, on any emitter, `Interpolated` or not: its next step spawns at the new place only, so a teleport never streaks. An emitter just spawned or just enabled again does not streak either.
 
 <!-- given: to: Vec2 -->
 <!-- self: portal: Entity -->
@@ -387,7 +387,7 @@ Moving an emitter far in one step would spread its stream along the jump. Call `
 if let Some(mut transform) = ctx.world.get_mut::<Transform>(self.portal) {
   transform.translation = to;
 }
-ctx.skip_interpolation(self.portal);
+ctx.world.skip_interpolation(self.portal);
 ```
 
 ### Disabled emitters

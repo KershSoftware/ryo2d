@@ -356,7 +356,8 @@ struct Controls {
 impl Scene for Controls {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
     ctx
-      .actions()
+      .input
+      .actions_mut()
       .bind("jump", [Binding::Key(KeyCode::Space)])
       .bind("fire", [Binding::Key(KeyCode::KeyJ)]);
   }

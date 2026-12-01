@@ -2,7 +2,7 @@
 name: ryo-physics
 description: Rapier2D physics integration - bodies, colliders, one-way colliders, layers, masks and floors (storeys), triggers, joints, queries, contact state and collision messages.
 metadata:
-  version: 3.9.0
+  version: 3.10.0
 ---
 
 # Ryo2D Physics Specialist
@@ -247,23 +247,23 @@ On `CollisionStopped` either entity may already be despawned: check before you q
 
 ## Forces and impulses
 
-Methods on `Physics` (`ctx.physics_mut()`), for dynamic bodies only (others ignore them):
+Methods on `Physics` (`ctx.physics()`), for dynamic bodies only (others ignore them):
 
 <!-- given: body: Entity, impulse: Vec2, force: Vec2, world_point: Vec2 -->
 ```rust
-ctx.physics_mut().apply_impulse(body, Vec2::new(0.0, -300.0));        // instant, mass * px/s
-ctx.physics_mut().apply_impulse_at(body, impulse, world_point);        // off-centre also spins
-ctx.physics_mut().apply_angular_impulse(body, 5.0);
-ctx.physics_mut().apply_force(body, Vec2::new(500.0, 0.0));            // mass * px/s^2, next step only
-ctx.physics_mut().apply_force_at(body, force, world_point);
-ctx.physics_mut().apply_torque(body, 20.0);
+ctx.physics().apply_impulse(body, Vec2::new(0.0, -300.0));        // instant, mass * px/s
+ctx.physics().apply_impulse_at(body, impulse, world_point);        // off-centre also spins
+ctx.physics().apply_angular_impulse(body, 5.0);
+ctx.physics().apply_force(body, Vec2::new(500.0, 0.0));            // mass * px/s^2, next step only
+ctx.physics().apply_force_at(body, force, world_point);
+ctx.physics().apply_torque(body, 20.0);
 ```
 
 Forces last one step: call them every step for a steady push (a thruster in `update`). Impulses are instant. Both queue until the next step, accumulate while physics is paused and apply together when it resumes.
 
 ## Queries
 
-All on `&Physics` (`ctx.physics()`), in pixels, and they see the world as the last step left it (a body spawned this tick is not in them yet, and nor is a tile map that landed this frame until its first fixed step has run: place a character on a new map at a point its designer marked, not by casting a ray down to its ground).
+All on `Physics` (`ctx.physics()`, a `Mut` that borrows the context: bind it for several calls), in pixels, and they see the world as the last step left it (a body spawned this tick is not in them yet, and nor is a tile map that landed this frame until its first fixed step has run: place a character on a new map at a point its designer marked, not by casting a ray down to its ground).
 
 ```rust,ignore
 // Signatures
@@ -339,7 +339,7 @@ Builders: `at(point)`, `with_anchors(a_local, b_local)`, `with_limits(min, max)`
 
 ## Units and `PhysicsConfig`
 
-A resource: `ctx.resource_mut::<PhysicsConfig>()` edits it live, effective next step. `gravity` (default `(0, 980)` px/s², +Y down), `pixels_per_meter` (default 100, see below), `solver_iterations` (default 4; more is stiffer stacks and joints, at a cost). Builders: `with_gravity`, `zero_gravity()` (top-down and space games), `with_pixels_per_meter`, `with_solver_iterations`. Insert it before `run()` with `EngineBuilder::insert_resource`.
+A resource: `ctx.world.get_resource_mut::<PhysicsConfig>()` edits it live, effective next step. `gravity` (default `(0, 980)` px/s², +Y down), `pixels_per_meter` (default 100, see below), `solver_iterations` (default 4; more is stiffer stacks and joints, at a cost). Builders: `with_gravity`, `zero_gravity()` (top-down and space games), `with_pixels_per_meter`, `with_solver_iterations`. Insert it before `run()` with `EngineBuilder::insert_resource`.
 
 Choose `pixels_per_meter` so the game's typical moving bodies are roughly 0.5 to 2 m: Rapier's tolerances, contact padding and sleep thresholds are tuned for that. The default 100 suits sprites of roughly 50 to 200 px; a pixel-art game with 16 to 32 px characters should consider 32 (`PhysicsConfig::default().with_pixels_per_meter(32.0)`). Changing it changes masses (density is per square metre) and those tolerances, not gravity (px/s²).
 
@@ -402,7 +402,7 @@ if grounded
 
 ### Teleporting
 
-Write the `Transform`; the body teleports on the next physics step. Call `ctx.skip_interpolation(entity)` if the entity is `Interpolated`, so it does not slide there.
+Write the `Transform`; the body teleports on the next physics step. Call `ctx.world.skip_interpolation(entity)` if the entity is `Interpolated`, so it does not slide there.
 
 ## Pitfalls
 

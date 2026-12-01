@@ -2,7 +2,7 @@
 name: ryo-character
 description: Characters - the character controller, platformer and top-down movement presets, MoveIntent and the movement actions, one-way platforms, triggers with pickups, kill zones, checkpoints and respawns, tile colliders and knockback.
 metadata:
-  version: 1.8.0
+  version: 1.9.0
 ---
 
 # Ryo2D Characters
@@ -76,7 +76,7 @@ Top-down characters report only walls. For contacts as messages (`CollisionStart
 
 ### Teleporting
 
-Writing a character's `Transform` teleports it: it is put there without a sweep, its `CharacterState` resets (in the air, touching nothing, any drop-through over), and it still moves by its `Velocity` from the new pose in that step, pushing out of whatever it was put into first. A rotation written with it is kept. So a respawn onto a floor reports `landed` on that step (unless its `Velocity` rises that step: a floor the character rises off, by more than its skin, is not its floor), and a correction mid-flight costs no step of motion. A write that leaves the pose where it was does not count. Zero `Velocity` too if it should arrive standing still, and call `ctx.skip_interpolation(entity)` if it is `Interpolated`.
+Writing a character's `Transform` teleports it: it is put there without a sweep, its `CharacterState` resets (in the air, touching nothing, any drop-through over), and it still moves by its `Velocity` from the new pose in that step, pushing out of whatever it was put into first. A rotation written with it is kept. So a respawn onto a floor reports `landed` on that step (unless its `Velocity` rises that step: a floor the character rises off, by more than its skin, is not its floor), and a correction mid-flight costs no step of motion. A write that leaves the pose where it was does not count. Zero `Velocity` too if it should arrive standing still, and call `ctx.world.skip_interpolation(entity)` if it is `Interpolated`.
 
 ### Riding and pushing
 
@@ -131,12 +131,12 @@ Collider::rect(8.0, 96.0).one_way_towards(Vec2::NEG_X);  // stops what comes fro
 
 ```rust
 // WASD only (the arrows drive a menu), with a pad's D-pad and left stick
-ctx.actions().bind_vector(
+ctx.input.actions_mut().bind_vector(
   "move",
   VectorBinding::wasd().and(VectorBinding::dpad()).with_stick(Stick::Left),
 );
 // W jumps as well as Space and South
-ctx.actions().bind(
+ctx.input.actions_mut().bind(
   "jump",
   [Binding::Key(KeyCode::Space), Binding::Key(KeyCode::KeyW), Binding::Pad(GamepadButton::South)],
 );
@@ -151,7 +151,7 @@ ctx.world.spawn((
 **Local players:** each character reads its own player's devices: `MoveBindings::for_player(PlayerId(1))` reads the pad assigned to player 1 (`ctx.input.assign_pad`, or `join_on_press`; `ryo-controller`), with the same action names. Player 0 keeps the keyboard. Two players on one keyboard are both player 0, so each gets actions of its own, named with a suffix and no `.` (`move_p1`, `jump_p1`; `move_p2`, `jump_p2`), and its character `with_actions`. A `.` would make a group (`p1.move` is in group `p1`): a rebind swaps only inside a group, so player 1 rebinding jump onto player 2's key would leave both on it, and switching the game group off would leave both players moving. With the suffix all of them sit in the game group with the rest.
 
 ```rust
-ctx.actions()
+ctx.input.actions_mut()
   .bind_vector("move_p1", VectorBinding::wasd())
   .bind("jump_p1", [Binding::Key(KeyCode::Space)])
   .bind("dash_p1", [Binding::Key(KeyCode::ShiftLeft)])
@@ -424,7 +424,7 @@ impl Scene for Level {
       ))
       .id();
     // The sprite is a child, so squash and stretch leave the hitbox alone
-    self.sprite = Some(ctx.spawn_child(player, (Transform::IDENTITY, Renderable::image(look))));
+    self.sprite = Some(ctx.world.spawn_child(player, (Transform::IDENTITY, Renderable::image(look))));
     self.player = Some(player);
   }
 

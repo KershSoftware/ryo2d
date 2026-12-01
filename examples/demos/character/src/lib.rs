@@ -25,7 +25,7 @@ pub fn demo() -> Demo {
 /// and a pad's left stick or D-pad, South and West: the movement actions,
 /// with `move` bound to WASD in place of the arrows.
 fn bindings(ctx: &mut SceneContext) -> MoveBindings {
-  ctx.actions().bind_vector(
+  ctx.input.actions_mut().bind_vector(
     "move",
     VectorBinding::wasd()
       .and(VectorBinding::dpad())

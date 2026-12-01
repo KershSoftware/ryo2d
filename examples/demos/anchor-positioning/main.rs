@@ -148,7 +148,7 @@ impl DemoPage for AnchorPage {
 
       // Spawn the demo sprite as the crosshair's child, placed by its anchor;
       // its local position is the offset from the crosshair
-      let entity = ctx.spawn_child(
+      let entity = ctx.world.spawn_child(
         crosshair,
         (
           DemoSprite,

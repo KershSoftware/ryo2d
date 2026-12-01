@@ -318,9 +318,11 @@ pub(crate) struct BuiltinFonts {
 /// scenes, `ResMut<Fonts>` in systems.
 ///
 /// The registry follows the world's font stores: a font is registered once
-/// it is in `Assets<Font>` (a scene's `ctx.fonts()` sees one it has just
-/// added; a system sees it from the next frame) and unregistered when it is
-/// freed. Its glyphs then leave the glyph atlas. Faces are registered in
+/// it is in `Assets<Font>` and unregistered when it is freed. It follows
+/// right after the asset pump, at the start of each UI pass, at the start of
+/// drawing a frame and in `ctx.fonts()`, so a scene's `ctx.fonts()` sees a
+/// font it has just added, while a system or a raw read of the resource sees
+/// a font added earlier in the same frame from the next of those points. Its glyphs then leave the glyph atlas. Faces are registered in
 /// the order their fonts arrive, the built-ins first; a family's faces are
 /// told apart by weight and slant, and at a tie the face registered first
 /// wins.
@@ -923,8 +925,10 @@ struct StoreChanges {
 /// Brings the world's `Fonts` in line with its font stores: fonts added,
 /// changed or freed since it last did. The engine runs it right after the
 /// asset pump (so a freed font's face goes before the frame's text is laid
-/// out), at the start of each UI pass and in `ctx.fonts()`. Nothing changed,
-/// it costs a few lookups and allocates nothing
+/// out), at the start of each UI pass, at the start of drawing a frame (before
+/// fonts are synced to the GPU and world text is laid out, with or without a
+/// GPU) and in `ctx.fonts()`. Nothing changed, it costs a few lookups and
+/// allocates nothing
 pub(crate) fn fonts_follow_assets(world: &mut World) {
   let Some(fonts) = world.get_resource::<Fonts>() else {
     return;

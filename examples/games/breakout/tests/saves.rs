@@ -21,7 +21,7 @@ struct Read(u32);
 impl Scene for Reader {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
     let score = load_high_score(ctx);
-    ctx.insert_resource(Read(score));
+    ctx.world.insert_resource(Read(score));
   }
 }
 

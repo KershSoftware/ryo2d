@@ -19,7 +19,7 @@ There are two styles. **Closures** (sections 1 to 14) call the builders every fr
 ```rust
 impl Scene for Hud {
   fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) -> SceneAction {
-    let score = ctx.resource::<Score>().map_or(0, |s| s.0);
+    let score = ctx.world.get_resource::<Score>().map_or(0, |s| s.0);
     ui.text(format!("Score {score}")).anchor(Anchor::TopRight);
     if ui.button("Pause").at(Rect::new(10.0, 10.0, 80.0, 28.0)).clicked() {
       return SceneAction::Push(Box::new(PauseMenu::default()));
@@ -32,7 +32,7 @@ impl Scene for Hud {
 - Runs **once per frame, before the fixed steps** (`update`), for every visible scene bottom-up (the top scene, plus the scenes under a chain of `is_transparent` scenes).
 - **The top-scene rule.** Only the top scene's widgets take input: pointer, wheel, focus, keys and Back. A lower scene still draws, but its widgets report nothing (no `clicked`, a focused text field stops getting keys) and `ui.back()` is false there. A pause menu pushed over gameplay gets every click.
 - Only the top scene's returned `SceneAction` applies, and it applies at once: when it brings a new scene to the top, the UI is drawn again so the new scene shows this frame. While a scene transition runs, a scene change returned from `ui` is ignored (only `Quit` applies), so a second click cannot restart a fade.
-- `ctx` is the full `SceneContext`: read the world for a HUD, write messages, change the theme (`ctx.ui_theme()`) or the actions (`ctx.actions()`).
+- `ctx` is the full `SceneContext`: read the world for a HUD, write messages, change the theme (`ctx.ui_theme()`) or the actions (`ctx.input.actions_mut()`).
 - The UI is drawn into its own image, composited last, above the world, lighting and post-processing; it is never lit. Engine overlays and the console draw above it. Alpha blends in sRGB space, as on the web: a 50% black panel over white is mid grey (128).
 - `ui.dt()` is the **real** frame delta (it runs through pause, slow motion and hitstop).
 
@@ -150,7 +150,7 @@ ui.panel()                       // a column with the panel look and padding; it
 | Choice list | `if let Some(i) = ui.choice_list(&["Yes", "No"]).show() {}` | a focus scope of choices; keys 1-9 pick; `.default(i)` |
 | Slot | `ui.slot().icon(&sprite).count(3).selected(true);` | a square for inventories; no icon is an empty slot; `.filter(..)` |
 | Prompt | `ui.prompt("jump");` | the key, button or glyph for an action on the player's last device; a vector or 1D action (`move`) shows one per part, `W/A/S/D` |
-| Rebind row | `ui.rebind("jump").label("Jump");` | Confirm waits for the next key or pad button; `.slot(1)` for the second binding. A vector action rebinds one direction per row (`ui.rebind("move/up")`); a row on `move` itself captures nothing and warns. When the captured key was another action's, the row says what moved for two seconds (`Rebound::note`: "Swapped with launch; also taken from continue", "Taken from move/right; launch has no key now"). A row for a name never bound shows "?", never captures and warns once (`ctx.actions().rebind` on one warns too); the engine's `move`, `jump` and `dash` are bound from the start, so their rows work before any character exists |
+| Rebind row | `ui.rebind("jump").label("Jump");` | Confirm waits for the next key or pad button; `.slot(1)` for the second binding. A vector action rebinds one direction per row (`ui.rebind("move/up")`); a row on `move` itself captures nothing and warns. When the captured key was another action's, the row says what moved for two seconds (`Rebound::note`: "Swapped with launch; also taken from continue", "Taken from move/right; launch has no key now"). A row for a name never bound shows "?", never captures and warns once (`ctx.input.actions_mut().rebind` on one warns too); the engine's `move`, `jump` and `dash` are bound from the start, so their rows work before any character exists |
 | Custom | `ui.custom(120.0, 24.0).sense(Sense::click()).paint(\|p, r\| ..)` | paint in its own units with a `Painter` (below) |
 | Separator, spacer | `ui.separator(); ui.spacer();` | a line across; empty room that grows |
 | Tooltip | `ui.button("Save").tooltip("Saves to slot 1");` | after the theme's delay (0.5 s) of hover, or of focus with the ring showing |
@@ -639,7 +639,7 @@ fn setting_row(ui: &mut UiContext, label: &str, widget: impl FnOnce(&mut UiConte
 
 impl Scene for SettingsScreen {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    bind_actions(ctx.actions());
+    bind_actions(ctx.input.actions_mut());
   }
 
   fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) -> SceneAction {
@@ -717,7 +717,7 @@ impl Scene for SettingsScreen {
       settings.set_vsync(vsync);
     }
     if reset {
-      ctx.actions().reset_defaults();
+      ctx.input.actions_mut().reset_defaults();
     }
     if ui.back() {
       return SceneAction::Pop;
@@ -1078,7 +1078,7 @@ impl Default for Level {
 
 impl Scene for Level {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.actions().bind(
+    ctx.input.actions_mut().bind(
       "pause",
       [
         Binding::Key(KeyCode::KeyP),
@@ -1275,7 +1275,7 @@ pub struct UiEvent {
   #[derive(Resource, Default)]
   struct Picked(Option<String>);
 
-  ctx.insert_resource(Picked::default());
+  ctx.world.insert_resource(Picked::default());
   if let Some(play) = ctx.nodes().find("play") {
     ctx.world.entity_mut(play).observe(|event: On<UiEvent>, mut picked: ResMut<Picked>| {
       if event.kind == UiEventKind::Clicked {

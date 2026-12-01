@@ -3735,3 +3735,44 @@ mod failures {
     assert_eq!(resolved.hot_reload, cfg!(debug_assertions));
   }
 }
+
+#[test]
+fn a_font_added_after_the_ui_pass_is_known_before_the_frame_s_text_is_drawn() {
+  use crate::core::asset::{Assets, Handle};
+  use crate::core::ecs::{ResMut, Resource};
+  use crate::core::testing::HeadlessEngine;
+  use crate::core::text::{Font, Fonts};
+
+  const PRESS_START: &[u8] =
+    include_bytes!("../../../examples/games/breakout/assets/fonts/PressStart2P-Regular.ttf");
+
+  #[derive(Resource, Default)]
+  struct Added(Option<Handle<Font>>);
+
+  // Runs in `Update`, after the frame's asset pump and UI pass
+  fn add_font(mut store: ResMut<Assets<Font>>, mut added: ResMut<Added>) {
+    if added.0.is_none()
+      && let Ok(font) = Font::from_bytes(PRESS_START.to_vec())
+    {
+      added.0 = Some(store.add(font));
+    }
+  }
+
+  let builder = EngineBuilder::new()
+    .resolution(64, 64)
+    .insert_resource(Added::default())
+    .add_systems(Phase::Update, add_font)
+    .start_scene(EmptyScene);
+  let Some(mut engine) = HeadlessEngine::new_or_skip(builder) else {
+    return;
+  };
+  engine.step_frames(1).unwrap();
+  let world = engine.world();
+  let Some(handle) = world.resource::<Added>().0.clone() else {
+    panic!("the system added a font");
+  };
+  assert!(
+    world.resource::<Fonts>().face_of(&handle).is_some(),
+    "the font is registered once the frame has been drawn"
+  );
+}

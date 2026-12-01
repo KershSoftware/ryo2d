@@ -68,6 +68,9 @@ impl Engine {
 
   fn draw_frame(&mut self) -> PresentOutcome {
     let render_start = Instant::now();
+    // A font a system added after the UI pass is known before any text is
+    // laid out or its faces synced, with or without a GPU
+    crate::core::text::fonts_follow_assets(&mut self.world);
     // Taken out for the frame so they can be used beside `self.world`
     // A minimised window draws nothing until it comes back
     if self.minimized {

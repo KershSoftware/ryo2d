@@ -74,7 +74,7 @@ impl DemoPage for VectorPage {
   }
 
   fn enter(&mut self, ctx: &mut SceneContext) {
-    ctx.actions().bind_vector(
+    ctx.input.actions_mut().bind_vector(
       AIM,
       VectorBinding::keys(KeyCode::KeyI, KeyCode::KeyK, KeyCode::KeyJ, KeyCode::KeyL)
         .with_stick(Stick::Right),

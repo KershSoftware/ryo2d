@@ -119,11 +119,11 @@ Hierarchy (`ChildOf(parent)` / `Children`, plus `trait WorldExt for World`):
 
 | | |
 |---|---|
-| `world.spawn_child(parent: Entity, bundle: impl Bundle) -> Entity` | spawn under `parent` (also `ctx.spawn_child`) |
+| `world.spawn_child(parent: Entity, bundle: impl Bundle) -> Entity` | spawn under `parent` (`ctx.world.spawn_child(..)` in a scene) |
 | `world.spawn((bundle, ChildOf(parent)))` | the same, by hand; inserting `ChildOf` reparents |
 | `world.entity_mut(e).remove::<ChildOf>()` | detach; the local transform becomes the world one |
 | `world.detach_keep_world(entity: Entity)` | detach and keep the world position |
-| `world.skip_interpolation(entity: Entity)` | draw at the new transform next frame (after a teleport); also `ctx.skip_interpolation` |
+| `world.skip_interpolation(entity: Entity)` | draw at the new transform next frame (after a teleport; `ctx.world.skip_interpolation(..)` in a scene) |
 
 Despawning a parent despawns its descendants. Never make an entity its own ancestor.
 
@@ -400,7 +400,7 @@ pub struct SceneContext<'a> {
 }
 ```
 
-`time` and `input` are taken out of the world for the callback: use the fields (`ctx.world.resource::<Time>()` panics inside a callback). Systems always see them as resources. Cameras are entities: `ctx.camera()` reaches the main one.
+`time` and `input` are taken out of the world for the callback: use the fields (`ctx.world.resource::<Time>()` panics inside a callback). Systems always see them as resources. Cameras are entities: `ctx.camera()` reaches the main one. The context has no shorthand for what a field gives: resources and the hierarchy are the world's (`ctx.world.get_resource::<T>()`, `get_resource_mut`, `get_resource_or_init`, `insert_resource`, `spawn_child`, `skip_interpolation`) and the game's actions are `ctx.input.actions_mut()`.
 
 | Helper | |
 |---|---|
@@ -413,10 +413,6 @@ pub struct SceneContext<'a> {
 | `add_systems<M>(&mut self, phase: Phase, systems: impl IntoScheduleConfigs<ScheduleSystem, M>) -> Result<(), SceneScheduleError>` | scene-owned systems, run in `FixedSet::Game` / `UpdateSet::Game`; add them once, in `on_enter`. Refused, adding nothing: other phases (`SceneScheduleError::UnsupportedPhase`), a place they never run, such as `.after(FixedSet::Physics)` (`EngineSet`, naming the set), and the same line adding the same systems in a later callback (`AlreadyAdded`, with its location). `SceneScheduleError` is in the prelude |
 | `messages<T: Message + Clone>(&mut self) -> Vec<T>` | messages written since this scene last read `T` |
 | `write_message<T: Message>(&mut self, message: T)` | registers `T` on first use |
-| `resource<T: Resource>(&self) -> Option<&T>` | |
-| `resource_mut<T>(&mut self) -> Option<Mut<'_, T>>` | |
-| `resource_or_default<T: Default>(&mut self) -> Mut<'_, T>` | |
-| `insert_resource<T: Resource>(&mut self, value: T)` | |
 | `effects(&mut self) -> Mut<'_, EffectsManager>` | post-processing |
 | `lighting(&mut self) -> Mut<'_, LightingSettings>` | ambient, atmosphere, forced on/off |
 | `look(&mut self) -> Mut<'_, Look>` | exposure, tonemap curve, colour grading (see [The look](#the-look)) |
@@ -425,15 +421,12 @@ pub struct SceneContext<'a> {
 | `debug_draw(&mut self) -> Mut<'_, DebugDraw>` | debug lines and shapes over the world (see [Debug drawing](#debug-drawing)) |
 | `camera(&mut self) -> CameraMut<'_>` | the main camera (respawned over the design area if the game despawned it) |
 | `render_targets(&mut self) -> Mut<'_, RenderTargets>` | textures cameras render into and sprites show |
-| `actions(&mut self) -> &mut Actions` | bind, rebind and reset the game's actions (read them with `ctx.input.action_pressed(..)`; see [Input](#input)) |
 | `ui_theme(&mut self) -> Mut<'_, UiTheme>` | the UI theme (`get`, `set`, `modify`), from the next frame (see [UI](#ui)) |
 | `follow_ui_theme(&mut self, theme: Handle<Theme>)` | follow a theme asset: used at once if loaded (else when it lands), and again whenever it changes; a `modify` after it lasts until the asset next changes |
 | `nodes(&mut self) -> NodesView<'_>` | this scene's retained UI nodes: spawn trees (in code or from UI files), find nodes, set bindings, drive lists, read events (see [Node trees](#node-trees)); it borrows the context, so take it for each use |
 | `screen(&mut self) -> ScreenView<'_>` | the screen: `size() -> Vec2` (screen space: the window in logical pixels, or the resolution or pixel-art target), `scale_factor() -> f64`, `display_mode() -> DisplayMode` (both from `WindowInfo`), `ui_scale() -> f32` (render pixels per UI unit, as in effect), `set_ui_scale(Option<f32>)` (`None`: automatic; applied after the frame); the window's size and display mode are `settings()`; it borrows the context, so take it for each use (see [Window and cursor](#window-and-cursor)) |
 | `cursor(&mut self) -> CursorView<'_>` | the mouse cursor: style, visibility, confinement, lock and custom image, applied after the frame (see [Window and cursor](#window-and-cursor)); it borrows the context, so take it for each use |
 | `console(&mut self) -> ConsoleScope<'_>` | scene-scoped console handlers |
-| `spawn_child(&mut self, parent: Entity, bundle: impl Bundle) -> Entity` | |
-| `skip_interpolation(&mut self, entity: Entity)` | |
 
 Helpers that return `Mut<..>` borrow the context: chain one call (`ctx.effects().set_bloom(0.6)`) or bind `let mut fx = ctx.effects();` for several.
 
@@ -592,7 +585,7 @@ Engine messages (all `Message + Clone`):
 
 | Area | Methods |
 |---|---|
-| actions | `actions() -> &Actions`, `actions_mut() -> &mut Actions` (`ctx.actions()` in a scene), `action_pressed(&str)`, `action_held(&str)`, `action_released(&str)` (player 0's: the keyboard, the mouse and every pad not assigned to another player), `action_vector(&str) -> Vec2` (a 2D action: the stronger of its directions, diagonals normalised, and its stick, clamped to length 1, +y up; a non-vector action `(value, 0)`), `action_value(&str) -> f32` (a 1D action's positive side minus its negative, -1..1; a plain action's strongest binding, an axis its value; a vector's length; 0 for an unknown name), `action_pressed_within(&str, seconds: f32) -> bool` (pressed in the last `seconds` of the game clock and not consumed since; this frame's press counts in every fixed step; paused game time does not age it, a press while paused is not kept, and a scene change forgets it), `consume_action(&str)` (player 0's: reads not pressed for the rest of the frame, nor in the fixed step carrying it, and its buffered press is gone; the hold stays; a vector's parts with it; other players, actions sharing a binding, analogue and raw reads untouched; nothing while `block_all`), `consume_action_and_bindings(&str)` (that, and the keys and buttons it was pressed with hidden from every action and query for the rest of the frame). A name never bound reads nothing and warns once per name, naming the closest bound action. An action whose group is off reads nothing |
+| actions | `actions() -> &Actions`, `actions_mut() -> &mut Actions` (`ctx.input.actions_mut()` in a scene), `action_pressed(&str)`, `action_held(&str)`, `action_released(&str)` (player 0's: the keyboard, the mouse and every pad not assigned to another player), `action_vector(&str) -> Vec2` (a 2D action: the stronger of its directions, diagonals normalised, and its stick, clamped to length 1, +y up; a non-vector action `(value, 0)`), `action_value(&str) -> f32` (a 1D action's positive side minus its negative, -1..1; a plain action's strongest binding, an axis its value; a vector's length; 0 for an unknown name), `action_pressed_within(&str, seconds: f32) -> bool` (pressed in the last `seconds` of the game clock and not consumed since; this frame's press counts in every fixed step; paused game time does not age it, a press while paused is not kept, and a scene change forgets it), `consume_action(&str)` (player 0's: reads not pressed for the rest of the frame, nor in the fixed step carrying it, and its buffered press is gone; the hold stays; a vector's parts with it; other players, actions sharing a binding, analogue and raw reads untouched; nothing while `block_all`), `consume_action_and_bindings(&str)` (that, and the keys and buttons it was pressed with hidden from every action and query for the rest of the frame). A name never bound reads nothing and warns once per name, naming the closest bound action. An action whose group is off reads nothing |
 | deadzones | `set_stick_deadzone(f32)`, `set_trigger_deadzone(f32)` (the game's, 0 to `MAX_DEADZONE` 0.9, NaN clears; the player's `Settings::set_stick_deadzone` wins over it), `stick_deadzone() -> f32`, `trigger_deadzone() -> f32` (in use: the player's, else the game's, else `DEFAULT_STICK_DEADZONE` 0.15 radial / `DEFAULT_TRIGGER_DEADZONE` 0.05 linear) |
 | players | `player(PlayerId) -> PlayerInput` (one player's reads; a number past 3 reads nothing), `player_mut(PlayerId) -> PlayerInputMut` (to consume one player's actions: `consume_action(&str)`; `rumble(Rumble)` rumbles every connected pad assigned to it; player 0 with none assigned, its last used pad), `assign_pad(PadId, PlayerId)`, `unassign_pad(PadId)` (back to player 0), `player_of(PadId) -> PlayerId`, `join_on_press(players: u8)` (an unassigned pad's first button press joins the next free player of the first `players`, sending `PlayerJoined`; player 0 is free until a key or mouse button is pressed while joining; the joining press is held, never pressed; a full lobby leaves the pad player 0's, with no message), `join_on_press_from(first: PlayerId, players: u8)` (joining starts at `first`), `stop_joining()`, `is_joining()` |
 | keyboard | `key_down(KeyCode)`, `key_pressed(KeyCode)`, `key_released(KeyCode)`, `key_repeat(KeyCode)` (press or OS repeat) |
@@ -832,7 +825,7 @@ Rapier2D 0.36. A `Collider` joins the simulation on its own (a fixed collider) o
 | `Touch { collider, body, point, normal, impulse }` | a solid contact on an entity: the other side, the deepest point, the normal from the entity toward the other side (ground below is `(0, +1)`), the step's normal impulse |
 | `Contact { point: Vec2, normal: Vec2 }` | where two colliders first touched; the normal points from `a` to `b` |
 
-`Physics` (resource; `ctx.physics() -> &Physics`, `ctx.physics_mut() -> Mut<Physics>`). Queries see the world as the last step left it.
+`Physics` (resource; `ctx.physics() -> Mut<'_, Physics>`). Queries see the world as the last step left it.
 
 | Group | Methods |
 |---|---|
@@ -1172,7 +1165,7 @@ An effect (`ParticleEffect`, an asset) says how a kind of particle is born, move
 | `burst(&mut self, count: u32)` | adds `count` particles in its next step, whatever its effect emits and whether or not it plays, within `max_particles` and the budget. A `stopped()` emitter never reports `EmitterFinished` nor despawns: only `play` or `restart` arm it |
 | `is_playing() -> bool`, `is_finished() -> bool`, `is_unscaled() -> bool`, `alive() -> u32`, `speed() -> f32`, `z() -> Option<i32>` | finished: not playing, no live particles and no burst to add; `alive` as the last step left it |
 
-`ctx.skip_interpolation(entity)` also marks a `ParticleEmitter` on the entity, `Interpolated` or not: its next step spawns at the new place only, so a teleport never streaks. Despawning an emitter, or taking the component off, removes its particles. A `Disabled` emitter is frozen and hidden. A game-time emitter steps while its scene updates, so not under a scene that stops it; a scene transition doesn't stop it; an emitter added outside every scene is held while any scene is held.
+`ctx.world.skip_interpolation(entity)` also marks a `ParticleEmitter` on the entity, `Interpolated` or not: its next step spawns at the new place only, so a teleport never streaks. Despawning an emitter, or taking the component off, removes its particles. A `Disabled` emitter is frozen and hidden. A game-time emitter steps while its scene updates, so not under a scene that stops it; a scene transition doesn't stop it; an emitter added outside every scene is held while any scene is held.
 
 | `ParticleEffect` (asset; public fields, `.particles.ron` files through `ParticleEffectLoader`) | Default | |
 |---|---|---|
@@ -1373,7 +1366,7 @@ Three homes: the project's `Ryo.toml` (`Workspace`), the player's settings (`Set
 | `show_fps(&self) -> bool`, `set_show_fps(&mut self, show: bool)` | the FPS counter |
 | `shadow_quality(&self) -> ShadowQuality`, `set_shadow_quality(&mut self, quality: ShadowQuality)` | how finely lights' shadows are drawn (default `High`, or the game's: `[system] shadow_quality`, `EngineBuilder::shadow_quality`) |
 | `stick_deadzone(&self) -> Option<f32>`, `set_stick_deadzone(&mut self, Option<f32>)`, `trigger_deadzone`, `set_trigger_deadzone` | the player's deadzones, 0 to 0.9 (`None`, the default: the game's `Input::set_stick_deadzone`, else the engine's); `system.json`'s `input` section, kept with `UserPreference::Deadzones` |
-| `reset(&mut self, preference: UserPreference)`, `reset_all(&mut self)` | back to the game's defaults (`reset_all` also puts each section to its `Default`); bindings reset with `ctx.actions().reset_defaults()` |
+| `reset(&mut self, preference: UserPreference)`, `reset_all(&mut self)` | back to the game's defaults (`reset_all` also puts each section to its `Default`); bindings reset with `ctx.input.actions_mut().reset_defaults()` |
 | `is_kept(&self, preference: UserPreference) -> bool` | whether `system.json` keeps it (`with_user_preferences`) |
 | `game<T: 'static>(&self) -> &T`, `game_mut<T: 'static>(&mut self) -> &mut T` | the game's section of type `T`; panics for a type not registered with `game_settings` |
 
@@ -1746,7 +1739,7 @@ Families (see `ryo-network`):
 ## Profiling, console, logging
 
 - `profile_function!()` and `profile_scope!("name")`: puffin scopes, recorded only in a build with the engine's `profiler` feature (`ryo2d dev -p`, which passes `--features ryo2d/profiler`; the game needs no feature of its own) and while scopes are on (the profiler window open, or `[debug] enable_profiler`); nothing without the feature. See `ryo-profiler`.
-- `FrameCost` (resource the engine writes at the end of every frame, windowed or headless; read it with `ctx.resource::<FrameCost>()`, never write it): what recent frames cost the CPU, smoothed over about 50 frames, as the F1 frame timing overlay shows it. `update_ms()` (the UI pass and the fixed steps: scenes, systems, physics; the other phases, such as the asset pump, map spawning and transform propagation, count only in the total), `render_ms()` (gathering, building and uploading the frame), `present_ms()` (running the render passes and presenting, without the wait for the window's next image), `total_ms()` (the frame's work, the vsync wait and the sleep between frames left out), `fps()` (from wall-clock time, waits included; 0 until the second frame), `frames()` (frames measured). For a game's own performance readout.
+- `FrameCost` (resource the engine writes at the end of every frame, windowed or headless; read it with `ctx.world.get_resource::<FrameCost>()`, never write it): what recent frames cost the CPU, smoothed over about 50 frames, as the F1 frame timing overlay shows it. `update_ms()` (the UI pass and the fixed steps: scenes, systems, physics; the other phases, such as the asset pump, map spawning and transform propagation, count only in the total), `render_ms()` (gathering, building and uploading the frame), `present_ms()` (running the render passes and presenting, without the wait for the window's next image), `total_ms()` (the frame's work, the vsync wait and the sleep between frames left out), `fps()` (from wall-clock time, waits included; 0 until the second frame), `frames()` (frames measured). For a game's own performance readout.
 - `DEV_TOOLS: bool` (prelude; `ryo2d::DEV_TOOLS`): whether this build has the developer tools (the console, the dev windows, the debug keys and overlays, the log's ring): true in a development build (debug assertions) or with the `dev-tools` feature (`ryo2d build --dev-tools`), false in a game built with `ryo2d build`.
 - Logging (prelude macros): `trace!`, `debug!`, `info!`, `warn!`, `error!`, `format!`-style (`info!("score {}", s)`), logged under the target `game::` and the module path (`game::my_game::ai`); `warn_once!(..)` logs the first time its call site is reached with warnings let through (a site reached while its target is silenced keeps its line for later), for a warning in code that runs every frame. Usable before the engine is built (the first call installs the logger). Default levels: `info` for the game and the engine, `warn` for other crates; a game calling `log::info!` itself logs as a library (hidden at the defaults). Output: the terminal in a development build and every headless run, the browser console on the web, the log file (`logs/latest.log` in the save folder, the last run's `previous.log`, for every windowed native run), the logger window (F9) and the console. See `ryo-game-dev`, Logging.
 - `ryo2d::logging` (not in the prelude): `set_level(target: &str, LevelFilter)` and `level(target: &str) -> LevelFilter` (`game`, `engine` and `library` name the three defaults; any other target covers the targets under it, and the nearest wins), `ensure()` (install the logger; the macros and the engine call it), `Level` (`Error`, `Warn`, `Info`, `Debug`, `Trace`) and `LevelFilter` (those and `Off`; the `log` crate's, re-exported), `LogRecord { seq: u64, level: Level, target: String, origin: Origin, message: String, time: Duration, frame: Option<u64>, scope: u64 }` (`#[non_exhaustive]`: read, never built), `Origin { Engine, Game, Library }` (`Origin::of(target)`). `RYO_LOG` sets levels at start (`RYO_LOG=warn,game=debug`; `ryo-cli`).

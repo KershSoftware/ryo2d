@@ -722,7 +722,7 @@ impl DemoPage for WorldPage {
             .with_loop(TweenLoop::PingPong),
         ))
         .id();
-      let tag = ctx.spawn_child(
+      let tag = ctx.world.spawn_child(
         walker,
         (
           Transform::from_xy(0.0, -22.0),

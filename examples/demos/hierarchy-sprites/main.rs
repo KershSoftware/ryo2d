@@ -1,7 +1,7 @@
 //! Hierarchy Sprites Demo - Ryo2D Example
 //!
 //! This example demonstrates the parent-child entity relationship system:
-//! - `GlobalTransform` propagation through hierarchies (`ctx.spawn_child`, `ChildOf`)
+//! - `GlobalTransform` propagation through hierarchies (`ctx.world.spawn_child`, `ChildOf`)
 //! - Children orbiting parents (solar system style)
 //! - Nested hierarchies (planet → moon → satellite)
 //! - Detaching a child in place with `detach_keep_world`
@@ -103,7 +103,7 @@ impl HierarchyPage {
         .insert((ChildOf(moon), Transform::from_translation(SATELLITE_LOCAL)))
         .remove::<Interpolated>();
       // Jump straight back into orbit instead of sliding there
-      ctx.skip_interpolation(satellite);
+      ctx.world.skip_interpolation(satellite);
     }
     self.attached = !self.attached;
   }
@@ -167,7 +167,7 @@ impl DemoPage for HierarchyPage {
 
     // Create planet as child of sun (orbits around sun)
     // Local position is offset from sun center
-    let planet = ctx.spawn_child(
+    let planet = ctx.world.spawn_child(
       sun,
       (
         Planet,
@@ -177,7 +177,7 @@ impl DemoPage for HierarchyPage {
     );
 
     // Create moon as child of planet (orbits around planet)
-    let moon = ctx.spawn_child(
+    let moon = ctx.world.spawn_child(
       planet,
       (
         Moon,
@@ -187,7 +187,7 @@ impl DemoPage for HierarchyPage {
     );
 
     // Create satellite as child of moon (orbits around moon)
-    let satellite = ctx.spawn_child(
+    let satellite = ctx.world.spawn_child(
       moon,
       (
         Satellite,

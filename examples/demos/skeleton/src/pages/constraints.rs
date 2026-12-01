@@ -430,7 +430,7 @@ impl ConstraintsPage {
     }
     if wrapped {
       // From the right edge to the left at once, not drawn along the way
-      ctx.skip_interpolation(walker);
+      ctx.world.skip_interpolation(walker);
     }
     let Some(mut skeleton) = ctx.world.get_mut::<Skeleton>(walker) else {
       return;

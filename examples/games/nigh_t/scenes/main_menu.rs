@@ -95,7 +95,10 @@ impl MainMenuScene {
 impl Scene for MainMenuScene {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
     // Escape quits, an action the player can rebind
-    ctx.actions().bind("quit", [Binding::Key(KeyCode::Escape)]);
+    ctx
+      .input
+      .actions_mut()
+      .bind("quit", [Binding::Key(KeyCode::Escape)]);
     use_game_look(ctx);
 
     // Set ambient light to zero for pitch black darkness

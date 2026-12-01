@@ -182,7 +182,7 @@ settings.set_shadow_quality(ShadowQuality::Medium);           // the shadow atla
 - **A change applies the same frame**, after the fixed steps: the volumes reach the mixer at once, the window size and display mode go to the window after the frame, vsync reconfigures the surface, the shadow quality reaches the next lit frame's shadow maps, the deadzones reach `Input` at once, and the FPS counter shows or hides. A change made in a scene's `update` or `ui` applies that frame; one from an `Update` or `PostUpdate` system, the next.
 - **It saves itself** a second after the last change to a setting the game keeps, and at once when the game quits or its window is hidden or minimised (on the web, when the page is hidden). A slider dragged over 60 frames writes the file once. A setting set back to the game's default leaves the file.
 - **The window follows the player too:** a resize and a fullscreen toggle from the OS or F5 update `Settings`, so it always matches the window, and with `UserPreference::Resolution` kept the size the player drags the window to is saved.
-- `reset(UserPreference::MusicVolume)` puts one setting back to the game's default and `reset_all()` every one (and every game section to its `Default`); bindings reset with `ctx.actions().reset_defaults()`. `is_kept(preference)` says whether the game keeps it.
+- `reset(UserPreference::MusicVolume)` puts one setting back to the game's default and `reset_all()` every one (and every game section to its `Default`); bindings reset with `ctx.input.actions_mut().reset_defaults()`. `is_kept(preference)` says whether the game keeps it.
 - **The volume settings are points on a curve**, from 0 (silent) to 1 (the mix as designed): the gain is 40·log10(v) dB, so 0.5 is about -12 dB and 0.89 about -2 dB (`ryo-audio`, The player's volume settings).
 - `DisplayMode::all()` and `display_name()`, `Resolution::common()` and `display_name()` feed settings menus.
 - The UI scale is not a player setting: `ctx.screen().set_ui_scale(..)` sets it for the session, applied after the frame.
@@ -246,7 +246,7 @@ let builder = EngineBuilder::new().game_settings_versioned::<Gameplay>(
 
 ### Saved Bindings
 
-Input actions (`ctx.actions().bind(..)`, `ryo-controller`) are rebound by the player with `ui.rebind(action)` rows in a settings screen (`ryo-ui`) or `ctx.actions().rebind(..)`. To keep them between runs, keep `UserPreference::Bindings`:
+Input actions (`ctx.input.actions_mut().bind(..)`, `ryo-controller`) are rebound by the player with `ui.rebind(action)` rows in a settings screen (`ryo-ui`) or `ctx.input.actions_mut().rebind(..)`. To keep them between runs, keep `UserPreference::Bindings`:
 
 <!-- with: struct Menu; impl Menu { fn new() -> Self { Self } } impl Scene for Menu {} -->
 ```rust
@@ -258,7 +258,7 @@ EngineBuilder::new()
 ```
 
 - At startup the engine loads the saved bindings: actions already bound switch to them at once, the rest when the game binds them (so `bind` in a scene's `on_enter` keeps the player's choice).
-- When the bindings change, the engine writes those that differ from the defaults with the settings, a second later, as action name to binding texts: `"bindings": { "jump": ["Key:KeyK", "Pad:South"] }`. Saved bindings of actions the game has not bound yet (a level's, while the player rebinds from the title screen) are written back as they were loaded, and an action the player rebinds back to its defaults leaves the file. `ctx.actions().reset_defaults()` empties the key, and the key is left out when nothing differs.
+- When the bindings change, the engine writes those that differ from the defaults with the settings, a second later, as action name to binding texts: `"bindings": { "jump": ["Key:KeyK", "Pad:South"] }`. Saved bindings of actions the game has not bound yet (a level's, while the player rebinds from the title screen) are written back as they were loaded, and an action the player rebinds back to its defaults leaves the file. `ctx.input.actions_mut().reset_defaults()` empties the key, and the key is left out when nothing differs.
 - A vector action (`bind_vector("move", ..)`) saves each direction under its own name (`"move/up"`), and pad axes as `"Axis:LeftX"`, `"Axis:LeftX+"`, `"Axis:LeftX-"`, `"Axis:RightTrigger"`. Files written before axes existed load unchanged.
 - A rebind row captures only bindings that survive a save and load (`Binding::is_saveable()`); a saved text that no longer parses is skipped with a warning, and an action none of whose saved texts parse keeps its defaults.
 - Without `Bindings` in the filter, bindings last for the session.

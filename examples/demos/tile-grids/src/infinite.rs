@@ -185,7 +185,7 @@ impl InfinitePage {
     }
     if let Some(image) = hero(ctx, RUNNER_SPRITE) {
       // 16 px tall over a 14 px box: the sprite's feet on the box's
-      let sprite = ctx.spawn_child(
+      let sprite = ctx.world.spawn_child(
         runner,
         (
           Transform::from_xy(0.0, -1.0),

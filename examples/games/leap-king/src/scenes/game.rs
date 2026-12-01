@@ -636,7 +636,7 @@ impl GameScene {
   /// `CheckpointReached` is written.
   fn spawn_checkpoint_zone(&self, ctx: &mut SceneContext, platform: Entity, left: f32, width: f32) {
     // The child sits at the platform's top-left corner
-    ctx.spawn_child(
+    ctx.world.spawn_child(
       platform,
       (
         Transform::IDENTITY,
@@ -1106,7 +1106,7 @@ impl GameScene {
       color.2,
       255,
     ));
-    ctx.spawn_child(
+    ctx.world.spawn_child(
       entity,
       (
         Transform::from_xy(0.0, PLAYER_HEIGHT),
@@ -3176,7 +3176,8 @@ impl GameScene {
 fn bind_controls(ctx: &mut SceneContext) {
   use Binding::{Key, Pad};
   ctx
-    .actions()
+    .input
+    .actions_mut()
     .bind("pause", [Key(KeyCode::Escape), Pad(GamepadButton::Start)])
     .bind("respawn", [Key(KeyCode::KeyR), Pad(GamepadButton::North)]);
 }

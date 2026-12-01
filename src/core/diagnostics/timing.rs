@@ -47,7 +47,7 @@ pub struct FrameTimings {
 /// use ryo2d::prelude::*;
 ///
 /// fn render_cost(ctx: &SceneContext<'_>) -> String {
-///   match ctx.resource::<FrameCost>() {
+///   match ctx.world.get_resource::<FrameCost>() {
 ///     Some(cost) => format!("render {:.2} ms, update {:.2} ms", cost.render_ms(), cost.update_ms()),
 ///     None => String::new(),
 ///   }

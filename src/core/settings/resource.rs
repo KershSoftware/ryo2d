@@ -135,7 +135,7 @@ impl Settings {
   }
 
   /// Puts one setting back to the game's default. Bindings live with the
-  /// actions: `ctx.actions().reset_defaults()` resets them, and
+  /// actions: `ctx.input.actions_mut().reset_defaults()` resets them, and
   /// `reset(UserPreference::Bindings)` does nothing.
   pub fn reset(&mut self, preference: UserPreference) {
     let defaults = self.defaults;
@@ -165,7 +165,7 @@ impl Settings {
 
   /// Puts every setting back to the game's defaults, the game sections to
   /// their types' defaults. Bindings are reset with
-  /// `ctx.actions().reset_defaults()`.
+  /// `ctx.input.actions_mut().reset_defaults()`.
   pub fn reset_all(&mut self) {
     self.values = self.defaults;
     self.sections.reset_all();

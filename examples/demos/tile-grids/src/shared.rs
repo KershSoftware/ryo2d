@@ -69,7 +69,7 @@ pub(crate) fn wasd(what: &str) -> Control {
 /// jumps: the movement actions, with `move` bound to WASD in place of the
 /// arrows
 pub(crate) fn bindings(ctx: &mut SceneContext) -> MoveBindings {
-  ctx.actions().bind_vector(
+  ctx.input.actions_mut().bind_vector(
     "move",
     VectorBinding::wasd()
       .and(VectorBinding::dpad())

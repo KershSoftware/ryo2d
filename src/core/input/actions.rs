@@ -755,7 +755,7 @@ fn is_keyboard(binding: &Binding) -> bool {
 }
 
 /// The game's actions and their bindings. Lives in `Input`; reach it with
-/// `ctx.actions()`
+/// `ctx.input.actions_mut()`
 #[derive(Debug, Clone, Default)]
 pub struct Actions {
   entries: Vec<Entry>,
