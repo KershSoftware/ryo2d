@@ -29,10 +29,10 @@ impl FileSettingsPage {
   }
 
   /// Look the tab columns up by name in the tree at `root`
-  fn find_tabs(&mut self, ctx: &SceneContext, root: Entity) {
+  fn find_tabs(&mut self, ctx: &mut SceneContext, root: Entity) {
     self.root = Some(root);
     self.tabs = (0..TABS.len())
-      .filter_map(|i| ctx.find_ui_in(root, &format!("tab-{i}")))
+      .filter_map(|i| ctx.nodes().find_in(root, &format!("tab-{i}")))
       .collect();
   }
 
@@ -80,7 +80,7 @@ impl DemoPage for FileSettingsPage {
 
   fn enter(&mut self, ctx: &mut SceneContext) {
     bind_actions(ctx);
-    match ctx.spawn_ui_file(SETTINGS) {
+    match ctx.nodes().spawn_file(SETTINGS) {
       Ok(root) => self.find_tabs(ctx, root),
       Err(error) => {
         ryo2d::error!("{error}");
@@ -106,12 +106,12 @@ impl DemoPage for FileSettingsPage {
       let ours = |root| root == reloaded.root || Some(root) == reloaded.replaced;
       if self.root.is_some_and(ours) {
         self.find_tabs(ctx, reloaded.root);
-        let tabs = ctx.find_ui_in(reloaded.root, "tabs");
+        let tabs = ctx.nodes().find_in(reloaded.root, "tabs");
         let picked = tabs.and_then(|tabs| ctx.world.get::<UiIndex>(tabs));
         self.show_tab(ctx, picked.map_or(0, |i| i.0));
       }
     }
-    for event in ctx.ui_events() {
+    for event in ctx.nodes().events() {
       match (event.kind, event.name.as_deref(), event.action.as_deref()) {
         (UiEventKind::Changed, Some("tabs"), _) => {
           let picked = ctx.world.get::<UiIndex>(event.node).map_or(0, |i| i.0);

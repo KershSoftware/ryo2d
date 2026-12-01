@@ -48,10 +48,10 @@ impl FileMenuPage {
           .with("volume", self.volume)
           .with("fullscreen", self.fullscreen)
           .with("subtitles", self.subtitles);
-        ctx.ui_template(MENU, "Options", &args)
+        ctx.nodes().template(MENU, "Options", &args)
       }
-      Dialog::Credits => ctx.ui_template(MENU, "Credits", &UiArgs::new()),
-      Dialog::Quit => ctx.ui_template(MENU, "QuitConfirm", &UiArgs::new()),
+      Dialog::Credits => ctx.nodes().template(MENU, "Credits", &UiArgs::new()),
+      Dialog::Quit => ctx.nodes().template(MENU, "QuitConfirm", &UiArgs::new()),
     }
   }
 
@@ -62,13 +62,13 @@ impl FileMenuPage {
     if dialog == Dialog::Credits {
       for (role, name) in CREDITS {
         let args = UiArgs::new().with("role", role).with("name", name);
-        lines.push(ctx.ui_template(MENU, "CreditLine", &args)?);
+        lines.push(ctx.nodes().template(MENU, "CreditLine", &args)?);
       }
     }
-    let root = ctx.spawn_ui(tree);
-    if let Some(placeholder) = ctx.find_ui_in(root, "credit-lines") {
+    let root = ctx.nodes().spawn(tree);
+    if let Some(placeholder) = ctx.nodes().find_in(root, "credit-lines") {
       for line in lines {
-        ctx.spawn_ui_in(placeholder, line);
+        ctx.nodes().spawn_in(placeholder, line);
       }
     }
     Ok(root)
@@ -86,13 +86,15 @@ impl FileMenuPage {
 
   /// The title screen: its title, the menu, and the status line
   fn spawn_screen(ctx: &mut SceneContext) -> Result<(), UiFileError> {
-    let title = ctx.ui_template(MENU, "Title", &UiArgs::new())?;
+    let title = ctx.nodes().template(MENU, "Title", &UiArgs::new())?;
     let file = ctx.assets().load_now::<UiFile>(MENU)?;
     let menu = file.root(&mut ctx.assets())?;
-    let status = ctx.ui_template(MENU, "Status", &UiArgs::new().with("status", NO_SAVE))?;
-    ctx.spawn_ui(title);
-    ctx.spawn_ui(menu);
-    ctx.spawn_ui(status);
+    let status = ctx
+      .nodes()
+      .template(MENU, "Status", &UiArgs::new().with("status", NO_SAVE))?;
+    ctx.nodes().spawn(title);
+    ctx.nodes().spawn(menu);
+    ctx.nodes().spawn(status);
     Ok(())
   }
 
@@ -103,7 +105,7 @@ impl FileMenuPage {
   }
 
   fn set_status(ctx: &mut SceneContext, status: &str) {
-    if let Some(node) = ctx.find_ui("status")
+    if let Some(node) = ctx.nodes().find("status")
       && let Some(mut label) = ctx.world.get_mut::<UiLabel>(node)
     {
       label.0 = status.to_string();
@@ -153,12 +155,12 @@ impl DemoPage for FileMenuPage {
     if let Some(error) = &self.error {
       ui.text(error.as_str());
     }
-    for event in ctx.ui_events() {
+    for event in ctx.nodes().events() {
       match (event.kind, event.action.as_deref()) {
         (UiEventKind::Clicked, Some("continue")) => Self::set_status(ctx, CONTINUES),
         (UiEventKind::Clicked, Some("new")) => {
           self.has_save = true;
-          if let Some(button) = ctx.find_ui("continue") {
+          if let Some(button) = ctx.nodes().find("continue") {
             ctx.world.entity_mut(button).remove::<UiDisabled>();
           }
           Self::set_status(ctx, NEW_GAME);

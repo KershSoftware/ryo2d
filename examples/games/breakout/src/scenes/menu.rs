@@ -58,7 +58,7 @@ impl MenuScene {
   fn spawn_nodes(&mut self, ctx: &mut SceneContext) {
     self.root = spawn_ui_file(ctx, MENU, MENU_EMBEDDED);
     if let Some(root) = self.root {
-      ctx.ui_set(root, "high", self.high_score);
+      ctx.nodes().set(root, "high", self.high_score);
     }
   }
 }
@@ -89,7 +89,8 @@ impl Scene for MenuScene {
   fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) -> SceneAction {
     // Start button: Confirm (Enter, Space, A) on it starts too
     let start = ctx
-      .ui_events()
+      .nodes()
+      .events()
       .iter()
       .any(|e| e.kind == UiEventKind::Clicked && e.action.as_deref() == Some("start"));
     if start {

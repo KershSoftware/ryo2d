@@ -32,7 +32,7 @@ impl Scene for QuitConfirmScene {
   }
 
   fn ui(&mut self, _ui: &mut UiContext, ctx: &mut SceneContext) -> SceneAction {
-    for event in ctx.ui_events() {
+    for event in ctx.nodes().events() {
       if event.kind != UiEventKind::Clicked {
         continue;
       }

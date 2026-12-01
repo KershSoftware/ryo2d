@@ -5,7 +5,7 @@ use crate::core::messages::register_message;
 
 /// Something a UI node reported: a click, a change, a drop
 ///
-/// It is both an engine message (read it with `ctx.ui_events()` or a
+/// It is both an engine message (read it with `ctx.nodes().events()` or a
 /// `MessageReader<UiEvent>`) and an entity event triggered on its node (observe
 /// it there). Observers run during the UI pass, while the scene stack is out
 /// of the world: an observer must not change scenes, so it sends a message or
@@ -42,8 +42,8 @@ pub struct UiReloaded {
 }
 
 /// A list node gave one of its pooled rows an item: fill the row for item
-/// `index` from the game's data, with `ctx.ui_set(row, ..)` (each row is its
-/// own binding scope) or by writing the row's nodes (`ctx.find_ui_in(row,
+/// `index` from the game's data, with `ctx.nodes().set(row, ..)` (each row is its
+/// own binding scope) or by writing the row's nodes (`ctx.nodes().find_in(row,
 /// ..)`). Sent for a new row and for a row reused for another item, before
 /// the row is drawn: it shows from the next frame.
 ///

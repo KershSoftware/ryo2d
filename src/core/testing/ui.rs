@@ -199,7 +199,7 @@ impl UiHarness {
     nodes::spawn_ui(&mut self.world, self.scene, tree)
   }
 
-  /// Bring a spawned tree in line with `tree` in place, as `ctx.update_ui`
+  /// Bring a spawned tree in line with `tree` in place, as `ctx.nodes().update`
   pub fn update_ui(&mut self, node: Entity, tree: UiNode) -> Entity {
     nodes::update_ui(&mut self.world, node, tree)
   }
@@ -222,7 +222,7 @@ impl UiHarness {
   }
 
   /// Load a UI file at once, build its root and spawn it, as
-  /// `ctx.spawn_ui_file`
+  /// `ctx.nodes().spawn_file`
   pub fn spawn_ui_file(&mut self, path: &str) -> Result<Entity, UiFileError> {
     let file = self.assets().load_now::<UiFile>(path)?;
     let tree = file.root(&mut self.assets())?;
@@ -286,40 +286,40 @@ impl UiHarness {
     nodes::find_ui(&self.world, self.scene, name)
   }
 
-  /// Set a named binding on the tree `node` belongs to, as `ctx.ui_set`
+  /// Set a named binding on the tree `node` belongs to, as `ctx.nodes().set`
   pub fn ui_set(&mut self, node: Entity, name: &str, value: impl Into<BindValue>) {
     nodes::bindings::set(&mut self.world, node, name, value.into());
   }
 
-  /// A named binding's value on the tree `node` belongs to, as `ctx.ui_get`
+  /// A named binding's value on the tree `node` belongs to, as `ctx.nodes().get`
   pub fn ui_get<T: TryFrom<BindValue>>(&self, node: Entity, name: &str) -> Option<T> {
     nodes::bindings::get(&self.world, node, name).and_then(|value| T::try_from(value).ok())
   }
 
-  /// Change the item count of the list node `list`, as `ctx.ui_list_count`
+  /// Change the item count of the list node `list`, as `ctx.nodes().list_count`
   pub fn ui_list_count(&mut self, list: Entity, count: usize) {
     nodes::list_count(&mut self.world, list, count);
   }
 
   /// Bind every pooled row of the list node `list` again next frame, as
-  /// `ctx.ui_list_refresh`
+  /// `ctx.nodes().list_refresh`
   pub fn ui_list_refresh(&mut self, list: Entity) {
     nodes::list_refresh(&mut self.world, list, None);
   }
 
   /// Bind the row holding item `index` of the list node `list` again next
-  /// frame, if it is pooled, as `ctx.ui_list_refresh_row`
+  /// frame, if it is pooled, as `ctx.nodes().list_refresh_row`
   pub fn ui_list_refresh_row(&mut self, list: Entity, index: usize) {
     nodes::list_refresh(&mut self.world, list, Some(index));
   }
 
-  /// Scroll the list node `list` to item `index`, as `ctx.ui_list_scroll_to`
+  /// Scroll the list node `list` to item `index`, as `ctx.nodes().list_scroll_to`
   pub fn ui_list_scroll_to(&mut self, list: Entity, index: usize) {
     nodes::list_jump(&mut self.world, list, index, false);
   }
 
   /// Scroll the list node `list` to item `index` and give its row the focus,
-  /// as `ctx.ui_list_focus`
+  /// as `ctx.nodes().list_focus`
   ///
   /// ```
   /// use ryo2d::prelude::*;
@@ -344,7 +344,7 @@ impl UiHarness {
     nodes::list_jump(&mut self.world, list, index, true);
   }
 
-  /// The item of the list row `node` belongs to, as `ctx.ui_list_index`
+  /// The item of the list row `node` belongs to, as `ctx.nodes().list_index`
   pub fn ui_list_index(&self, node: Entity) -> Option<usize> {
     nodes::list_index(&self.world, node)
   }
@@ -354,7 +354,7 @@ impl UiHarness {
     &self.last_events
   }
 
-  /// A node's id once it has been drawn: what `ctx.ui_id` returns
+  /// A node's id once it has been drawn: what `ctx.nodes().id` returns
   pub fn ui_id(&self, node: Entity) -> Option<UiId> {
     self
       .world

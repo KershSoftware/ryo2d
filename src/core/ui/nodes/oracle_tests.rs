@@ -68,7 +68,7 @@ fn the_settings_tree_walked_by_pad_looks_the_same_cached() {
     .then(Action("ui.tab_next"))
     .then(Action("ui.tab_prev"))
     .then(Action("ui.next"))
-    // A focus request (ctx.focus_ui) for a node in a row nothing changed
+    // A focus request (ctx.nodes().focus) for a node in a row nothing changed
     .then(Do(|h| {
       let node = settings_control(h, 20);
       h.world_mut().resource_mut::<UiNodes>().pending_focus = Some(node);

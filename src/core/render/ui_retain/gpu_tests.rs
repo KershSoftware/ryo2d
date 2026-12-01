@@ -179,7 +179,9 @@ struct NodeUi;
 
 impl Scene for NodeUi {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.spawn_ui(crate::core::testing::fixtures::settings_tree());
+    ctx
+      .nodes()
+      .spawn(crate::core::testing::fixtures::settings_tree());
   }
 
   fn update(&mut self, _ctx: &mut SceneContext, _dt: f32) -> SceneAction {
@@ -252,7 +254,7 @@ struct NodeSpriteUi(SpriteUi);
 impl Scene for NodeSpriteUi {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
     let held = self.0.swatch.add(ctx);
-    ctx.spawn_ui(
+    ctx.nodes().spawn(
       UiNode::column()
         .child(
           UiNode::row()
@@ -348,7 +350,7 @@ struct Pressure {
 impl Scene for Pressure {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
     ctx.camera().set_position(0.0, 0.0);
-    ctx.spawn_ui(
+    ctx.nodes().spawn(
       UiNode::column()
         .child(UiNode::text("A kept label"))
         .child(UiNode::text("And another one")),
@@ -459,7 +461,9 @@ struct NodeSwatch {
 
 impl Scene for NodeSwatch {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.spawn_ui(crate::core::testing::fixtures::settings_tree());
+    ctx
+      .nodes()
+      .spawn(crate::core::testing::fixtures::settings_tree());
   }
 
   fn update(&mut self, _ctx: &mut SceneContext, _dt: f32) -> SceneAction {
@@ -503,7 +507,9 @@ struct NodeSettings;
 
 impl Scene for NodeSettings {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.spawn_ui(crate::core::testing::fixtures::settings_tree());
+    ctx
+      .nodes()
+      .spawn(crate::core::testing::fixtures::settings_tree());
   }
 
   fn update(&mut self, _ctx: &mut SceneContext, _dt: f32) -> SceneAction {

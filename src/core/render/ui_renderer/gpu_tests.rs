@@ -4485,7 +4485,7 @@ mod upload {
 
   impl Scene for NodeLabel {
     fn on_enter(&mut self, ctx: &mut SceneContext) {
-      ctx.spawn_ui((self.tree)());
+      ctx.nodes().spawn((self.tree)());
     }
 
     fn update(&mut self, _ctx: &mut SceneContext, _dt: f32) -> SceneAction {

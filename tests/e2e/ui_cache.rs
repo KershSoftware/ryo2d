@@ -26,7 +26,8 @@ fn shared(shared: &Arc<Mutex<Shared>>) -> std::sync::MutexGuard<'_, Shared> {
 /// The scene's own clicks since it last read
 fn clicked(ctx: &mut SceneContext, action: &str) -> bool {
   ctx
-    .ui_events()
+    .nodes()
+    .events()
     .into_iter()
     .any(|e| e.kind == UiEventKind::Clicked && e.action.as_deref() == Some(action))
 }
@@ -41,7 +42,7 @@ struct Menu {
 
 impl Scene for Menu {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    let root = ctx.spawn_ui(
+    let root = ctx.nodes().spawn(
       UiNode::column()
         .focus_scope()
         .gap(4.0)
@@ -83,14 +84,14 @@ struct Overlay {
 
 impl Scene for Overlay {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.spawn_ui(
+    ctx.nodes().spawn(
       UiNode::panel()
         .focus_scope()
         .anchor(Anchor::Center)
         .child(UiNode::text("Count 0").name("count"))
         .child(UiNode::button("Close").action("close").default_focus()),
     );
-    shared(&self.shared).label = ctx.find_ui("count");
+    shared(&self.shared).label = ctx.nodes().find("count");
   }
 
   fn on_exit(&mut self, _ctx: &mut SceneContext) {
@@ -278,7 +279,7 @@ struct Themed;
 
 impl Scene for Themed {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.spawn_ui(
+    ctx.nodes().spawn(
       UiNode::column()
         .focus_scope()
         .gap(4.0)

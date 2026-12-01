@@ -23,7 +23,7 @@ struct FileScene {
 
 impl Scene for FileScene {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.spawn_ui_file(self.path).expect("the file loads");
+    ctx.nodes().spawn_file(self.path).expect("the file loads");
   }
 
   fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {

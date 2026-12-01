@@ -222,8 +222,8 @@ impl BigListPage {
   fn spawn_board(&mut self, ctx: &mut SceneContext) -> Result<(), UiFileError> {
     let file = ctx.assets().load_now::<UiFile>(BIG_LIST)?;
     let tree = file.root(&mut ctx.assets())?;
-    let root = ctx.spawn_ui(tree);
-    let Some(list) = ctx.find_ui_in(root, "board") else {
+    let root = ctx.nodes().spawn(tree);
+    let Some(list) = ctx.nodes().find_in(root, "board") else {
       ctx.world.despawn(root);
       return Err(UiFileError {
         issues: vec![UiFileIssue {
@@ -246,7 +246,7 @@ impl BigListPage {
       let ours = |root| root == reloaded.root || Some(root) == reloaded.replaced;
       if self.root.is_some_and(ours) {
         self.root = Some(reloaded.root);
-        self.list = ctx.find_ui_in(reloaded.root, "board");
+        self.list = ctx.nodes().find_in(reloaded.root, "board");
       }
     }
   }
@@ -261,9 +261,9 @@ impl BigListPage {
       let Some(entry) = self.board.get(bind.index) else {
         continue;
       };
-      ctx.ui_set(bind.row, "rank", entry.rank.as_str());
-      ctx.ui_set(bind.row, "name", entry.name.as_str());
-      ctx.ui_set(bind.row, "score", entry.score.as_str());
+      ctx.nodes().set(bind.row, "rank", entry.rank.as_str());
+      ctx.nodes().set(bind.row, "name", entry.name.as_str());
+      ctx.nodes().set(bind.row, "score", entry.score.as_str());
     }
   }
 
@@ -287,7 +287,7 @@ impl BigListPage {
       }
       Side::Node => {
         if let Some(list) = self.list {
-          ctx.ui_list_focus(list, self.node_at);
+          ctx.nodes().list_focus(list, self.node_at);
         }
       }
     }
@@ -307,11 +307,11 @@ impl BigListPage {
       (Side::Closure, Some(closure), list) => {
         ui.list_focus(closure, item);
         if let Some(list) = list {
-          ctx.ui_list_scroll_to(list, item);
+          ctx.nodes().list_scroll_to(list, item);
         }
       }
       (Side::Node, closure, Some(list)) => {
-        ctx.ui_list_focus(list, item);
+        ctx.nodes().list_focus(list, item);
         if let Some(closure) = closure {
           ui.list_scroll_to(closure, item);
         }
@@ -355,10 +355,10 @@ impl DemoPage for BigListPage {
   fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) {
     self.follow_reloads(ctx);
     self.bind_rows(ctx);
-    for event in ctx.ui_events() {
+    for event in ctx.nodes().events() {
       if event.kind == UiEventKind::Clicked
         && event.action.as_deref() == Some("pick")
-        && let Some(item) = ctx.ui_list_index(event.node)
+        && let Some(item) = ctx.nodes().list_index(event.node)
       {
         self.picked(item);
       }

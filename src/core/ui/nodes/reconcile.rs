@@ -32,18 +32,18 @@ use super::spawn::{
 /// Which children of a node an update may touch
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
-  /// `ctx.update_ui`: every child the tree spawned
+  /// `ctx.nodes().update`: every child the tree spawned
   Update,
   /// A file reload: only the children built from the same file instance
   Reload { instance: u64 },
 }
 
-/// `ctx.update_ui`: reconcile a node spawned from a tree; any other entity
+/// `ctx.nodes().update`: reconcile a node spawned from a tree; any other entity
 /// warns once and is returned as it is
 pub(crate) fn update_ui(world: &mut World, node: Entity, tree: UiNode) -> Entity {
   if world.get::<UiTreeNode>(node).is_none() {
     warn_once("update-ui:not-a-tree-node".to_string(), || {
-      "update_ui needs a node spawned from a UiNode tree".to_string()
+      "updating a UI tree needs a node spawned from a UiNode tree".to_string()
     });
     return node;
   }
@@ -1444,7 +1444,7 @@ mod tree_tests {
     let plain = h.world_mut().spawn_empty().id();
     assert_eq!(h.update_ui(plain, UiNode::column()), plain);
     assert_eq!(
-      crate::core::ui::test_util::warnings_containing(&log, "update_ui needs a node"),
+      crate::core::ui::test_util::warnings_containing(&log, "updating a UI tree needs a node"),
       1
     );
   }

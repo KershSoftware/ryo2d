@@ -4,8 +4,8 @@
 //! resource the walks keep, `events` what a widget reports, `spawn` the
 //! entities a tree becomes, `reconcile` the update of a spawned tree in place,
 //! `draw` the walk that draws them each frame, `cache` what the walk keeps of
-//! each node's last build and which nodes changed since, and `list` the
-//! pooled list.
+//! each node's last build and which nodes changed since, `list` the
+//! pooled list, and `view` the nodes as a scene reaches them (`ctx.nodes()`).
 
 pub(crate) mod bindings;
 mod cache;
@@ -20,6 +20,7 @@ mod oracle;
 mod oracle_tests;
 mod reconcile;
 mod spawn;
+mod view;
 
 pub use bindings::BindValue;
 pub use components::{
@@ -29,6 +30,7 @@ pub use components::{
 pub use events::{UiEvent, UiEventKind, UiListBind, UiReloaded};
 pub use list::UiListRow;
 pub use node::{TextRole, UiNode, UiNodeKind};
+pub use view::NodesView;
 
 #[cfg(debug_assertions)]
 pub(crate) use cache::around_difference;

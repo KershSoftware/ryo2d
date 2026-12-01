@@ -519,18 +519,19 @@ impl DemoPage for WatchedBigList {
 
 /// The node list's pooled rows, read from the world: each row's rank and
 /// the text of its "rank" label
-fn node_rows(ctx: &SceneContext) -> Vec<(usize, String)> {
-  let Some(board) = ctx.find_ui("board") else {
+fn node_rows(ctx: &mut SceneContext) -> Vec<(usize, String)> {
+  let Some(board) = ctx.nodes().find("board") else {
     return Vec::new();
   };
   let Some(rows) = ctx.world.get::<Children>(board) else {
     return Vec::new();
   };
+  let rows: Vec<Entity> = rows.iter().copied().collect();
   rows
-    .iter()
-    .filter_map(|&row| {
+    .into_iter()
+    .filter_map(|row| {
       let index = ctx.world.get::<UiListRow>(row)?.index();
-      let rank = ctx.find_ui_in(row, "rank")?;
+      let rank = ctx.nodes().find_in(row, "rank")?;
       let label = ctx.world.get::<UiLabel>(rank)?.0.clone();
       Some((index + 1, label))
     })

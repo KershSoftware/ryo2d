@@ -2,7 +2,7 @@
 name: ryo-api
 description: Complete API reference for ryo2d::prelude - every exported type with its signatures and use, organised by area.
 metadata:
-  version: 2.34.0
+  version: 2.35.0
 ---
 
 # Ryo2D API Reference
@@ -428,19 +428,7 @@ pub struct SceneContext<'a> {
 | `actions(&mut self) -> &mut Actions` | bind, rebind and reset the game's actions (read them with `ctx.input.action_pressed(..)`; see [Input](#input)) |
 | `ui_theme(&mut self) -> Mut<'_, UiTheme>` | the UI theme (`get`, `set`, `modify`), from the next frame (see [UI](#ui)) |
 | `follow_ui_theme(&mut self, theme: Handle<Theme>)` | follow a theme asset: used at once if loaded (else when it lands), and again whenever it changes; a `modify` after it lasts until the asset next changes |
-| `spawn_ui(&mut self, tree: UiNode) -> Entity` | spawn a UI node tree as a root this scene owns (despawned when the scene leaves the stack); see [Node trees](#node-trees) |
-| `spawn_ui_in(&mut self, parent: Entity, tree: UiNode) -> Option<Entity>` | add a subtree as the last child of a container node; `None` (warned) if `parent` is not one |
-| `find_ui(&self, name: &str) -> Option<Entity>`, `find_ui_in(&self, root: Entity, name: &str) -> Option<Entity>` | the first node with that `.name(..)` in this scene's trees (spawn order), or in one tree |
-| `ui_id(&self, node: Entity) -> Option<UiId>`, `focus_ui(&mut self, node: Entity)` | a node's id once drawn; focus a node when it is next drawn |
-| `ui_events(&mut self) -> Vec<UiEvent>` | this scene's nodes' events since it last read them; shares `messages::<UiEvent>()`'s cursor |
-| `spawn_ui_file(&mut self, path: &str) -> Result<Entity, UiFileError>` | load a UI file, build its `root` and spawn it (see [UI files](#ui-files)) |
-| `ui_template(&mut self, path: &str, name: &str, args: &UiArgs) -> Result<UiNode, UiFileError>` | load a UI file and build an instance of its template `name`, to spawn or add to a tree |
-| `update_ui(&mut self, node: Entity, tree: UiNode) -> Entity` | bring a spawned tree in line with `tree` in place; returns the node, or its replacement when `tree`'s top is a different kind. A node that is not from a tree warns once and is returned unchanged |
-| `ui_set(&mut self, node: Entity, name: &str, value: impl Into<BindValue>)`, `ui_get<T: TryFrom<BindValue>>(&self, node: Entity, name: &str) -> Option<T>` | a named binding of the tree `node` belongs to, or of its list row (each row of a list is its own scope); `T` is `f32`, `f64`, `i32`, `u32`, `usize`, `bool` or `String` |
-| `ui_list_count(&mut self, list: Entity, count: usize)` | a list node's item count (state: a reload or `update_ui` writes it only when the tree's count changed); a focus on an item past the new end moves to the new last item |
-| `ui_list_refresh(&mut self, list: Entity)`, `ui_list_refresh_row(&mut self, list: Entity, index: usize)` | send `UiListBind` again next frame for every pooled row, or for item `index`'s row if pooled; the rows keep drawing until bound |
-| `ui_list_scroll_to(&mut self, list: Entity, index: usize)`, `ui_list_focus(&mut self, list: Entity, index: usize)` | scroll a list node by the least that shows item `index`'s row (a jump further than a view lands one view short, then eases); `ui_list_focus` also focuses the row's first focusable node, up to two frames after it is bound |
-| `ui_list_index(&self, node: Entity) -> Option<usize>` | the item of the list row `node` is in (itself or the nearest row above it), to map a `UiEvent` to its item. Each `ui_list_*` call on a node that is not a list warns once and does nothing |
+| `nodes(&mut self) -> NodesView<'_>` | this scene's retained UI nodes: spawn trees (in code or from UI files), find nodes, set bindings, drive lists, read events (see [Node trees](#node-trees)); it borrows the context, so take it for each use |
 | `window(&mut self) -> Mut<'_, WindowRequest>`, `cursor(&mut self) -> Mut<'_, CursorRequest>` | the UI scale and cursor requests, applied after the frame (the window's size and display mode are `settings()`) |
 | `console(&mut self) -> ConsoleScope<'_>` | scene-scoped console handlers |
 | `spawn_child(&mut self, parent: Entity, bundle: impl Bundle) -> Entity` | |
@@ -1565,7 +1553,25 @@ Built each frame in `Scene::ui` with `UiContext`: widgets are builders laid out 
 
 ### Node trees
 
-A UI described once as a `UiNode`, spawned with `ctx.spawn_ui` as one entity per node (`ChildOf` hierarchy), drawn each frame through the builders above before the scene's `ui`. The guide is `ryo-ui` section 15.
+A UI described once as a `UiNode`, spawned with `ctx.nodes().spawn` as one entity per node (`ChildOf` hierarchy), drawn each frame through the builders above before the scene's `ui`. The guide is `ryo-ui` section 15.
+
+| `NodesView` (`ctx.nodes()`) | |
+|---|---|
+| `spawn(&mut self, tree: UiNode) -> Entity` | spawn a UI node tree as a root this scene owns (despawned when the scene leaves the stack) |
+| `spawn_in(&mut self, parent: Entity, tree: UiNode) -> Option<Entity>` | add a subtree as the last child of a container node; `None` (warned) if `parent` is not one |
+| `spawn_file(&mut self, path: &str) -> Result<Entity, UiFileError>` | load a UI file, build its `root` and spawn it (see [UI files](#ui-files)) |
+| `template(&mut self, path: &str, name: &str, args: &UiArgs) -> Result<UiNode, UiFileError>` | load a UI file and build an instance of its template `name`, to spawn or add to a tree |
+| `update(&mut self, node: Entity, tree: UiNode) -> Entity` | bring a spawned tree in line with `tree` in place; returns the node, or its replacement when `tree`'s top is a different kind. A node that is not from a tree warns once and is returned unchanged |
+| `find(&self, name: &str) -> Option<Entity>`, `find_in(&self, root: Entity, name: &str) -> Option<Entity>` | the first node with that `.name(..)` in this scene's trees (spawn order), or in one tree |
+| `id(&self, node: Entity) -> Option<UiId>`, `focus(&mut self, node: Entity)` | a node's id once drawn; focus a node when it is next drawn |
+| `set(&mut self, node: Entity, name: &str, value: impl Into<BindValue>)`, `get<T: TryFrom<BindValue>>(&self, node: Entity, name: &str) -> Option<T>` | a named binding of the tree `node` belongs to, or of its list row (each row of a list is its own scope); `T` is `f32`, `f64`, `i32`, `u32`, `usize`, `bool` or `String` |
+| `list_count(&mut self, list: Entity, count: usize)` | a list node's item count (state: a reload or `update` writes it only when the tree's count changed); a focus on an item past the new end moves to the new last item |
+| `list_refresh(&mut self, list: Entity)`, `list_refresh_row(&mut self, list: Entity, index: usize)` | send `UiListBind` again next frame for every pooled row, or for item `index`'s row if pooled; the rows keep drawing until bound |
+| `list_scroll_to(&mut self, list: Entity, index: usize)`, `list_focus(&mut self, list: Entity, index: usize)` | scroll a list node by the least that shows item `index`'s row (a jump further than a view lands one view short, then eases); `list_focus` also focuses the row's first focusable node, up to two frames after it is bound |
+| `list_index(&self, node: Entity) -> Option<usize>` | the item of the list row `node` is in (itself or the nearest row above it), to map a `UiEvent` to its item. Each `list_*` call on a node that is not a list warns once and does nothing |
+| `events(&mut self) -> Vec<UiEvent>` | this scene's nodes' events since it last asked; it reads apart from `ctx.messages::<UiEvent>()` (every scene's events), so each sees every event |
+
+The view holds the context's world mutably, so even `find` and `get` need `&mut SceneContext`; keep one view (`let nodes = ctx.nodes();`) for several reads in a row.
 
 | `UiNode` constructors | Spawns with |
 |---|---|
@@ -1580,7 +1586,7 @@ A UI described once as a `UiNode`, spawned with `ctx.spawn_ui` as one entity per
 | `slot()` | `UiSlot` |
 | `prompt(action: &str)`, `rebind(action: &str)`, `separator()`, `spacer()` | |
 | `confirm(title: &str, message: &str, yes: &str, no: &str)` | a modal panel; buttons with actions `"yes"` and `"no"`; opens on No; Back is a `Clicked` from No |
-| `list(count: usize, row_height: f32)` | a virtual list: a scroll area as long as its rows, keeping about a screenful of pooled row entities (each a `UiListRow`) spawned from its `row_shape` and bound by `UiListBind`; its count is state (`ctx.ui_list_count`). Give it a height, as `ui.list` |
+| `list(count: usize, row_height: f32)` | a virtual list: a scroll area as long as its rows, keeping about a screenful of pooled row entities (each a `UiListRow`) spawned from its `row_shape` and bound by `UiListBind`; its count is state (`ctx.nodes().list_count`). Give it a height, as `ui.list` |
 
 | `UiNode` options (each `(self, ..) -> UiNode`) | |
 |---|---|
@@ -1609,15 +1615,15 @@ A UI described once as a `UiNode`, spawned with `ctx.spawn_ui` as one entity per
 | `UiSlot { pub icon: Option<Handle<Image>>, pub count: u32, pub selected: bool }` | a slot's contents |
 | `UiName(pub String)`, `UiHidden`, `UiDisabled` | markers: insert or remove to name, hide (with its subtree) or disable |
 | `UiInteraction` | every node, as of its last draw: `hovered() -> bool`, `focused() -> bool`, `id() -> Option<UiId>` |
-| `UiListRow` | each pooled row of a list node: `index() -> usize`, the item it shows. A row is its own binding and naming scope (`ui_set(row, ..)`, `find_ui_in(row, ..)`) |
+| `UiListRow` | each pooled row of a list node: `index() -> usize`, the item it shows. A row is its own binding and naming scope (`ctx.nodes().set(row, ..)`, `ctx.nodes().find_in(row, ..)`) |
 
 | Events | |
 |---|---|
-| `UiEvent { pub node: Entity, pub name: Option<String>, pub action: Option<String>, pub kind: UiEventKind, .. }` | a `Message` (read with `ctx.ui_events()`) and an `EntityEvent` on its node (`ctx.world.entity_mut(node).observe(\|e: On<UiEvent>\| ..)`; observers run while the scene stack is out of the world: they must not change scenes) |
-| `UiListBind { pub list: Entity, pub row: Entity, pub index: usize }` | a list node gave a pooled row an item: fill it from the game's data. A `Message` (`ctx.messages::<UiListBind>()`; every list's reach every scene, so keep to `list`) and an `EntityEvent` triggered on the row. Sent at the start of the UI pass for each new or reused row (and again on `ui_list_refresh`); a new or reused row is drawn from the next frame |
+| `UiEvent { pub node: Entity, pub name: Option<String>, pub action: Option<String>, pub kind: UiEventKind, .. }` | a `Message` (read with `ctx.nodes().events()`) and an `EntityEvent` on its node (`ctx.world.entity_mut(node).observe(\|e: On<UiEvent>\| ..)`; observers run while the scene stack is out of the world: they must not change scenes) |
+| `UiListBind { pub list: Entity, pub row: Entity, pub index: usize }` | a list node gave a pooled row an item: fill it from the game's data. A `Message` (`ctx.messages::<UiListBind>()`; every list's reach every scene, so keep to `list`) and an `EntityEvent` triggered on the row. Sent at the start of the UI pass for each new or reused row (and again on `ctx.nodes().list_refresh`); a new or reused row is drawn from the next frame |
 | `enum UiEventKind { Clicked, SecondaryClicked, Changed, Submitted, Dropped { source: Entity }, Back, FocusGained, FocusLost }` | buttons, images, slots, prompts, progress and containers send `Clicked`; value widgets and rebind rows `Changed`; a choice list `Clicked` (the pick in `UiIndex`); a modal or popup node `Back` |
 
-- **Cached.** A node whose inputs did not change replays last frame's build; a node rebuilds, with its ancestors, when its components change (so `ui_set`, `update_ui` and reloads), when the player interacts with it, while it is live (scroll areas, lists, a typewriter), when something it read changed, or when the theme, fonts, UI size or scale, prompts or top scene change. A write through `bypass_change_detection` is not seen. Closure UI is not cached. The guide is `ryo-ui` section 15, Cached node trees.
+- **Cached.** A node whose inputs did not change replays last frame's build; a node rebuilds, with its ancestors, when its components change (so `ctx.nodes().set`, `ctx.nodes().update` and reloads), when the player interacts with it, while it is live (scroll areas, lists, a typewriter), when something it read changed, or when the theme, fonts, UI size or scale, prompts or top scene change. A write through `bypass_change_detection` is not seen. Closure UI is not cached. The guide is `ryo-ui` section 15, Cached node trees.
 
 ### UI files
 
@@ -1799,8 +1805,8 @@ See the `ryo-procgen` skill and `crates/ryo2d-procgen/AGENTS.md`, `crates/ryo2d-
 | `UiHarness::focused() -> Option<UiId>`, `command_count() -> usize` | the focus after the last frame; the UI commands it recorded |
 | `UiHarness::spawn_ui(UiNode) -> Entity`, `world() -> &World`, `world_mut() -> &mut World`, `find_ui(&str) -> Option<Entity>`, `ui_id(Entity) -> Option<UiId>`, `events() -> &[UiEvent]` | node trees in the harness: each `frame` draws them before its closure; `events` are the last frame's, in walk order |
 | `UiHarness::frame_with_world(\|ui, world\| ..) -> R` | `frame`, with the world too (for `ui.node(root, world)`) |
-| `UiHarness::update_ui(node, tree) -> Entity`, `ui_set(node, name, value)`, `ui_get::<T>(node, name) -> Option<T>` | as on `SceneContext` |
-| `UiHarness::ui_list_count(list, count)`, `ui_list_refresh(list)`, `ui_list_refresh_row(list, index)`, `ui_list_scroll_to(list, index)`, `ui_list_focus(list, index)`, `ui_list_index(node) -> Option<usize>` | list nodes, as on `SceneContext`; read a frame's binds with `messages::<UiListBind>()` |
+| `UiHarness::update_ui(node, tree) -> Entity`, `ui_set(node, name, value)`, `ui_get::<T>(node, name) -> Option<T>` | as `ctx.nodes()`'s `update`, `set` and `get` |
+| `UiHarness::ui_list_count(list, count)`, `ui_list_refresh(list)`, `ui_list_refresh_row(list, index)`, `ui_list_scroll_to(list, index)`, `ui_list_focus(list, index)`, `ui_list_index(node) -> Option<usize>` | list nodes, as `ctx.nodes()`'s `list_*`; read a frame's binds with `messages::<UiListBind>()` |
 | `UiHarness::with_asset_source(impl AssetSource) -> UiHarness`, `assets() -> AssetsView<'_>`, `spawn_ui_file(path) -> Result<Entity, UiFileError>`, `reload_ui(path) -> Result<(), Arc<AssetError>>`, `messages::<M>() -> impl Iterator<Item = M>` | the harness's asset registry, over an empty `MemorySource` unless given a source (a `DiskSource` over a folder, or the test's `MemorySource`); each `frame` runs the pump first. `reload_ui` reads a UI file again and waits until the reload lands, so the next `frame` brings its trees in line, and `messages::<UiReloaded>()` lists that frame's reloads |
 | `UiHarness::set_theme(Theme)`, `resize(width, height)`, `type_text(&str)` | from the next frame: draw with another theme, change the UI's size (UI units), type text into the focused field |
 | `UiHarness::set_ui_cache(bool)`, `set_ui_fragments(bool)`, `set_ui_spot_check(bool)`, `ui_cache_stats() -> UiCacheStats` | the node cache from the next frame: on (default) or off (every node built, as `EngineBuilder::ui_cache(false)`); fragments on (default) or off (unchanged subtrees replayed, as `EngineBuilder::ui_fragments(false)`); the debug spot check, off in the harness (the engine runs it in debug builds; release builds have none); what the last frame's walk did |

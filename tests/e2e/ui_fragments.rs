@@ -32,7 +32,8 @@ type Log = Arc<Mutex<Clicks>>;
 /// The actions of the scene's own clicks since it last read
 fn clicked(ctx: &mut SceneContext) -> Vec<String> {
   ctx
-    .ui_events()
+    .nodes()
+    .events()
     .into_iter()
     .filter(|e| e.kind == UiEventKind::Clicked)
     .filter_map(|e| e.action)
@@ -55,7 +56,7 @@ struct Page {
 
 impl Scene for Page {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.spawn_ui(
+    ctx.nodes().spawn(
       UiNode::column()
         .gap(4.0)
         .anchor(Anchor::Center)
@@ -111,7 +112,7 @@ struct Overlay {
 
 impl Scene for Overlay {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.spawn_ui(
+    ctx.nodes().spawn(
       UiNode::panel()
         .focus_scope()
         .anchor(Anchor::Center)
@@ -150,7 +151,7 @@ struct Switching {
 
 impl Scene for Switching {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.spawn_ui(
+    ctx.nodes().spawn(
       UiNode::column()
         .gap(4.0)
         .anchor(Anchor::TopLeft)
@@ -440,7 +441,7 @@ struct Bottom {
 
 impl Scene for Bottom {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    let root = ctx.spawn_ui(
+    let root = ctx.nodes().spawn(
       UiNode::column()
         .gap(4.0)
         .anchor(Anchor::TopLeft)
@@ -448,7 +449,7 @@ impl Scene for Bottom {
         .child(UiNode::text("Shows {w}").bound())
         .child(UiNode::text("Footer")),
     );
-    ctx.ui_set(root, "w", "this");
+    ctx.nodes().set(root, "w", "this");
     *lock(&self.tree) = Some(root);
   }
 
@@ -480,7 +481,7 @@ struct Middle {
 
 impl Scene for Middle {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.spawn_ui(
+    ctx.nodes().spawn(
       UiNode::column()
         .anchor(Anchor::BottomLeft)
         .child(UiNode::text("Middle")),
@@ -492,7 +493,7 @@ impl Scene for Middle {
     if self.updates == self.set {
       let root = *lock(&self.tree);
       if let Some(root) = root {
-        ctx.ui_set(root, "w", "that");
+        ctx.nodes().set(root, "w", "that");
       }
       self.push = true;
     }
@@ -516,7 +517,7 @@ struct Top;
 
 impl Scene for Top {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.spawn_ui(
+    ctx.nodes().spawn(
       UiNode::column()
         .anchor(Anchor::BottomRight)
         .child(UiNode::text("Top")),
@@ -582,7 +583,7 @@ struct SettingsScreen;
 
 impl Scene for SettingsScreen {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.spawn_ui(settings_tree());
+    ctx.nodes().spawn(settings_tree());
   }
 
   fn update(&mut self, _ctx: &mut SceneContext, _dt: f32) -> SceneAction {
@@ -659,7 +660,7 @@ impl Scene for ManyAreas {
         .height(AREA.1)
         .children((0..4).map(move |row| UiNode::text(format!("{i}.{row}"))))
     });
-    ctx.spawn_ui(
+    ctx.nodes().spawn(
       UiNode::grid(AREAS_ACROSS as u16)
         .gap(AREA_GAP)
         .anchor(Anchor::TopLeft)

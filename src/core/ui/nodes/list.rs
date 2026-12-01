@@ -125,7 +125,7 @@ pub(crate) struct UiList {
   /// or the focused item when a new row shape hid its row): its row stays
   /// pooled until the focus has been given
   pub(crate) pending: Option<PendingFocus>,
-  /// Pooled rows to bind again at the next update (`ui_list_refresh`)
+  /// Pooled rows to bind again at the next update (`ctx.nodes().list_refresh`)
   pub(crate) rebind: Rebind,
   /// Whether the list's first rows give its focus scope its default focus
   pub(crate) first_focus: FirstFocus,
@@ -181,7 +181,7 @@ pub(crate) enum FirstFocus {
 }
 
 /// A pooled row of a list node: which item it shows. Each row is its own
-/// binding scope (`ctx.ui_set(row, ..)`).
+/// binding scope (`ctx.nodes().set(row, ..)`).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UiListRow {
   pub(crate) index: usize,
@@ -208,7 +208,7 @@ fn pool_mut(world: &mut World, list: Entity) -> Option<Mut<'_, UiList>> {
   pool
 }
 
-/// `ctx.ui_list_count`: the list's item count. Rows past the end are
+/// `ctx.nodes().list_count`: the list's item count. Rows past the end are
 /// released at the next update, which also moves a focus past the end.
 pub(crate) fn list_count(world: &mut World, list: Entity, count: usize) {
   if let Some(mut pool) = pool_mut(world, list)
@@ -218,8 +218,8 @@ pub(crate) fn list_count(world: &mut World, list: Entity, count: usize) {
   }
 }
 
-/// `ctx.ui_list_refresh` (every pooled row, `index` `None`) and
-/// `ctx.ui_list_refresh_row` (the row holding `index`, if pooled): bound
+/// `ctx.nodes().list_refresh` (every pooled row, `index` `None`) and
+/// `ctx.nodes().list_refresh_row` (the row holding `index`, if pooled): bound
 /// again at the next update
 pub(crate) fn list_refresh(world: &mut World, list: Entity, index: Option<usize>) {
   let Some(mut pool) = pool_mut(world, list) else {
@@ -240,7 +240,7 @@ pub(crate) fn list_refresh(world: &mut World, list: Entity, index: Option<usize>
   }
 }
 
-/// `ctx.ui_list_scroll_to` and, with `focus`, `ctx.ui_list_focus`: the list
+/// `ctx.nodes().list_scroll_to` and, with `focus`, `ctx.nodes().list_focus`: the list
 /// heads for item `index` at the next update
 pub(crate) fn list_jump(world: &mut World, list: Entity, index: usize, focus: bool) {
   if let Some(mut pool) = pool_mut(world, list) {
@@ -248,7 +248,7 @@ pub(crate) fn list_jump(world: &mut World, list: Entity, index: usize, focus: bo
   }
 }
 
-/// `ctx.ui_list_index`: the item of the list row `node` belongs to (the
+/// `ctx.nodes().list_index`: the item of the list row `node` belongs to (the
 /// nearest row up from it, itself included)
 pub(crate) fn list_index(world: &World, node: Entity) -> Option<usize> {
   let mut at = node;
@@ -881,7 +881,7 @@ fn take_back(world: &mut World, pending: Option<PendingFocus>) {
 }
 
 /// Whether a node of `kind` takes the focus when it is asked for (as
-/// `focus_ui` asks): a widget focusable by default, unless made not
+/// `ctx.nodes().focus` asks): a widget focusable by default, unless made not
 /// focusable, or one made focusable
 fn takes_focus(kind: &UiNodeKind) -> bool {
   let by_default = matches!(

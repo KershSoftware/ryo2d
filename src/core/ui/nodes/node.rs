@@ -1,4 +1,4 @@
-//! The node tree value: a UI described once, spawned with `ctx.spawn_ui`
+//! The node tree value: a UI described once, spawned with `ctx.nodes().spawn`
 
 use std::fmt;
 use std::ops::RangeInclusive;
@@ -193,7 +193,7 @@ pub(crate) type Insert = Box<dyn FnOnce(&mut EntityWorldMut<'_>) + Send + Sync>;
 
 /// A UI node and its children, described in the closure API's names.
 ///
-/// Spawn a tree with `ctx.spawn_ui(tree)`: each node becomes an entity, its
+/// Spawn a tree with `ctx.nodes().spawn(tree)`: each node becomes an entity, its
 /// data the state components it spawns with (`UiLabel`, `UiChecked`,
 /// `UiValue`, ...), and its widget reports `UiEvent`s. A reusable component
 /// is a function that returns a `UiNode`.
@@ -210,7 +210,7 @@ pub(crate) type Insert = Box<dyn FnOnce(&mut EntityWorldMut<'_>) + Send + Sync>;
 ///   .child(UiNode::button("Quit").action("quit").fill_width());
 /// # let _ = pause;
 /// ```
-#[must_use = "spawn it with ctx.spawn_ui(..) or add it to a tree with .child(..)"]
+#[must_use = "spawn it with ctx.nodes().spawn(..) or add it to a tree with .child(..)"]
 pub struct UiNode {
   pub(crate) kind: Kind,
   pub(crate) layout: NodeLayout,
@@ -495,7 +495,7 @@ impl UiNode {
   ///
   /// Each row given an item sends a [`UiListBind`](super::UiListBind)
   /// naming the row and the item's index, and the game fills the row from
-  /// its own data. A row is its own binding scope: `ctx.ui_set(row, ..)`
+  /// its own data. A row is its own binding scope: `ctx.nodes().set(row, ..)`
   /// fills that row's `{name}` patterns and bound widgets only. A row is
   /// drawn from the frame after it is given its item, so bind it in the
   /// scene's `ui` (it runs every frame) or in an observer on the row. Bound
@@ -504,15 +504,15 @@ impl UiNode {
   /// each name it shows with no value yet.
   /// [`columns`](Self::columns) lays the items out as a grid.
   ///
-  /// The game drives the list with `ctx.ui_list_count`, `ui_list_refresh`,
-  /// `ui_list_scroll_to` and `ui_list_focus`, and maps an event from a
-  /// row's widget to its item with `ui_list_index`. The focused row stays
+  /// The game drives the list with `ctx.nodes().list_count`, `list_refresh`,
+  /// `list_scroll_to` and `list_focus`, and maps an event from a row's
+  /// widget to its item with `list_index`. The focused row stays
   /// pooled wherever the list scrolls, so the pad walks the whole list.
   ///
   /// Its rows show from the list's second frame, so other focusables in its
   /// focus scope take the scope's default focus (a scope holding only the
   /// list gives it to the first row once the rows show). To start on a row,
-  /// call `ctx.ui_list_focus(list, 0)` after spawning.
+  /// call `ctx.nodes().list_focus(list, 0)` after spawning.
   ///
   /// ```
   /// use ryo2d::prelude::*;
@@ -533,16 +533,16 @@ impl UiNode {
   /// // In the scene's `ui`: fill each row the board gave an item (every list
   /// // sends `UiListBind`, so keep to this one's)
   /// fn bind_rows(ctx: &mut SceneContext, names: &[String]) {
-  ///   let Some(board) = ctx.find_ui("board") else {
+  ///   let Some(board) = ctx.nodes().find("board") else {
   ///     return;
   ///   };
   ///   for bind in ctx.messages::<UiListBind>() {
   ///     if bind.list != board {
   ///       continue;
   ///     }
-  ///     ctx.ui_set(bind.row, "rank", bind.index + 1);
+  ///     ctx.nodes().set(bind.row, "rank", bind.index + 1);
   ///     let name = names.get(bind.index).cloned().unwrap_or_default();
-  ///     ctx.ui_set(bind.row, "name", name);
+  ///     ctx.nodes().set(bind.row, "name", name);
   ///   }
   /// }
   /// # let _ = (board, bind_rows);
@@ -677,7 +677,7 @@ impl UiNode {
 
   /// A list of options, the first highlighted. Picking one sends `Clicked`
   /// and writes the choice to its `UiIndex`. The builder gives a choice list
-  /// no `Response`, so it has no `ui_id` and its `UiInteraction` is never
+  /// no `Response`, so it has no `ctx.nodes().id` and its `UiInteraction` is never
   /// updated.
   pub fn choice_list(options: &[&str]) -> UiNode {
     UiNode::options(Kind::ChoiceList { default: None }, options, 0)
@@ -752,7 +752,7 @@ impl UiNode {
 
   /// Tie a value widget (slider, progress, checkbox, toggle, radio group,
   /// dropdown, tabs, choice list, text input) to a named binding: the tree's
-  /// `ctx.ui_set(root, name, ..)` writes it, and its changes set the name
+  /// `ctx.nodes().set(root, name, ..)` writes it, and its changes set the name
   pub fn bind(mut self, name: impl Into<String>) -> UiNode {
     self.bind = Some(name.into());
     self.given("bind")
@@ -1332,7 +1332,7 @@ impl UiNode {
   /// (list). In a UI file it names a template, or is a node:
   /// `List(count: 0, row_height: 28, row_shape: LeaderRow)`.
   ///
-  /// An update (`ctx.update_ui`) or a file reload whose shape builds
+  /// An update (`ctx.nodes().update`) or a file reload whose shape builds
   /// another row brings each pooled row in line in place and binds it again
   /// (it is drawn from the next frame, as a new row is); one that builds the
   /// same row leaves the rows as they are.

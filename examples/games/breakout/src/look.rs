@@ -76,7 +76,7 @@ fn not_on_disk(error: &AssetError) -> bool {
 pub fn spawn_ui_file(ctx: &mut SceneContext, path: &str, embedded: &str) -> Option<Entity> {
   let tree = ui_file(ctx, path, embedded).and_then(|file| file.root(&mut ctx.assets()));
   match tree {
-    Ok(tree) => Some(ctx.spawn_ui(tree)),
+    Ok(tree) => Some(ctx.nodes().spawn(tree)),
     Err(error) => {
       error!("{path}: {error}");
       None

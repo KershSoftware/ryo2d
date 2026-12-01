@@ -982,10 +982,10 @@ impl GameScene {
   /// changed)
   fn show_hud(&self, ctx: &mut SceneContext) {
     if let Some(hud) = self.hud {
-      ctx.ui_set(hud, "score", self.score);
-      ctx.ui_set(hud, "high", self.high_score);
-      ctx.ui_set(hud, "lives", self.lives);
-      ctx.ui_set(hud, "level", self.level);
+      ctx.nodes().set(hud, "score", self.score);
+      ctx.nodes().set(hud, "high", self.high_score);
+      ctx.nodes().set(hud, "lives", self.lives);
+      ctx.nodes().set(hud, "level", self.level);
     }
   }
 }

@@ -39,7 +39,7 @@ impl MixedPage {
 
   fn cell(ctx: &mut SceneContext, n: u32) -> Result<UiNode, UiFileError> {
     let args = UiArgs::new().with("n", n);
-    Ok(ctx.ui_template(MIXED, "Cell", &args)?.insert(Cell(n)))
+    Ok(ctx.nodes().template(MIXED, "Cell", &args)?.insert(Cell(n)))
   }
 
   fn cells(&self, ctx: &SceneContext) -> Vec<Entity> {
@@ -60,7 +60,7 @@ impl MixedPage {
     let n = count + 1;
     match Self::cell(ctx, n) {
       Ok(cell) => {
-        ctx.spawn_ui_in(grid, cell);
+        ctx.nodes().spawn_in(grid, cell);
         self.status = format!("Added cell {n}.");
       }
       Err(error) => self.fail(error),
@@ -83,9 +83,9 @@ impl MixedPage {
     let cells = (1..=START_CELLS)
       .map(|n| Self::cell(ctx, n))
       .collect::<Result<Vec<_>, _>>()?;
-    let grid = ctx.spawn_ui(root);
+    let grid = ctx.nodes().spawn(root);
     for cell in cells {
-      ctx.spawn_ui_in(grid, cell);
+      ctx.nodes().spawn_in(grid, cell);
     }
     self.grid = Some(grid);
     Ok(())
@@ -116,7 +116,7 @@ impl DemoPage for MixedPage {
   }
 
   fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) {
-    for event in ctx.ui_events() {
+    for event in ctx.nodes().events() {
       if event.kind == UiEventKind::Clicked
         && event.action.as_deref() == Some("cell")
         && let Some(Cell(n)) = ctx.world.get::<Cell>(event.node)

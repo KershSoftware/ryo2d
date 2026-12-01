@@ -110,7 +110,7 @@ impl DemoPage for HotReloadPage {
     if let Some(file) = file {
       match file.root(&mut ctx.assets()) {
         Ok(tree) => {
-          ctx.spawn_ui(tree);
+          ctx.nodes().spawn(tree);
         }
         Err(error) => {
           if let Some(row) = self

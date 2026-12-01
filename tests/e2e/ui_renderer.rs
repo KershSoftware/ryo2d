@@ -21,7 +21,7 @@ struct SettingsScreen;
 
 impl Scene for SettingsScreen {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.spawn_ui(ryo2d::testing::fixtures::settings_tree());
+    ctx.nodes().spawn(ryo2d::testing::fixtures::settings_tree());
   }
 
   fn update(&mut self, _ctx: &mut SceneContext, _dt: f32) -> SceneAction {

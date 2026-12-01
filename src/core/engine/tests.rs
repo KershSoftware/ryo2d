@@ -1089,7 +1089,7 @@ struct SpawnUi(Option<crate::core::ui::UiNode>);
 impl Scene for SpawnUi {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
     if let Some(tree) = self.0.take() {
-      ctx.spawn_ui(tree);
+      ctx.nodes().spawn(tree);
     }
   }
 }

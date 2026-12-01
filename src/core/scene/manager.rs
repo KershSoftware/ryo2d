@@ -1433,6 +1433,78 @@ mod tests {
     assert_eq!(world.resource::<Log>().0, ["b"]);
   }
 
+  /// A slot for scope `scope_id` whose message cursors start now, as the
+  /// manager makes one when a scene enters
+  fn entered_slot(world: &World, scope_id: u64) -> SceneSlot {
+    let mut slot = SceneSlot::new(rec(&Arc::default(), "x"), scope_id);
+    slot.messages = SceneMessages::starting_now(world);
+    slot
+  }
+
+  #[test]
+  fn the_nodes_view_spawns_finds_and_binds() {
+    use crate::core::ui::UiNode;
+    let mut world = world();
+    let mut slot = entered_slot(&world, 1);
+    SceneContext::scoped(&mut world, &mut slot, |ctx| {
+      let root = ctx
+        .nodes()
+        .spawn(UiNode::column().child(UiNode::text("{value}").bound().name("score").bind("value")));
+      let score = ctx.nodes().find("score");
+      assert!(score.is_some(), "the scene's tree holds the named node");
+      assert_eq!(ctx.nodes().find_in(root, "score"), score);
+      let Some(score) = score else { return };
+      ctx.nodes().set(score, "value", 7);
+      assert_eq!(ctx.nodes().get::<i32>(score, "value"), Some(7));
+    });
+  }
+
+  #[test]
+  fn a_scene_s_ui_events_and_the_message_reader_each_see_every_event() {
+    use crate::core::ui::{UiEvent, UiEventKind};
+    let mut world = world();
+    let mut slot = entered_slot(&world, 1);
+    let write = |world: &mut World, scene: u64| {
+      let node = world.spawn_empty().id();
+      world
+        .resource_mut::<crate::core::ecs::Messages<UiEvent>>()
+        .write(UiEvent {
+          node,
+          name: None,
+          action: None,
+          kind: UiEventKind::Clicked,
+          scene,
+        });
+    };
+    let scenes = |events: Vec<UiEvent>| events.iter().map(|e| e.scene).collect::<Vec<_>>();
+
+    write(&mut world, 1);
+    write(&mut world, 2);
+    SceneContext::scoped(&mut world, &mut slot, |ctx| {
+      assert_eq!(scenes(ctx.nodes().events()), [1], "this scene's own");
+      assert_eq!(
+        scenes(ctx.messages::<UiEvent>()),
+        [1, 2],
+        "the events view took none from the reader"
+      );
+      assert!(ctx.nodes().events().is_empty());
+      assert!(ctx.messages::<UiEvent>().is_empty());
+    });
+
+    write(&mut world, 1);
+    write(&mut world, 2);
+    SceneContext::scoped(&mut world, &mut slot, |ctx| {
+      assert_eq!(scenes(ctx.messages::<UiEvent>()), [1, 2]);
+      assert_eq!(
+        scenes(ctx.nodes().events()),
+        [1],
+        "the reader took none from the events view"
+      );
+      assert!(ctx.messages::<UiEvent>().is_empty());
+      assert!(ctx.nodes().events().is_empty());
+    });
+  }
+
   #[test]
   fn scoped_context_puts_resources_back() {
     let mut world = world();
@@ -1942,7 +2014,7 @@ mod tests {
 
     impl Scene for Clicky {
       fn on_enter(&mut self, ctx: &mut SceneContext) {
-        let node = ctx.spawn_ui(UiNode::button("Go").action("go"));
+        let node = ctx.nodes().spawn(UiNode::button("Go").action("go"));
         let sound = self.0.clone();
         ctx
           .world

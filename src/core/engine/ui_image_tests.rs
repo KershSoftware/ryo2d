@@ -96,9 +96,9 @@ impl Scene for BuildsInUi {
       assert_eq!(in_store, in_view, "the store and the view agree");
       seen.got = in_view;
     }
-    let template = ctx.ui_template(&self.file, "Icon", &UiArgs::new());
+    let template = ctx.nodes().template(&self.file, "Icon", &UiArgs::new());
     seen.template = Some(template.map(|_| ()).map_err(|e| e.to_string()));
-    let spawned = ctx.spawn_ui_file(&self.file);
+    let spawned = ctx.nodes().spawn_file(&self.file);
     seen.spawned = Some(spawned.map(|_| ()).map_err(|e| e.to_string()));
     SceneAction::Continue
   }
@@ -201,7 +201,7 @@ impl Scene for ResizesInUpdate {
     let image = ctx
       .assets()
       .add(Image::solid_rect(8, 8, 255, 255, 255, 255));
-    ctx.spawn_ui(
+    ctx.nodes().spawn(
       UiNode::row()
         .child(UiNode::image(image.clone()))
         .child(UiNode::text("after")),
@@ -272,7 +272,7 @@ impl Scene for LoadsInUi {
   fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) -> SceneAction {
     let mut image = self.image.lock().unwrap();
     if image.is_none() {
-      ctx.spawn_ui_file(&self.file).expect("the file spawns");
+      ctx.nodes().spawn_file(&self.file).expect("the file spawns");
       // The file loaded it: this finds it and loads nothing
       *image = Some(ctx.assets().load::<Image>("icon.png"));
     }

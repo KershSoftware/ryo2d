@@ -59,10 +59,10 @@ impl Scene for PauseScene {
         settings.volume(VolumeKind::Sfx),
       )
     };
-    ctx.ui_set(root, "master", master * 100.0);
-    ctx.ui_set(root, "music", music * 100.0);
-    ctx.ui_set(root, "sfx", sfx * 100.0);
-    ctx.ui_set(root, "score", self.score);
+    ctx.nodes().set(root, "master", master * 100.0);
+    ctx.nodes().set(root, "music", music * 100.0);
+    ctx.nodes().set(root, "sfx", sfx * 100.0);
+    ctx.nodes().set(root, "score", self.score);
   }
 
   fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
@@ -87,13 +87,13 @@ impl Scene for PauseScene {
       }
     }
     let mut action = None;
-    for event in ctx.ui_events() {
+    for event in ctx.nodes().events() {
       match (event.kind, event.name.as_deref(), event.action.as_deref()) {
         (UiEventKind::Changed, Some(name @ ("master" | "music" | "sfx")), _) => {
           let Some(root) = self.root else {
             continue;
           };
-          let Some(value) = ctx.ui_get::<f32>(root, name).map(|v| v / 100.0) else {
+          let Some(value) = ctx.nodes().get::<f32>(root, name).map(|v| v / 100.0) else {
             continue;
           };
           let kind = match name {

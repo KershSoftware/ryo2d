@@ -2102,7 +2102,7 @@ mod tests {
         let menu = UiNode::column()
           .child(UiNode::text("Title"))
           .child(UiNode::button("Play"));
-        ctx.spawn_ui(menu);
+        ctx.nodes().spawn(menu);
       }
     }
     let Ok((device, queue)) = crate::core::testing::shared_gpu() else {
@@ -2136,7 +2136,7 @@ mod tests {
       let menu = crate::core::ui::UiNode::column()
         .child(crate::core::ui::UiNode::text("Title"))
         .child(crate::core::ui::UiNode::button("Play"));
-      ctx.spawn_ui(menu);
+      ctx.nodes().spawn(menu);
     }
   }
 

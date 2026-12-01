@@ -2,7 +2,7 @@
 name: ryo-ui
 description: Build game UI - widgets as builders in the Scene::ui hook, or node trees (UiNode) spawned once as entities - laid out in rows, columns and grids, with focus scopes for keyboard and gamepad navigation, scroll areas, popups and modals, drag and drop, themes, UI events and the input the UI consumes. Use when creating HUDs, menus, settings screens, inventories, dialogue or any in-game interface.
 metadata:
-  version: 4.12.0
+  version: 4.13.0
 ---
 
 # Ryo2D UI Specialist
@@ -1162,7 +1162,7 @@ let menu = UiNode::panel()                 // the closure API's names, as a valu
   .gap(8.0)
   .child(UiNode::button("Resume").action("resume").fill_width().default_focus())
   .child(UiNode::button("Quit").action("quit").fill_width());
-let root = ctx.spawn_ui(menu);             // in on_enter: entities now, drawn from this frame
+let root = ctx.nodes().spawn(menu);             // in on_enter: entities now, drawn from this frame
 ```
 
 ### Nodes or closures
@@ -1170,15 +1170,15 @@ let root = ctx.spawn_ui(menu);             // in on_enter: entities now, drawn f
 | Use nodes for | Use closures for |
 |---|---|
 | A screen described once that changes only when the game's data changes: menus, settings, inventories, dialogue | HUDs and screens computed every frame from game state |
-| Parts that systems find and change (`find_ui`, a game component inserted on the node) | `ui.custom` painters and absolute `draw_*` calls (closure only) |
+| Parts that systems find and change (`ctx.nodes().find`, a game component inserted on the node) | `ui.custom` painters and absolute `draw_*` calls (closure only) |
 | Screens you want to edit as data and see change while the game runs (Files, below) | Anything that reads best as straight-line code |
 
 The two styles mix: a scene's trees draw before its `ui` closure, and a closure can embed a tree (Embedding, below).
 
 ### Spawning and ownership
 
-- `ctx.spawn_ui(tree) -> Entity` spawns the tree at once and returns its root. The root belongs to the scene that spawned it: only that scene's UI pass draws it, and it follows the top-scene rule (a lower scene's nodes draw but take no input).
-- `ctx.spawn_ui_in(parent, tree) -> Option<Entity>` adds a subtree as the last child of a container node. It returns `None`, with a warning, when `parent` is not a container node. A dialogue swaps its choices this way.
+- `ctx.nodes().spawn(tree) -> Entity` spawns the tree at once and returns its root. The root belongs to the scene that spawned it: only that scene's UI pass draws it, and it follows the top-scene rule (a lower scene's nodes draw but take no input).
+- `ctx.nodes().spawn_in(parent, tree) -> Option<Entity>` adds a subtree as the last child of a container node. It returns `None`, with a warning, when `parent` is not a container node. A dialogue swaps its choices this way.
 - **Exit despawns.** When a scene leaves the stack, every root it owns is despawned with its subtree, so a popped pause menu's nodes go with it. `ctx.world.despawn(root)` (or any node) removes a subtree at once, and the next frame draws without it.
 - **Roots draw in spawn order**, a later one above an earlier one. The root's `UiRoot { anchor, offset, at }` fields are public: change them to move the tree. A text, separator or spacer root ignores placement; wrap a lone text in a `column()` to place it.
 - `.hidden()` spawns a node hidden. Inserting or removing `UiHidden` hides or shows a node with its subtree; a hidden node takes no input and leaves the focus chain. `UiDisabled` (or `.enabled(false)`) greys a widget out.
@@ -1204,7 +1204,7 @@ Constructors and options use the closure builders' names: `UiNode::column()`, `r
   - `.child(node)` and `.children(iter)`;
   - `.hidden()`, `.modal()` and `.embedded()`.
 - **Neighbours by name.** `.nav_down("quit")` names a node instead of a `UiId`, resolved within the same tree at spawn.
-- **Warned once at spawn:** an option the node's kind does not take (`.tooltip` on text, `.background` on a scroll), children given to a widget, `.embedded()` on a child node, a `nav_*` or popup name the tree lacks, and a name used twice (`find_ui` finds the first).
+- **Warned once at spawn:** an option the node's kind does not take (`.tooltip` on text, `.background` on a scroll), children given to a widget, `.embedded()` on a child node, a `nav_*` or popup name the tree lacks, and a name used twice (`ctx.nodes().find` finds the first).
 
 ### State components (the data)
 
@@ -1227,12 +1227,12 @@ Every node also has `UiInteraction`, kept current by the walk: `hovered()`, `foc
 <!-- self: gold: u32 -->
 ```rust
 // Game to UI: write a component, and the next UI pass draws it
-if let Some(gold) = ctx.find_ui("gold")
+if let Some(gold) = ctx.nodes().find("gold")
   && let Some(mut label) = ctx.world.get_mut::<UiLabel>(gold)
 {
   label.0 = format!("Gold {}", self.gold);
 }
-if let Some(play) = ctx.find_ui("continue") {
+if let Some(play) = ctx.nodes().find("continue") {
   ctx.world.entity_mut(play).remove::<UiDisabled>();
 }
 
@@ -1243,7 +1243,7 @@ let volume = ctx.world.get::<UiValue>(slider).map_or(1.0, |v| v.0);
 
 - The walk writes a value component only when the player changed it, so a `Changed<UiValue>` query filter means a real change.
 - A value the game sets out of the widget's range is drawn clamped, and kept until the player changes it.
-- **Finding nodes:** `ctx.find_ui(name)` searches this scene's trees in spawn order; `ctx.find_ui_in(root, name)` searches one tree. A component inserted with `.insert(..)` finds nodes by query, like any entity.
+- **Finding nodes:** `ctx.nodes().find(name)` searches this scene's trees in spawn order; `ctx.nodes().find_in(root, name)` searches one tree. A component inserted with `.insert(..)` finds nodes by query, like any entity.
 
 ### Events
 
@@ -1262,12 +1262,12 @@ pub struct UiEvent {
 | `button`, `image`, `slot`, `prompt`, `progress`, containers | `Clicked` |
 | `checkbox`, `toggle`, `radio_group`, `slider`, `text_input`, `dropdown`, `tabs`, `rebind` | `Changed`, after the new value is in its component. A `radio_group` also sends focus events, but never `SecondaryClicked` or `Dropped` |
 | `text_input` | also `Submitted` (Enter) |
-| `choice_list` | `Clicked`, with the pick in its `UiIndex`. It has no `Response`, so no `ui_id`, and its `UiInteraction` is never updated |
+| `choice_list` | `Clicked`, with the pick in its `UiIndex`. It has no `Response`, so no `ctx.nodes().id`, and its `UiInteraction` is never updated |
 | any drawn node except a `radio_group` and a `choice_list` | `SecondaryClicked`; a drop target `Dropped { source }`; a focusable one `FocusGained` and `FocusLost` |
 | `list` | no `UiEvent` of its own: a `UiListBind` message for each row it gives an item (section 16); its rows' widgets send theirs |
 | `text`, `separator`, `spacer` | nothing |
 
-- **Read them with `ctx.ui_events()`**: this scene's own nodes' events since it last read them, in walk order. `ctx.messages::<UiEvent>()` reads every scene's, and the two share one cursor: read one or the other, in one place. Match on `action` for menus, on `name`, or on a game component of `event.node` for instances.
+- **Read them with `ctx.nodes().events()`**: this scene's own nodes' events since it last read them, in walk order. `ctx.messages::<UiEvent>()` reads every scene's; the two read apart, so each sees every event, but each hands an event out once: read it in one place. Match on `action` for menus, on `name`, or on a game component of `event.node` for instances.
 - **When they arrive.** A scene's trees are walked before its `ui`, and their events are delivered before `ui` runs, so `ui` reads them in the same frame. The UI pass runs before the fixed steps, so `update` does too, if `ui` did not read them first. An embedded tree's events are delivered after `ui` returns: `update` reads them that frame, `ui` the next.
 - **Observers.** `UiEvent` is also an entity event triggered on its node, for one-off code: `ctx.world.entity_mut(node).observe(|event: On<UiEvent>, ..| ..)`. Observers run during the UI pass, while the scene stack is out of the world, so an observer must not try to change scenes: set a resource or write a message, and let the scene's `update` or `ui` act on it.
 
@@ -1276,7 +1276,7 @@ pub struct UiEvent {
   struct Picked(Option<String>);
 
   ctx.insert_resource(Picked::default());
-  if let Some(play) = ctx.find_ui("play") {
+  if let Some(play) = ctx.nodes().find("play") {
     ctx.world.entity_mut(play).observe(|event: On<UiEvent>, mut picked: ResMut<Picked>| {
       if event.kind == UiEventKind::Clicked {
         picked.0 = event.action.clone();
@@ -1290,8 +1290,8 @@ pub struct UiEvent {
 ### Ids and widget state
 
 - **Ids are keyed by entity.** A node's id is made from its entity under its parent's id, as `.id(key)` keys a closure widget; text, separators and spacers are drawn in `ui.scope(entity, ..)`. So focus memory, scroll offsets, an open list, a caret and tooltip timers follow the node when siblings are added, removed or reordered.
-- **Despawning forgets.** A despawned node's state is forgotten. Re-parenting a node changes its id, and a respawned tree starts fresh. `ctx.update_ui` and file reloads keep the entities of matched nodes instead (Files, below).
-- `ctx.ui_id(node) -> Option<UiId>` gives the id once the node is drawn, for `ui.scroll_offset`, `ui.request_focus` or a closure widget's `nav_*`. `ctx.focus_ui(node)` focuses a node when it is next drawn; it does not apply to a `radio_group` or a `choice_list`, which never take the request.
+- **Despawning forgets.** A despawned node's state is forgotten. Re-parenting a node changes its id, and a respawned tree starts fresh. `ctx.nodes().update` and file reloads keep the entities of matched nodes instead (Files, below).
+- `ctx.nodes().id(node) -> Option<UiId>` gives the id once the node is drawn, for `ui.scroll_offset`, `ui.request_focus` or a closure widget's `nav_*`. `ctx.nodes().focus(node)` focuses a node when it is next drawn; it does not apply to a `radio_group` or a `choice_list`, which never take the request.
 - **A focused node despawned** leaves the focus at `None`, and the next navigation lands on its scope's default. This is section 7's rule for a widget that stops being drawn.
 
 ### Embedding in closure UI
@@ -1300,7 +1300,7 @@ Spawn a root with `.embedded()` and draw it inside a closure container with `ui.
 
 <!-- self: grid: Option<Entity> -->
 ```rust
-// on_enter: self.grid = Some(ctx.spawn_ui(UiNode::grid(4).gap(6.0).embedded().children(cells)));
+// on_enter: self.grid = Some(ctx.nodes().spawn(UiNode::grid(4).gap(6.0).embedded().children(cells)));
 fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) -> SceneAction {
   let Some(grid) = self.grid else {
     return SceneAction::Continue;
@@ -1342,12 +1342,12 @@ fn shop_row(name: &str, price: u32, index: usize) -> UiNode {
 - **`.modal()`** on any container node draws it as `ui.modal()` does: the dim, the trap, focus on its `default_focus`, and the focus given back when it goes. A modal root opens centred unless it was given an `.anchor(..)`.
 - **Back** goes to the last modal or popup node drawn in the scene's trees, the innermost, as a `Back` event carrying that node and its action. While one is drawn, Back is taken before the scene's `ui` runs, so `ui.back()` is false there. A modal or popup inside an embedded tree takes Back only through the closure's own `ui.back()`. A scene's node dialogs answer Back before its closure runs, so a closure modal drawn above a node dialog in the same scene does not get Back first. Do not mix them in one scene; if you must, close the node dialog from the closure explicitly.
 - **`UiNode::confirm(title, message, yes, no)`** builds `ui.confirm_with`'s dialog as a modal tree whose buttons have the actions `"yes"` and `"no"`. It opens on No, and Back answers as No: a `Clicked` with action `"no"`. The game despawns it on either answer.
-- **`UiNode::popup(name)`** opens below the node called `name` in the same tree, as `ui.popup` does. Put it in the anchor's tree and show it by removing `UiHidden`, or spawn it there with `spawn_ui_in`. Close it on its `Back` event.
+- **`UiNode::popup(name)`** opens below the node called `name` in the same tree, as `ui.popup` does. Put it in the anchor's tree and show it by removing `UiHidden`, or spawn it there with `ctx.nodes().spawn_in`. Close it on its `Back` event.
 
 <!-- self: options: Option<Entity>, subtitles: bool -->
 ```rust
 // An options dialog: Done or Back closes it
-self.options = Some(ctx.spawn_ui(
+self.options = Some(ctx.nodes().spawn(
   UiNode::panel()
     .modal()
     .action("options")
@@ -1371,7 +1371,7 @@ Node trees are cached for you, and a frame costs about what changed. Only the no
 The 200-widget settings screen as nodes costs about a quarter of the same screen in closures while it sits still, and about a third with the focus moving every frame; scrolling its list costs about one and a half times a still frame. Closure UI (`Scene::ui`) is built every frame, so a screen that must be cheap, or a big one, is best a node tree.
 
 A node is built again, with its ancestors, when:
-- **its components change**: a state component (`UiLabel`, `UiValue`, `UiChecked`, ...), `UiTooltip`, `UiHidden`, `UiDisabled`, `UiRoot`, its `TextReveal`, or its children (added, removed, reordered, reparented). `ctx.ui_set`, `ctx.update_ui` and file reloads write these, so they count too;
+- **its components change**: a state component (`UiLabel`, `UiValue`, `UiChecked`, ...), `UiTooltip`, `UiHidden`, `UiDisabled`, `UiRoot`, its `TextReveal`, or its children (added, removed, reordered, reparented). `ctx.nodes().set`, `ctx.nodes().update` and file reloads write these, so they count too;
 - **the player is on it**, this frame or the last: hovered, pressed, clicked, focused, dragged or dropped on. A focused widget builds every frame it holds the focus;
 - **it is live**: every scroll area and list builds its own node each frame (what they hold is still copied, each row or child a subtree of its own, so a subtree holding a scroll area is never copied whole), an unfinished typewriter, tabs while Q/E or a shoulder button is pressed, a choice list while a number key is, drop targets while something is carried, a rebinding row while it captures or shows its swap note;
 - **something else it read changed**: the id of a `nav_*` neighbour or of a popup's anchor (moved to another parent, say), where an open dropdown is, a filling text field's last size, the size of an image it is sized by (a reload changes an image in place);
@@ -1430,15 +1430,15 @@ impl NodeMenu {
         "Quit",
         "Stay",
       );
-      self.confirm = Some(ctx.spawn_ui(question));
+      self.confirm = Some(ctx.nodes().spawn(question));
     }
   }
 }
 
 impl Scene for NodeMenu {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.spawn_ui(Self::menu(self.has_save));
-    ctx.spawn_ui(
+    ctx.nodes().spawn(Self::menu(self.has_save));
+    ctx.nodes().spawn(
       UiNode::column()
         .anchor(Anchor::BottomCenter)
         .offset(0.0, -32.0)
@@ -1451,7 +1451,7 @@ impl Scene for NodeMenu {
   }
 
   fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) -> SceneAction {
-    for event in ctx.ui_events() {
+    for event in ctx.nodes().events() {
       if event.kind != UiEventKind::Clicked {
         continue;
       }
@@ -1557,14 +1557,14 @@ impl NodeSettings {
 impl Scene for NodeSettings {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
     let tree = Self::tree(&ctx.settings());
-    let root = ctx.spawn_ui(tree);
+    let root = ctx.nodes().spawn(tree);
     self.pages = (0..PAGES.len())
-      .filter_map(|i| ctx.find_ui_in(root, &format!("page-{i}")))
+      .filter_map(|i| ctx.nodes().find_in(root, &format!("page-{i}")))
       .collect();
   }
 
   fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) -> SceneAction {
-    for event in ctx.ui_events() {
+    for event in ctx.nodes().events() {
       if event.kind != UiEventKind::Changed {
         continue;
       }
@@ -1668,7 +1668,7 @@ impl Scene for NodeInventory {
       let icon = ctx.assets().add(Image::solid_rect(12, 12, r, g, b, 255));
       self.bag[i] = Some(Stack { name, icon, count });
     }
-    let root = ctx.spawn_ui(
+    let root = ctx.nodes().spawn(
       UiNode::panel()
         .focus_scope()
         .anchor(Anchor::Center)
@@ -1682,21 +1682,21 @@ impl Scene for NodeInventory {
         )
         .child(UiNode::text("Nothing here").muted().name("details")),
     );
-    if let Some(grid) = ctx.find_ui_in(root, "bag") {
+    if let Some(grid) = ctx.nodes().find_in(root, "bag") {
       self.slots = ctx
         .world
         .get::<Children>(grid)
         .map(|kids| kids.to_vec())
         .unwrap_or_default();
     }
-    self.details = ctx.find_ui_in(root, "details");
+    self.details = ctx.nodes().find_in(root, "details");
     self.refresh(ctx);
   }
 
   fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) -> SceneAction {
     let index = |ctx: &SceneContext, node: Entity| ctx.world.get::<BagSlot>(node).map(|s| s.0);
     let mut moved = false;
-    for event in ctx.ui_events() {
+    for event in ctx.nodes().events() {
       // A drop names the dragged node; both map to bag indices
       if let UiEventKind::Dropped { source } = event.kind
         && let (Some(from), Some(to)) = (index(ctx, source), index(ctx, event.node))
@@ -1795,7 +1795,7 @@ impl NodeDialogue {
     } else {
       scope.child(UiNode::button("Skip").action("skip").default_focus())
     };
-    self.next = ctx.spawn_ui_in(below, scope).map(|node| (node, key));
+    self.next = ctx.nodes().spawn_in(below, scope).map(|node| (node, key));
   }
 }
 
@@ -1805,7 +1805,7 @@ impl Scene for NodeDialogue {
   }
 
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    let root = ctx.spawn_ui(
+    let root = ctx.nodes().spawn(
       UiNode::panel()
         .anchor(Anchor::BottomCenter)
         .offset(0.0, -32.0)
@@ -1820,13 +1820,13 @@ impl Scene for NodeDialogue {
             .name("line"),
         ),
     );
-    self.text = ctx.find_ui_in(root, "line");
+    self.text = ctx.nodes().find_in(root, "line");
     self.below = Some(root);
     self.swap_next(ctx);
   }
 
   fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) -> SceneAction {
-    for event in ctx.ui_events() {
+    for event in ctx.nodes().events() {
       if event.kind != UiEventKind::Clicked {
         continue;
       }
@@ -1876,7 +1876,7 @@ impl Scene for NodeDialogue {
         "Yes",
         "No",
       );
-      self.confirm = Some(ctx.spawn_ui(question));
+      self.confirm = Some(ctx.nodes().spawn(question));
       // The line waits under the question
       if let Some(mut reveal) = self.reveal(ctx) {
         reveal.pause();
@@ -2008,29 +2008,29 @@ templates: {
 
 #### Placeholders
 
-An empty named container, `Column(name: "extras")`, is where code adds nodes with `ctx.spawn_ui_in(parent, node)`. A reload and `ctx.update_ui` do not despawn or move what code added there (below). A template instance among them (`ctx.ui_template`) still follows its template when the file reloads.
+An empty named container, `Column(name: "extras")`, is where code adds nodes with `ctx.nodes().spawn_in(parent, node)`. A reload and `ctx.nodes().update` do not despawn or move what code added there (below). A template instance among them (`ctx.nodes().template`) still follows its template when the file reloads.
 
 #### Loading and building
 
 | Call | Does |
 |---|---|
-| `ctx.spawn_ui_file(path) -> Result<Entity, UiFileError>` | load the file at once, build its `root` and spawn it; the tree holds the file |
+| `ctx.nodes().spawn_file(path) -> Result<Entity, UiFileError>` | load the file at once, build its `root` and spawn it; the tree holds the file |
 | `ctx.assets().load_now::<UiFile>(path) -> Result<Handle<UiFile>, Arc<AssetError>>` | load and check a file at once, its imports and images with it; one path is one asset, so a second load reads nothing |
 | `ctx.assets().load::<UiFile>(path) -> Handle<UiFile>` | load it on the worker threads (a loading screen); it builds once it is loaded |
 | `file.root(&mut ctx.assets()) -> Result<UiNode, UiFileError>` | build the `root` from a `Handle<UiFile>` |
-| `ctx.ui_template(path, name, &args) -> Result<UiNode, UiFileError>` | load a file and build one instance of its template (or an import's) |
+| `ctx.nodes().template(path, name, &args) -> Result<UiNode, UiFileError>` | load a file and build one instance of its template (or an import's) |
 | `file.template(name, &args, &mut ctx.assets())` | the same, on a file you hold |
 | `UiFile::parse(name, text) -> Result<UiFile, UiFileError>`, then `ctx.assets().add(file)` | check text the game embedded (`include_str!`) as the file `name` and add it: a `Handle<UiFile>` like a loaded one, never reloaded. Its imports (asset paths) load at its first build |
 | `UiArgs::new().with("label", "Resume").with("count", 3)` | a template's arguments: text, numbers, bools and lists; its parameters, and any option of its root node (`.with("default_focus", true)`) |
 
-- The built `UiNode` is ordinary: spawn it with `spawn_ui` or `spawn_ui_in`, or put it in a code tree.
+- The built `UiNode` is ordinary: spawn it with `ctx.nodes().spawn` or `spawn_in`, or put it in a code tree.
 - **Give a template instance its options in `UiArgs`, not as methods on the built node.** An argument may be any option of the template's root node, as in a file: `UiArgs::new().with("default_focus", true)`, `.with("name", "slot-3")`. A reload builds the instance again from its template and its arguments, so options passed this way are applied again, while an option set in code on the result (`.default_focus()`, `.name(..)`) is gone after the next reload. What code adds that a reload keeps is `.insert(MyComponent)` components and `.child(..)` nodes.
 - A file's images load with it, as its dependencies; a missing one is an error at its `sprite` or `icon` value. An image passed in from code (a template argument) loads when the tree is built.
 - **The tree holds the file**, and the file holds its imports and images, so they stay loaded while any tree built from them lives.
 - A `load_now` that fails gives an `Arc<AssetError>`; `UiFileError` converts from it (`?`), and the file's own mistakes come back as its `issues`.
 - `UiFileError` lists every mistake, each with `path`, `line`, `column` and `message`; `Display` prints one per line. Log it with `error!("{error}")`. A game that cannot load a file should show something, not panic.
 - The warning for a file that fails to load or reload names the file once, then each mistake in it at its line and column: `could not load "ui/pause.ui.ron": 12:5: Button has no option "fil_width"; did you mean "fill_width"?` (a mistake in an imported file keeps that file's path).
-- **Build every tree before spawning any.** A template that fails to build then leaves nothing half on screen: build the root and every template instance first, then `spawn_ui` and `spawn_ui_in`.
+- **Build every tree before spawning any.** A template that fails to build then leaves nothing half on screen: build the root and every template instance first, then `ctx.nodes().spawn` and `spawn_in`.
 
 #### Bindings
 
@@ -2039,23 +2039,23 @@ A binding is a name whose value text shows and value widgets read and write.
 - **Patterns.** In a file, every string that becomes a label or tooltip is a pattern: `Text`'s `text`, the `label` of `Button`, `Checkbox` and `Toggle`, `tooltip`, and `Confirm`'s `title`, `message`, `yes` and `no`. `{name}` shows the value (whole numbers without a decimal point, other numbers in their shortest form, bools as `true` or `false`); `{name:.1}` gives one decimal; `{{` and `}}` print braces. **A literal brace in any of these strings is `{{`.** A `Slider`'s, `Progress`'s or `Rebind`'s `label` is a kind option, not a component: it is literal, with no patterns. A `TextInput`'s `text` and `placeholder` are not patterns.
 - **`bind: "volume"`** on a value widget ties it to the name: `Slider`, `Progress`, `Checkbox`, `Toggle`, `RadioGroup`, `Dropdown`, `Tabs`, `ChoiceList` and `TextInput`. Any other kind is an error. The widget and `"Volume: {volume:.1}"` then follow each other with no game code, and so does every other widget and pattern bound to the name.
 - **Values** are `BindValue`s: numbers, strings and bools (`From` for the usual types). A bound `Slider` or `Progress` takes a number; `Checkbox` and `Toggle` a bool; `RadioGroup`, `Dropdown`, `Tabs` and `ChoiceList` a whole, non-negative number (the index); `TextInput` text (a number or bool is formatted). A value of the wrong type warns once, naming the binding and the node, and leaves the widget as it is.
-- **`ctx.ui_set(node, "score", 120)`** sets the name on `node`'s root: it writes every bound widget (`UiValue`, `UiChecked`, `UiIndex` or `UiTextValue`) and formats every label and tooltip that uses the name. A value equal to the one held does nothing at all (no write, no formatting), so setting a value every frame is cheap. **`ctx.ui_get::<f32>(node, "volume")`** reads it back (`f32`, `f64`, `i32`, `u32`, `usize`, `bool`, `String`).
-- **One set of values per spawned root.** Two HUDs from one file never share values, and nodes code adds under a root use that root's. Pass any node of the tree: `ui_set(hud, ..)`. Each row of a list is a scope of its own, with its own values: `ui_set(row, ..)` fills that row (section 16).
+- **`ctx.nodes().set(node, "score", 120)`** sets the name on `node`'s root: it writes every bound widget (`UiValue`, `UiChecked`, `UiIndex` or `UiTextValue`) and formats every label and tooltip that uses the name. A value equal to the one held does nothing at all (no write, no formatting), so setting a value every frame is cheap. **`ctx.nodes().get::<f32>(node, "volume")`** reads it back (`f32`, `f64`, `i32`, `u32`, `usize`, `bool`, `String`).
+- **One set of values per spawned root.** Two HUDs from one file never share values, and nodes code adds under a root use that root's. Pass any node of the tree: `ctx.nodes().set(hud, ..)`. Each row of a list is a scope of its own, with its own values: `ctx.nodes().set(row, ..)` fills that row (section 16).
 - **Starting values.** A bound widget's file value (`value`, `checked`, `on`, `selected`, `text`) seeds its name (`value: 0.8` seeds `volume`); the top-level `bindings` seeds names only text uses. A seed applies only to a name with no value yet, so a reload never resets a score. A name never set shows as nothing, and debug builds warn once per name.
-- **The components stay the truth.** The player moving a bound slider, `ui_set`, and game code writing `UiValue` directly all change the name, and the `Changed` `UiEvent` fires as usual. A pattern drawn after the widget shows the new value in the same frame; one drawn before it shows it the next.
+- **The components stay the truth.** The player moving a bound slider, `ctx.nodes().set`, and game code writing `UiValue` directly all change the name, and the `Changed` `UiEvent` fires as usual. A pattern drawn after the widget shows the new value in the same frame; one drawn before it shows it the next.
 - **In a code tree,** `UiNode::bind(name)` binds a value widget and `.bound()` makes a node's label and tooltip patterns (code text is literal otherwise). Binding a kind that holds no value warns once.
 
-#### Updating a tree: `ctx.update_ui`
+#### Updating a tree: `ctx.nodes().update`
 
-`ctx.update_ui(node, tree) -> Entity` brings a spawned tree in line with a new `UiNode`, in place. A reload is the same operation with the file's new tree. Rebuild a `UiNode` from your data whenever the data changes and let the engine apply only the differences.
+`ctx.nodes().update(node, tree) -> Entity` brings a spawned tree in line with a new `UiNode`, in place. A reload is the same operation with the file's new tree. Rebuild a `UiNode` from your data whenever the data changes and let the engine apply only the differences.
 
 - **Matching is by key** among siblings. Same key and kind: updated in place (the entity, its id, focus, scroll offset, open list and caret survive). Same key, different kind: despawned, and a new node spawned in the same place. Only in the new tree: spawned. Only in the old: despawned with its subtree. The new tree's order wins. If `tree`'s top is a different kind, the old node is replaced and the new entity returned. A node that was not spawned from a tree warns once and is returned unchanged.
 - **The tree owns its settings** (layout, flags, variant, action, name, key, neighbours, kind options, `bind`) and rewrites them every update.
 - **The game and the player own the state they wrote.** `UiLabel`, `UiChecked`, `UiValue`, `UiIndex`, `UiOptions`, `UiTextValue`, `UiSlot`, `UiImage`, `UiTooltip`, `UiHidden`, `UiDisabled` and a root's placement are written only when the tree's value differs from what the tree last applied. So an update that moves a button keeps the score the game wrote into a label and the slider the player dragged, while one that changes a label's text in the tree replaces it. Two exceptions: **a bound widget's value belongs to its binding** (the tree's value only seeds the name; an update never writes it), and **a root's placement** (`UiRoot`'s `anchor`, `offset`, `at`) is the game's to change.
-- **The game's additions stay.** Components the game inserted on matched nodes stay, and a tree's `.insert` bundles apply only when a node is spawned. Subtrees added with `spawn_ui_in` stay, each after the sibling it followed, until their parent despawns. `ctx.update_ui` replaces everything else in the tree it is given; a reload replaces only what came from the file, so nodes the game put in with `.child(..)` before spawning are left too.
-- **A placeholder stays the file's.** `ctx.update_ui` on a node of a file's tree that is not its root (a placeholder whose contents code rebuilds) leaves the node the file's: a reload still updates the node itself, and leaves the children `update_ui` gave it.
+- **The game's additions stay.** Components the game inserted on matched nodes stay, and a tree's `.insert` bundles apply only when a node is spawned. Subtrees added with `ctx.nodes().spawn_in` stay, each after the sibling it followed, until their parent despawns. `ctx.nodes().update` replaces everything else in the tree it is given; a reload replaces only what came from the file, so nodes the game put in with `.child(..)` before spawning are left too.
+- **A placeholder stays the file's.** `ctx.nodes().update` on a node of a file's tree that is not its root (a placeholder whose contents code rebuilds) leaves the node the file's: a reload still updates the node itself, and leaves the children `update` gave it.
 - **Quiet.** Components are written only on a real change, so `Changed<..>` filters stay truthful, and an update sends no `UiEvent`s.
-- **Focus after an update.** An updated focus scope is not a newly opened one, so it does not take the focus again. When the update adds a widget that should have it, call `ctx.focus_ui(entity)` (find it with `ctx.find_ui_in(root, name)`; it waits until the node is drawn). A `ChoiceList` takes the focus by its scope's own rule, so `focus_ui` is not needed for it. A despawned focused node leaves the focus empty, and the next navigation lands on the scope's default.
+- **Focus after an update.** An updated focus scope is not a newly opened one, so it does not take the focus again. When the update adds a widget that should have it, call `ctx.nodes().focus(entity)` (find it with `ctx.nodes().find_in(root, name)`; it waits until the node is drawn). A `ChoiceList` takes the focus by its scope's own rule, so `focus` is not needed for it. A despawned focused node leaves the focus empty, and the next navigation lands on the scope's default.
 - **Cost.** One walk over both trees. An unchanged update of the 200-widget settings tree costs about a third of spawning it.
 
 #### Hot reload
@@ -2063,9 +2063,9 @@ A binding is a name whose value text shows and value widgets read and write.
 In debug builds with a window (never headless; `EngineBuilder::hot_reload` changes it), the engine watches `assets/`. When a `.ui.ron` file is saved, it is read and checked again about 100 ms after the last write, and so is every loaded file that imports it. A clean file replaces the old one, and every tree built from it is reconciled before that frame's UI pass: roots and code-built template instances, in every scene. Then a `UiReloaded { root, replaced }` message goes out for each root touched: `replaced` is the old root when the file gave the root a new kind (so the root is a new entity), and `None` when it was updated in place.
 
 - **What a reload keeps:** entities and their ids, focus, scroll, widget state, and what the game and the player wrote, unless the file changed that same value (the update rules above). Bindings keep their values and pick up new and removed names.
-- **What it leaves:** components the game inserted, `spawn_ui_in` subtrees and `.child(..)` additions (a template instance among them is rebuilt from its template with its arguments and updated in place). An option set in code on a template instance's built node is lost; pass it in `UiArgs` (Loading and building). A node the file gives a new kind is a new entity, so a game that holds a root, filled a placeholder or looked up a node by entity listens for `UiReloaded`: it swaps a held root when `replaced` names it, and looks nodes up again by name (and fills them again) when `root` is its tree.
+- **What it leaves:** components the game inserted, `ctx.nodes().spawn_in` subtrees and `.child(..)` additions (a template instance among them is rebuilt from its template with its arguments and updated in place). An option set in code on a template instance's built node is lost; pass it in `UiArgs` (Loading and building). A node the file gives a new kind is a new entity, so a game that holds a root, filled a placeholder or looked up a node by entity listens for `UiReloaded`: it swaps a held root when `replaced` names it, and looks nodes up again by name (and fills them again) when `root` is its tree.
 - **A broken file** keeps the old document and trees. The errors are warned once per broken text, with positions; saving a mistake again after the file was fixed or reverted warns again.
-- **A file that checks but lost its `root` or a template** replaces the old document like any clean file. Trees that can no longer be built (from the lost root, or instances of the lost template) are kept as they were and warned about once, everything else is brought in line, and new `ctx.ui_template` calls for the lost template fail.
+- **A file that checks but lost its `root` or a template** replaces the old document like any clean file. Trees that can no longer be built (from the lost root, or instances of the lost template) are kept as they were and warned about once, everything else is brought in line, and new `ctx.nodes().template` calls for the lost template fail.
 - `ctx.assets().server().reload(path)` asks for the same reload directly (headless runs; `UiHarness::reload_ui` in tests). A file added from text (`UiFile::parse`) is never reloaded. Release builds read files once and never watch them.
 - `ryo2d check-ui [files]` (`ryo-cli`) checks files without running the game: syntax, vocabulary, templates, imports, keys and image paths, with the same messages.
 
@@ -2079,7 +2079,7 @@ for reloaded in ctx.messages::<UiReloaded>() {
     self.hud = Some(reloaded.root);                         // the root is a new entity
   }
   if self.hud == Some(reloaded.root) {
-    self.extras = ctx.find_ui_in(reloaded.root, "extras");  // held nodes, by name again
+    self.extras = ctx.nodes().find_in(reloaded.root, "extras");  // held nodes, by name again
   }
 }
 ```
@@ -2127,13 +2127,13 @@ struct MainMenu {
 
 impl Scene for MainMenu {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    if let Err(error) = ctx.spawn_ui_file(MENU) {
+    if let Err(error) = ctx.nodes().spawn_file(MENU) {
       error!("{error}");
     }
   }
 
   fn ui(&mut self, _ui: &mut UiContext, ctx: &mut SceneContext) -> SceneAction {
-    for event in ctx.ui_events() {
+    for event in ctx.nodes().events() {
       if event.kind != UiEventKind::Clicked {
         continue;
       }
@@ -2141,8 +2141,8 @@ impl Scene for MainMenu {
         Some("play") => return SceneAction::Switch(Box::new(Level::default())),
         Some("quit") if self.quit_dialog.is_none() => {
           // Build, then spawn: nothing half-open if the template is broken
-          match ctx.ui_template(MENU, "QuitConfirm", &UiArgs::new()) {
-            Ok(dialog) => self.quit_dialog = Some(ctx.spawn_ui(dialog)),
+          match ctx.nodes().template(MENU, "QuitConfirm", &UiArgs::new()) {
+            Ok(dialog) => self.quit_dialog = Some(ctx.nodes().spawn(dialog)),
             Err(error) => error!("{error}"),
           }
         }
@@ -2188,12 +2188,12 @@ The file's buttons carry `action` strings; the game matches them, as for any nod
 <!-- self: hud: Option<Entity>, lives: u32, score: u32 -->
 ```rust
 // on_enter
-self.hud = ctx.spawn_ui_file("ui/hud.ui.ron").ok();
+self.hud = ctx.nodes().spawn_file("ui/hud.ui.ron").ok();
 
-// update, every frame: ui_set does nothing when a value is unchanged
+// update, every frame: set does nothing when a value is unchanged
 if let Some(hud) = self.hud {
-  ctx.ui_set(hud, "lives", self.lives);
-  ctx.ui_set(hud, "score", self.score);
+  ctx.nodes().set(hud, "lives", self.lives);
+  ctx.nodes().set(hud, "score", self.score);
 }
 
 // ui: a saved file that gave the root a new kind replaced it (values move with it)
@@ -2243,12 +2243,12 @@ fn open_shop(ctx: &mut SceneContext, stock: &[(&str, u32)]) -> Result<Entity, Ui
   let mut rows = Vec::new();
   for (i, (name, price)) in stock.iter().enumerate() {
     let args = UiArgs::new().with("name", *name).with("price", *price);
-    rows.push(ctx.ui_template(SHOP, "ShopRow", &args)?.insert(ShopItem(i)));
+    rows.push(ctx.nodes().template(SHOP, "ShopRow", &args)?.insert(ShopItem(i)));
   }
-  let shop = ctx.spawn_ui(root);
-  if let Some(list) = ctx.find_ui_in(shop, "rows") {
+  let shop = ctx.nodes().spawn(root);
+  if let Some(list) = ctx.nodes().find_in(shop, "rows") {
     for row in rows {
-      ctx.spawn_ui_in(list, row);
+      ctx.nodes().spawn_in(list, row);
     }
   }
   Ok(shop)
@@ -2259,13 +2259,13 @@ fn open_shop(ctx: &mut SceneContext, stock: &[(&str, u32)]) -> Result<Entity, Ui
 
 The rows are template instances the game added: a reload of `shop.ui.ron` updates the panel, and re-expands each row from `ShopRow` with its own arguments and updates it in place, while the rows stay in `rows`. Listen for `UiReloaded` to fill `rows` again if the file gave it a new kind.
 
-##### Rebuilding choices with `update_ui`
+##### Rebuilding choices with `ctx.nodes().update`
 
 ```rust
 /// The choices column for what the player can do now: one tree from the data
 fn choices_tree(ctx: &mut SceneContext, labels: Vec<String>) -> Result<UiNode, UiFileError> {
   let args = UiArgs::new().with("options", labels);
-  let list = ctx.ui_template("ui/dialogue.ui.ron", "Choices", &args)?;
+  let list = ctx.nodes().template("ui/dialogue.ui.ron", "Choices", &args)?;
   Ok(UiNode::column().focus_scope().name("choices").child(list))
 }
 // "Choices" in the file: params: ["options"], node: ChoiceList(options: options, action: "choose", name: "pick")
@@ -2274,7 +2274,7 @@ fn choices_tree(ctx: &mut SceneContext, labels: Vec<String>) -> Result<UiNode, U
 fn show_choices(ctx: &mut SceneContext, column: Entity, labels: Vec<String>) -> Entity {
   match choices_tree(ctx, labels) {
     // Only the differences are applied; focus and scroll survive
-    Ok(tree) => ctx.update_ui(column, tree),
+    Ok(tree) => ctx.nodes().update(column, tree),
     Err(error) => {
       error!("{error}");
       column
@@ -2283,7 +2283,7 @@ fn show_choices(ctx: &mut SceneContext, column: Entity, labels: Vec<String>) -> 
 }
 ```
 
-If `choices` is a placeholder in a file (`Column(focus_scope: true, name: "choices")`), it stays the file's: a reload of the file updates the column and leaves the choices in it. If the column's content can be a `Button` (a Skip, a Continue) rather than a `ChoiceList`, call `ctx.focus_ui(pick)` after the update for the new button: an updated scope is not newly opened. The `ChoiceList` takes the focus by its scope's own rule.
+If `choices` is a placeholder in a file (`Column(focus_scope: true, name: "choices")`), it stays the file's: a reload of the file updates the column and leaves the choices in it. If the column's content can be a `Button` (a Skip, a Continue) rather than a `ChoiceList`, call `ctx.nodes().focus(pick)` after the update for the new button: an updated scope is not newly opened. The `ChoiceList` takes the focus by its scope's own rule.
 
 ##### Loading with an embedded fallback
 
@@ -2311,7 +2311,7 @@ fn not_on_disk(error: &AssetError) -> bool {
 pub fn spawn_ui_file(ctx: &mut SceneContext, path: &str, embedded: &str) -> Option<Entity> {
   let tree = ui_file(ctx, path, embedded).and_then(|file| file.root(&mut ctx.assets()));
   match tree {
-    Ok(tree) => Some(ctx.spawn_ui(tree)),
+    Ok(tree) => Some(ctx.nodes().spawn(tree)),
     Err(error) => {
       error!("{path}: {error}");
       None
@@ -2390,22 +2390,22 @@ List(count: 10000, row_height: 28, gap: 2, fill: true, row_shape: LeaderRow, nam
 - **Options:** `.columns(n)`, `.overscan(rows)`, `.gap(g)`, `.no_bar()`, the scroll area's size and placement options, and `.row_shape(f)`. In a file `count` defaults to 0, and `row_height` and `row_shape` are required (`List needs "row_shape"`); in code a list without a row shape warns once and builds no rows.
 - **The pool.** The list keeps about a screenful of row entities, plus the overscan, whatever its count. Each carries a `UiListRow` (`index()`: the item it shows). As the view moves, a row whose item went out is given one coming in; rows are spawned from the row shape when more are needed and despawned when fewer are.
 - **`UiListBind { list, row, index }`** is sent for every row given an item (new, or reused for another item): fill the row from the game's data.
-  - `ctx.ui_set(bind.row, "name", value)`: **each row is its own binding scope**, so this fills that row's `{name}` patterns and bound widgets only;
-  - or the row's nodes' components: **each row is its own naming scope** too, so `ctx.find_ui_in(bind.row, "name")` finds the row's node, and `find_ui` and `find_ui_in` from the tree's root never look inside rows.
+  - `ctx.nodes().set(bind.row, "name", value)`: **each row is its own binding scope**, so this fills that row's `{name}` patterns and bound widgets only;
+  - or the row's nodes' components: **each row is its own naming scope** too, so `ctx.nodes().find_in(bind.row, "name")` finds the row's node, and `find` and `find_in` from the tree's root never look inside rows.
 
   Set every value the row shows: a reused row holds its last item's values until it is bound.
 - **Every list's binds reach every scene**, so keep to your list's: `if bind.list != board { continue; }`.
 - **Bind in `ui`.** The pool follows the scroll once a frame, at the start of the UI pass, before any tree is drawn. A row given an item is hidden that frame and drawn from the next, so the game binds it in between: in the scene's `ui` (recommended: it runs every frame, after the scene's trees are walked) or in an observer on the row (`UiListBind` is also an entity event triggered on the row, so the observer fills it at once; it must not change scenes). Binding in `update` costs a frame: `update` runs at the fixed rate, so when the display runs faster a row can draw unfilled for a frame before a fixed step binds it, and debug builds warn once for each name it shows with no value yet ("no value is set for the UI binding ..").
 - **Dragging the scrollbar.** The thumb follows the pointer, and since a row is drawn from the frame after it is bound, a node list's rows follow it a frame behind (about 16 ms at 60 fps) with every view drawn, however far a frame's drag moves them; let go, the list rests where the thumb was. A press on the track pages it the frame after. A closure list follows the thumb at once.
 - **The game API** (on `SceneContext`, and on `UiHarness`):
-  - `ctx.ui_list_count(list, n)`: the item count. It is state, like a widget's value: a reload or `update_ui` writes it only when the tree's count changed;
-  - `ctx.ui_list_refresh(list)`: bind every pooled row again next frame, after the game's data changed; `ctx.ui_list_refresh_row(list, index)` for one item's row (a row not pooled needs none: it is bound when it shows). A refreshed row keeps drawing what it showed until it is bound, so nothing flashes;
-  - `ctx.ui_list_scroll_to(list, index)` and `ctx.ui_list_focus(list, index)`, as the closure calls; the focus goes to the row's first focusable node (depth first, neither hidden nor disabled), up to two frames after the row is bound;
-  - `ctx.ui_list_index(node) -> Option<usize>`: the item of the row a node is in, so a `UiEvent` from a row's widget maps to its item.
+  - `ctx.nodes().list_count(list, n)`: the item count. It is state, like a widget's value: a reload or `ctx.nodes().update` writes it only when the tree's count changed;
+  - `ctx.nodes().list_refresh(list)`: bind every pooled row again next frame, after the game's data changed; `ctx.nodes().list_refresh_row(list, index)` for one item's row (a row not pooled needs none: it is bound when it shows). A refreshed row keeps drawing what it showed until it is bound, so nothing flashes;
+  - `ctx.nodes().list_scroll_to(list, index)` and `ctx.nodes().list_focus(list, index)`, as the closure calls; the focus goes to the row's first focusable node (depth first, neither hidden nor disabled), up to two frames after the row is bound;
+  - `ctx.nodes().list_index(node) -> Option<usize>`: the item of the row a node is in, so a `UiEvent` from a row's widget maps to its item.
 
   On a node that is not a list each warns once and does nothing.
-- **Events from rows** are ordinary `UiEvent`s: give the row's widget an `action`, and map `event.node` to its item with `ui_list_index`.
-- **A new row shape** (a reload, or `update_ui` with another `.row_shape`) that builds another row brings every pooled row in line where it is and binds it again (hidden until bound, as a new row is). One that builds the same row leaves the rows alone.
+- **Events from rows** are ordinary `UiEvent`s: give the row's widget an `action`, and map `event.node` to its item with `ctx.nodes().list_index`.
+- **A new row shape** (a reload, or `ctx.nodes().update` with another `.row_shape`) that builds another row brings every pooled row in line where it is and binds it again (hidden until bound, as a new row is). One that builds the same row leaves the rows alone.
 - **Rows are drawn in their item's container**, keyed by index as closure rows are, so a reused row entity never carries another item's focus or hover.
 
 ### Focus, the pad and jumps
@@ -2417,7 +2417,7 @@ In both styles:
 - **Jumps never sweep.** A `list_scroll_to` or `list_focus` (`ui_list_*` for a node list) further than a view first moves the list to one view short of the item, then eases the rest, so the rows between are never built.
 - **Nor does any far scroll.** When the list is heading further than two views from where it shows (the pad returning to a focused row the wheel left far behind, or a big wheel spin), it first moves to one view short of where it is heading, then eases the rest. A node list's rows come from its pool, given their items that frame, so for that one frame its view is empty; from the next, every frame of the ease is drawn.
 - **A shrinking count** clamps the scroll in the frame the list is drawn with it. A focus on an item past the new end moves to the new last item if the list held it, and goes when the list is empty.
-- **Where the focus starts.** A closure list's rows are widgets like any others: a scope that appears focuses its `.default_focus()` widget (the first row's, `if i == 0`) or its first. A node list's rows show from its second frame, so other focusables in its focus scope take the scope's default focus (a scope holding only the list gives it to the first row once the rows show). To start on a row, call `ctx.ui_list_focus(list, 0)` after spawning.
+- **Where the focus starts.** A closure list's rows are widgets like any others: a scope that appears focuses its `.default_focus()` widget (the first row's, `if i == 0`) or its first. A node list's rows show from its second frame, so other focusables in its focus scope take the scope's default focus (a scope holding only the list gives it to the first row once the rows show). To start on a row, call `ctx.nodes().list_focus(list, 0)` after spawning.
 
 ### What a row keeps
 
@@ -2595,22 +2595,22 @@ impl NodeLeaderboard {
   /// Hold the tree and its list, and give the list the board's length
   fn hold(&mut self, ctx: &mut SceneContext, root: Entity) {
     self.root = Some(root);
-    self.list = ctx.find_ui_in(root, "board");
+    self.list = ctx.nodes().find_in(root, "board");
     if let Some(list) = self.list {
-      ctx.ui_list_count(list, self.board.len());
+      ctx.nodes().list_count(list, self.board.len());
     }
   }
 }
 
 impl Scene for NodeLeaderboard {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    match ctx.spawn_ui_file(LEADERBOARD) {
+    match ctx.nodes().spawn_file(LEADERBOARD) {
       Ok(root) => self.hold(ctx, root),
       Err(error) => error!("{error}"),
     }
     if let Some(list) = self.list {
       // A node list's rows show from its second frame: start on rank 1
-      ctx.ui_list_focus(list, 0);
+      ctx.nodes().list_focus(list, 0);
     }
   }
 
@@ -2635,19 +2635,19 @@ impl Scene for NodeLeaderboard {
         continue;
       };
       // The row's own values: each row is a binding scope
-      ctx.ui_set(bind.row, "rank", bind.index + 1);
-      ctx.ui_set(bind.row, "name", entry.name.as_str());
-      ctx.ui_set(bind.row, "score", entry.score);
+      ctx.nodes().set(bind.row, "rank", bind.index + 1);
+      ctx.nodes().set(bind.row, "name", entry.name.as_str());
+      ctx.nodes().set(bind.row, "score", entry.score);
     }
     // A row's button was clicked: the row's item
-    for event in ctx.ui_events() {
+    for event in ctx.nodes().events() {
       if event.kind == UiEventKind::Clicked
         && event.action.as_deref() == Some("pick")
-        && let (Some(root), Some(i)) = (self.root, ctx.ui_list_index(event.node))
+        && let (Some(root), Some(i)) = (self.root, ctx.nodes().list_index(event.node))
         && let Some(entry) = self.board.get(i)
       {
         // The root's values: the status line outside the list
-        ctx.ui_set(
+        ctx.nodes().set(
           root,
           "status",
           format!("{}: {} points", entry.name, entry.score),
@@ -2662,7 +2662,7 @@ impl Scene for NodeLeaderboard {
 }
 ```
 
-`Text` takes no `width`, so the rank and the name sit in sized columns. When the board changes (a new score), change the data, then `ctx.ui_list_count(list, len)` and `ctx.ui_list_refresh(list)`: the pooled rows are bound again and show the new order.
+`Text` takes no `width`, so the rank and the name sit in sized columns. When the board changes (a new score), change the data, then `ctx.nodes().list_count(list, len)` and `ctx.nodes().list_refresh(list)`: the pooled rows are bound again and show the new order.
 
 #### An inventory grid
 
@@ -2772,7 +2772,7 @@ fn the_slider_steps_with_the_pad() {
 
 - `frame(|ui| ..) -> R` runs one 60 fps frame as the top scene and returns the closure's value; `move_to(x, y)`, `press()` (held until `release()`), `release()`, `wheel(dx, dy)` (lines, +y up), `trackpad(dx, dy)` (logical pixels, +y up); `action(name)` presses `ui.up`, `ui.down`, `ui.left`, `ui.right`, `ui.confirm`, `ui.back`, `ui.next`, `ui.tab_next` or `ui.tab_prev` for the next frame (another name warns once and does nothing); `focused() -> Option<UiId>`; `command_count()` (what the last frame drew); `with_theme(theme)`.
 - A click is a press frame then a release frame over the widget. A frame that draws nothing leaves the UI as the last frame that drew left it.
-- **Node trees:** `spawn_ui(tree) -> Entity` spawns a tree as a root of the harness's scene, and each `frame` draws the harness's trees before its closure, as a scene's are drawn before its `ui`. `events() -> &[UiEvent]` lists the last frame's node events in walk order. `find_ui(name)` and `ui_id(node)` work as on `SceneContext`, and `world()` / `world_mut()` reach the components. `frame_with_world(|ui, world| ..)` gives the closure the world as well, for `ui.node(root, world)`.
+- **Node trees:** `spawn_ui(tree) -> Entity` spawns a tree as a root of the harness's scene, and each `frame` draws the harness's trees before its closure, as a scene's are drawn before its `ui`. `events() -> &[UiEvent]` lists the last frame's node events in walk order. `find_ui(name)` and `ui_id(node)` work as `ctx.nodes()`'s `find` and `id`, and `world()` / `world_mut()` reach the components. `frame_with_world(|ui, world| ..)` gives the closure the world as well, for `ui.node(root, world)`.
 
   <!-- with: use ryo2d::testing::UiHarness; -->
   ```rust
@@ -2786,8 +2786,8 @@ fn the_slider_steps_with_the_pad() {
   assert_eq!(ui.world().get::<UiChecked>(sound), Some(&UiChecked(true)));
   assert!(ui.events().iter().any(|e| e.node == sound && e.kind == UiEventKind::Changed));
   ```
-- **UI files in a test:** `UiHarness::new(w, h).with_asset_source(DiskSource::new(dir))` loads files and images from `dir` (asset paths are relative to it), or `with_asset_source(files)` from a `MemorySource` the test fills (`files.insert("ui/menu.ui.ron", text)`); `spawn_ui_file(path) -> Result<Entity, UiFileError>` spawns one; `update_ui(node, tree)`, `ui_set(node, name, value)` and `ui_get::<T>(node, name)` work as on `SceneContext`. After changing the file, `reload_ui(path)` reads it again and waits until the reload lands, so the next `frame` brings the trees in line, and `messages::<UiReloaded>()` lists the roots it touched. `UiFile::parse(name, text)` checks text alone, for asserting a file's errors.
-- **Lists in a test:** `frame` draws a closure list like any widget. A node list's binds are in `messages::<UiListBind>()` after the frame that sent them: fill the rows there with `ui_set`, as a scene's `ui` would, and they are drawn from the next `frame`. `ui_list_count`, `ui_list_refresh`, `ui_list_refresh_row`, `ui_list_scroll_to`, `ui_list_focus` and `ui_list_index` work as on `SceneContext`.
+- **UI files in a test:** `UiHarness::new(w, h).with_asset_source(DiskSource::new(dir))` loads files and images from `dir` (asset paths are relative to it), or `with_asset_source(files)` from a `MemorySource` the test fills (`files.insert("ui/menu.ui.ron", text)`); `spawn_ui_file(path) -> Result<Entity, UiFileError>` spawns one; `update_ui(node, tree)`, `ui_set(node, name, value)` and `ui_get::<T>(node, name)` work as `ctx.nodes()`'s `update`, `set` and `get`. After changing the file, `reload_ui(path)` reads it again and waits until the reload lands, so the next `frame` brings the trees in line, and `messages::<UiReloaded>()` lists the roots it touched. `UiFile::parse(name, text)` checks text alone, for asserting a file's errors.
+- **Lists in a test:** `frame` draws a closure list like any widget. A node list's binds are in `messages::<UiListBind>()` after the frame that sent them: fill the rows there with `ui_set`, as a scene's `ui` would, and they are drawn from the next `frame`. `ui_list_count`, `ui_list_refresh`, `ui_list_refresh_row`, `ui_list_scroll_to`, `ui_list_focus` and `ui_list_index` work as `ctx.nodes()`'s `list_*` calls.
 
   <!-- with: use ryo2d::testing::UiHarness; -->
   ```rust
@@ -2832,10 +2832,10 @@ fn the_slider_steps_with_the_pad() {
 ## 18. Tips
 
 - **Mark every menu `.focus_scope()`**, and give it a `.default_focus()`. Without a scope the pad and the arrows do nothing in it. This holds for node trees too.
-- **Node trees: read events in one place.** `ctx.ui_events()` and `ctx.messages::<UiEvent>()` share a cursor, so read in `ui` or in `update`, not both. Change scenes from there, never from an observer.
-- **Node trees: change them through their components** (or `ui_set`, `update_ui`), never through `bypass_change_detection`: a cached node does not see that write (section 15, Cached node trees).
+- **Node trees: read events in one place.** `ctx.nodes().events()` hands each event out once (as `ctx.messages::<UiEvent>()` does, apart from it), so read in `ui` or in `update`, not both. Change scenes from there, never from an observer.
+- **Node trees: change them through their components** (or `ctx.nodes().set` and `update`), never through `bypass_change_detection`: a cached node does not see that write (section 15, Cached node trees).
 - **Files: run `ryo2d check-ui` and read the messages.** They carry line, column and the nearest valid name. A template named like a kind, a `Text` with a `width`, a `{` in a label that is not a binding, and a template used from a file it was not imported into are the usual mistakes.
-- **Files: the game keeps what the player and it wrote.** A reload or `update_ui` rewrites the tree's settings and leaves values the game and the player set, unless the file changed that value. A bound widget's value is the binding's.
+- **Files: the game keeps what the player and it wrote.** A reload or `ctx.nodes().update` rewrites the tree's settings and leaves values the game and the player set, unless the file changed that value. A bound widget's value is the binding's.
 - **Close the innermost thing on `ui.back()`**, then the next: a modal before its menu, a menu before the scene.
 - **Use `.id(key)`** for rows of a list that sorts, filters or deletes; call-site ids shift when an earlier call is skipped.
 - **Hundreds of rows: a virtual list** (section 16), in either style, rather than a scroll area that builds them all. Give the list a height (`fill`, `height`, `max_height`), give its rows one height and keep their contents inside it; bind a node list's rows in `ui`, and set every value a row shows.

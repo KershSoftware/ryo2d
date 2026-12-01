@@ -18,7 +18,7 @@ struct SlotAt(SlotRef);
 /// reload builds the slot again from its template and arguments.
 fn slot(ctx: &mut SceneContext, at: SlotRef) -> Result<UiNode, UiFileError> {
   let args = UiArgs::new().with("default_focus", at == SlotRef::Bag(0));
-  let slot = ctx.ui_template(INVENTORY, "InvSlot", &args)?;
+  let slot = ctx.nodes().template(INVENTORY, "InvSlot", &args)?;
   Ok(slot.insert(SlotAt(at)))
 }
 
@@ -56,12 +56,13 @@ struct Details {
 }
 
 impl Details {
-  fn find(ctx: &SceneContext, root: Entity) -> Option<Self> {
+  fn find(ctx: &mut SceneContext, root: Entity) -> Option<Self> {
+    let nodes = ctx.nodes();
     Some(Self {
-      item: ctx.find_ui_in(root, "item")?,
-      name: ctx.find_ui_in(root, "item-name")?,
-      text: ctx.find_ui_in(root, "item-text")?,
-      empty: ctx.find_ui_in(root, "empty")?,
+      item: nodes.find_in(root, "item")?,
+      name: nodes.find_in(root, "item-name")?,
+      text: nodes.find_in(root, "item-text")?,
+      empty: nodes.find_in(root, "empty")?,
       shown: None,
     })
   }
@@ -120,7 +121,7 @@ impl FileInventoryPage {
     let mut equipment = Vec::new();
     for equip in EquipSlot::ALL {
       let args = UiArgs::new().with("label", equip.name());
-      let row = ctx.ui_template(INVENTORY, "EquipRow", &args)?;
+      let row = ctx.nodes().template(INVENTORY, "EquipRow", &args)?;
       equipment.push(row.child(slot(ctx, SlotRef::Equip(equip))?));
     }
     let bag = (0..BAG)
@@ -255,12 +256,12 @@ impl DemoPage for FileInventoryPage {
       Ok(built) => built,
       Err(error) => return self.fail(error),
     };
-    let root = ctx.spawn_ui(built.root);
+    let root = ctx.nodes().spawn(built.root);
     let (Some(equipment), Some(bag), Some(discard), Some(status), Some(details)) = (
-      ctx.find_ui_in(root, "equipment"),
-      ctx.find_ui_in(root, "bag"),
-      ctx.find_ui_in(root, "discard"),
-      ctx.find_ui_in(root, "status"),
+      ctx.nodes().find_in(root, "equipment"),
+      ctx.nodes().find_in(root, "bag"),
+      ctx.nodes().find_in(root, "discard"),
+      ctx.nodes().find_in(root, "status"),
       Details::find(ctx, root),
     ) else {
       ctx.world.despawn(root);
@@ -274,10 +275,10 @@ impl DemoPage for FileInventoryPage {
       });
     };
     for row in built.equipment {
-      ctx.spawn_ui_in(equipment, row);
+      ctx.nodes().spawn_in(equipment, row);
     }
     for slot in built.bag {
-      ctx.spawn_ui_in(bag, slot);
+      ctx.nodes().spawn_in(bag, slot);
     }
     self.slots = slots_under(ctx.world, root);
     self.discard = Some(discard);
@@ -292,7 +293,7 @@ impl DemoPage for FileInventoryPage {
     }
     let slot_at = |ctx: &SceneContext, node: Entity| ctx.world.get::<SlotAt>(node).map(|at| at.0);
     let (mut told, mut changed) = (false, false);
-    for event in ctx.ui_events() {
+    for event in ctx.nodes().events() {
       match (event.kind, event.action.as_deref()) {
         (UiEventKind::Dropped { source }, _) => {
           let Some(from) = slot_at(ctx, source) else {

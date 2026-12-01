@@ -229,7 +229,7 @@ pub(crate) fn begin_pass(world: &mut World) {
 impl<'a> UiContext<'a> {
   /// Draw an embedded node tree (spawned with `.embedded()`) here, inside the
   /// open container: in its flow, focus scope and clip. Its events reach
-  /// `ctx.ui_events()` after this scene's `ui` returns. Drawing one root
+  /// `ctx.nodes().events()` after this scene's `ui` returns. Drawing one root
   /// twice in a frame draws it once and warns.
   ///
   /// What the closure wrote before the call is drawn: the tree's clean

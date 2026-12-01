@@ -557,7 +557,7 @@ pub(crate) fn format_node(world: &mut World, root: Entity, node: Entity) -> bool
 pub(crate) fn set(world: &mut World, node: Entity, name: &str, value: BindValue) {
   let Some(root) = scope_of(world, node) else {
     warn_once("ui-set:no-root".to_string(), || {
-      "ui_set needs a node of a spawned UI tree".to_string()
+      "setting a UI binding needs a node of a spawned UI tree".to_string()
     });
     return;
   };

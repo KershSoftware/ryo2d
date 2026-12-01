@@ -7,9 +7,15 @@ use super::{ErasedCursor, cursors_now};
 use crate::core::ecs::kernel::{Message, MessageCursor, Messages, World};
 
 /// A scene's read position in every message buffer.
+///
+/// Each type has two positions that move apart: `read`'s, behind
+/// `ctx.messages::<T>()`, and `read_apart`'s, behind a view that reads one
+/// type for itself (`ctx.nodes().events()`), so neither takes the other's
+/// messages.
 #[derive(Default)]
 pub struct SceneMessages {
   cursors: HashMap<TypeId, ErasedCursor>,
+  apart: HashMap<TypeId, ErasedCursor>,
 }
 
 impl SceneMessages {
@@ -19,23 +25,37 @@ impl SceneMessages {
   pub fn starting_now(world: &World) -> Self {
     Self {
       cursors: cursors_now(world).into_iter().collect(),
+      apart: cursors_now(world).into_iter().collect(),
     }
   }
 
   /// Every `T` written since this scene last read, cloned out.
   pub fn read<T: Message + Clone>(&mut self, world: &World) -> Vec<T> {
-    let Some(messages) = world.get_resource::<Messages<T>>() else {
-      return Vec::new();
-    };
-    let cursor = self
-      .cursors
-      .entry(TypeId::of::<T>())
-      .or_insert_with(|| Box::new(messages.get_cursor()));
-    let cursor: &mut MessageCursor<T> = cursor
-      .downcast_mut()
-      .expect("cursor type is keyed by the message type");
-    cursor.read(messages).cloned().collect()
+    read_with(&mut self.cursors, world)
   }
+
+  /// Every `T` written since this scene last read through `read_apart`,
+  /// cloned out: a second position, which `read` does not move.
+  pub fn read_apart<T: Message + Clone>(&mut self, world: &World) -> Vec<T> {
+    read_with(&mut self.apart, world)
+  }
+}
+
+/// Every `T` past `cursors`' position for it, moving it to the end
+fn read_with<T: Message + Clone>(
+  cursors: &mut HashMap<TypeId, ErasedCursor>,
+  world: &World,
+) -> Vec<T> {
+  let Some(messages) = world.get_resource::<Messages<T>>() else {
+    return Vec::new();
+  };
+  let cursor = cursors
+    .entry(TypeId::of::<T>())
+    .or_insert_with(|| Box::new(messages.get_cursor()));
+  let cursor: &mut MessageCursor<T> = cursor
+    .downcast_mut()
+    .expect("cursor type is keyed by the message type");
+  cursor.read(messages).cloned().collect()
 }
 
 #[cfg(test)]

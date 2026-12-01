@@ -206,7 +206,7 @@ pub(crate) fn spawn_ui_in(world: &mut World, parent: Entity, mut tree: UiNode) -
       None => "an entity that is not a UI node".to_string(),
     };
     warn_once(format!("spawn-ui-in:{what}"), || {
-      format!("spawn_ui_in needs a container node as its parent, not {what}")
+      format!("a UI subtree needs a container node as its parent, not {what}")
     });
     return None;
   }
@@ -432,7 +432,7 @@ pub(crate) fn finish(world: &mut World, top: Entity, pending: Vec<Pending>) {
     {
       let name = &name.0;
       warn_once(format!("ui-name:twice:{name}"), || {
-        format!("two UI nodes are named \"{name}\"; find_ui finds the first")
+        format!("two UI nodes are named \"{name}\"; a search by name finds the first")
       });
     }
 

@@ -32,8 +32,9 @@ struct Conversation {
 
 impl Conversation {
   /// The panel's nodes, by name, in the tree at `root`
-  fn find(ctx: &SceneContext, root: Entity) -> Result<Self, UiFileError> {
-    let find = |name| ctx.find_ui_in(root, name);
+  fn find(ctx: &mut SceneContext, root: Entity) -> Result<Self, UiFileError> {
+    let nodes = ctx.nodes();
+    let find = |name| nodes.find_in(root, name);
     let (Some(speaker), Some(line), Some(choices), Some(portrait)) = (
       find("speaker"),
       find("line"),
@@ -110,9 +111,9 @@ impl FileDialoguePage {
           root.offset.y = top;
         }
       }
-      None => match ctx.ui_template(DIALOGUE, "Hud", &UiArgs::new()) {
+      None => match ctx.nodes().template(DIALOGUE, "Hud", &UiArgs::new()) {
         Ok(tree) => {
-          let root = ctx.spawn_ui(tree);
+          let root = ctx.nodes().spawn(tree);
           if let Some(mut node) = ctx.world.get_mut::<UiRoot>(root) {
             node.offset.y = top;
           }
@@ -127,9 +128,9 @@ impl FileDialoguePage {
   /// Write health and the purse to the HUD's bindings
   fn show_hud(&self, ctx: &mut SceneContext) {
     if let Some(hud) = &self.hud {
-      ctx.ui_set(hud.root, "hp", self.shop.health);
-      ctx.ui_set(hud.root, "gold", self.shop.gold);
-      ctx.ui_set(hud.root, "gems", self.shop.gems);
+      ctx.nodes().set(hud.root, "hp", self.shop.health);
+      ctx.nodes().set(hud.root, "gold", self.shop.gold);
+      ctx.nodes().set(hud.root, "gems", self.shop.gems);
     }
   }
 
@@ -137,7 +138,7 @@ impl FileDialoguePage {
   fn spawn_panel(&mut self, ctx: &mut SceneContext) -> Result<(), UiFileError> {
     let file = ctx.assets().load_now::<UiFile>(DIALOGUE)?;
     let panel = file.root(&mut ctx.assets())?;
-    let root = ctx.spawn_ui(panel);
+    let root = ctx.nodes().spawn(panel);
     match Conversation::find(ctx, root) {
       Ok(conversation) => self.conversation = Some(conversation),
       Err(error) => {
@@ -161,7 +162,7 @@ impl FileDialoguePage {
       let image = UiNode::image(portrait)
         .image_size(96.0, 96.0)
         .filter(Filter::Nearest);
-      ctx.spawn_ui_in(conversation.portrait, image);
+      ctx.nodes().spawn_in(conversation.portrait, image);
     }
     let (speaker, text) = match self.shop.node.and_then(|n| TREE.get(n)) {
       Some(shown) => (shown.speaker, shown.text),
@@ -255,19 +256,22 @@ impl FileDialoguePage {
     let column = UiNode::column().focus_scope().name("choices");
     let none = UiArgs::new();
     let content = if !done {
-      ctx.ui_template(DIALOGUE, "Skip", &none)?
+      ctx.nodes().template(DIALOGUE, "Skip", &none)?
     } else {
       let choices = TREE
         .get(n)
         .map(|line| self.shop.choices(line))
         .unwrap_or_default();
       if choices.is_empty() {
-        let tree = ctx.ui_template(DIALOGUE, "Continue", &none)?;
+        let tree = ctx.nodes().template(DIALOGUE, "Continue", &none)?;
         self.choices = Vec::new();
         tree
       } else {
         let labels: Vec<String> = choices.iter().map(|(label, _)| label.to_string()).collect();
-        let tree = ctx.ui_template(DIALOGUE, "Choices", &UiArgs::new().with("options", labels))?;
+        let tree =
+          ctx
+            .nodes()
+            .template(DIALOGUE, "Choices", &UiArgs::new().with("options", labels))?;
         self.choices = choices.iter().map(|(_, next)| *next).collect();
         tree
       }
@@ -277,8 +281,8 @@ impl FileDialoguePage {
 
   /// Swap in the choices for what the player can do next; the column is
   /// hidden once the conversation is over. An updated scope is not a newly
-  /// opened one, so Skip and Continue are given the focus with `focus_ui`. A
-  /// choice list has no `Response`, so `focus_ui` does nothing for it; it
+  /// opened one, so Skip and Continue are given the focus with `ctx.nodes().focus`.
+  /// A choice list has no `Response`, so `focus` does nothing for it; it
   /// takes the focus by the scope's own rule.
   /// `skipped`: Skip finished the line this frame, so it shows whole at the
   /// next draw, with the choices that follow it.
@@ -301,17 +305,17 @@ impl FileDialoguePage {
     };
     self.built = Some(key);
     if let Some(choices) = self.set_choices(ctx, tree, true)
-      && let Some(pick) = ctx.find_ui_in(choices, "pick")
+      && let Some(pick) = ctx.nodes().find_in(choices, "pick")
     {
-      ctx.focus_ui(pick);
+      ctx.nodes().focus(pick);
     }
   }
 
   /// Bring the choices column in line with `tree`, shown or hidden; the
-  /// column, which `update_ui` replaces if the file made it another kind
+  /// column, which `ctx.nodes().update` replaces if the file made it another kind
   fn set_choices(&mut self, ctx: &mut SceneContext, tree: UiNode, shown: bool) -> Option<Entity> {
     let conversation = self.conversation.as_mut()?;
-    let choices = ctx.update_ui(conversation.choices, tree);
+    let choices = ctx.nodes().update(conversation.choices, tree);
     conversation.choices = choices;
     let mut column = ctx.world.get_entity_mut(choices).ok()?;
     if shown {
@@ -324,8 +328,11 @@ impl FileDialoguePage {
 
   /// Ask whether to leave; the line waits under the question
   fn open_confirm(&mut self, ctx: &mut SceneContext) {
-    match ctx.ui_template(DIALOGUE, "LeaveConfirm", &UiArgs::new()) {
-      Ok(tree) => self.confirm = Some(ctx.spawn_ui(tree)),
+    match ctx
+      .nodes()
+      .template(DIALOGUE, "LeaveConfirm", &UiArgs::new())
+    {
+      Ok(tree) => self.confirm = Some(ctx.nodes().spawn(tree)),
       Err(error) => return self.fail(error),
     }
     if let Some(mut reveal) = self.reveal(ctx) {
@@ -404,7 +411,7 @@ impl DemoPage for FileDialoguePage {
     }
     self.place_hud(ui, ctx);
     let mut skipped = false;
-    for event in ctx.ui_events() {
+    for event in ctx.nodes().events() {
       if event.kind != UiEventKind::Clicked {
         continue;
       }

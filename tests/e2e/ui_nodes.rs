@@ -37,7 +37,8 @@ fn reads(log: &Arc<Mutex<Log>>, prefix: &str) -> Vec<String> {
 /// The actions of this scene's own clicks since it last read
 fn clicks(ctx: &mut SceneContext) -> Vec<String> {
   ctx
-    .ui_events()
+    .nodes()
+    .events()
     .into_iter()
     .filter(|e| e.kind == UiEventKind::Clicked)
     .filter_map(|e| e.action)
@@ -68,7 +69,7 @@ impl Game {
 
 impl Scene for Game {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    let root = ctx.spawn_ui(
+    let root = ctx.nodes().spawn(
       UiNode::column()
         .focus_scope()
         .anchor(Anchor::Center)
@@ -80,7 +81,7 @@ impl Scene for Game {
         )
         .child(UiNode::button("Pause").action("pause")),
     );
-    if let Some(play) = ctx.find_ui("play") {
+    if let Some(play) = ctx.nodes().find("play") {
       let log = Arc::clone(&self.log);
       ctx
         .world
@@ -121,7 +122,7 @@ struct Paused {
 
 impl Scene for Paused {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    let root = ctx.spawn_ui(
+    let root = ctx.nodes().spawn(
       UiNode::column()
         .focus_scope()
         .anchor(Anchor::Center)
@@ -252,7 +253,7 @@ struct Dialog {
 impl Scene for Dialog {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
     self.root = Some(
-      ctx.spawn_ui(
+      ctx.nodes().spawn(
         UiNode::panel()
           .modal()
           .action("options")
@@ -262,7 +263,7 @@ impl Scene for Dialog {
   }
 
   fn ui(&mut self, _ui: &mut UiContext, ctx: &mut SceneContext) -> SceneAction {
-    for event in ctx.ui_events() {
+    for event in ctx.nodes().events() {
       if event.kind == UiEventKind::Back {
         if let Ok(mut backs) = self.backs.lock() {
           backs.push(event.action.clone());
@@ -326,7 +327,7 @@ struct Board {
 
 impl Scene for Board {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.spawn_ui(
+    ctx.nodes().spawn(
       UiNode::column().focus_scope().anchor(Anchor::Center).child(
         UiNode::list(100, 20.0)
           .height(100.0)
@@ -336,13 +337,15 @@ impl Scene for Board {
       ),
     );
     if let Ok(mut list) = self.list.lock() {
-      *list = ctx.find_ui("board");
+      *list = ctx.nodes().find("board");
     }
   }
 
   fn ui(&mut self, _ui: &mut UiContext, ctx: &mut SceneContext) -> SceneAction {
     for bind in ctx.messages::<UiListBind>() {
-      ctx.ui_set(bind.row, "name", format!("Player {}", bind.index + 1));
+      ctx
+        .nodes()
+        .set(bind.row, "name", format!("Player {}", bind.index + 1));
     }
     SceneAction::Continue
   }
