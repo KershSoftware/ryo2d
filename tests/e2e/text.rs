@@ -603,22 +603,27 @@ fn glyphs_draw_upright_and_unmirrored() {
   }
 }
 
+/// The engine's fonts are its own: a game that removes them ends the run
 #[test]
-fn world_text_without_fonts_draws_nothing() {
-  let Some(frame) = frame_of(
-    (64, 64),
-    |b| b,
-    |ctx| {
+fn world_text_without_fonts_ends_the_run_naming_them() {
+  let builder = EngineBuilder::new()
+    .resolution(64, 64)
+    .start_scene(Spawn(|ctx| {
       ctx.world.remove_resource::<Fonts>();
       ctx.world.spawn((
         Transform::from_xy(0.0, 0.0),
         Text2d::new("HHH").with_style(TextStyle::new().size(24.0)),
       ));
-    },
-  ) else {
+    }));
+  let Some(mut engine) = HeadlessEngine::new_or_skip(builder) else {
     return;
   };
-  assert_eq!(count(&frame, bright), 0);
+  assert!(matches!(
+    engine.step(),
+    Err(ryo2d::testing::HeadlessError::Engine(
+      EngineError::MissingResource("Fonts")
+    ))
+  ));
 }
 
 #[test]
