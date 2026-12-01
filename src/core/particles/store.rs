@@ -231,7 +231,7 @@ impl Budget<'_> {
     let granted = wanted.min(free);
     if granted < wanted && self.warned.insert(id) {
       log::warn!(
-        "The particle budget of {} is full: spawns of {} are dropped until particles die (raise it with EngineBuilder::particle_budget)",
+        "The particle budget of {} is full: spawns of {} are dropped until particles die (raise it with [system] particle_budget in Ryo.toml or EngineBuilder::particle_budget)",
         self.budget,
         effect_name(self.server, id)
       );

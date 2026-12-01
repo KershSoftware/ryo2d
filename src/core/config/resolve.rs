@@ -69,21 +69,33 @@ pub(crate) fn resolve_settings_with(
   // An empty Tiled project path in the project file is the default one; the
   // builder's is kept as given
   s.tiled_project = s.tiled_project.take().filter(|path| !path.is_empty());
-  // The project's values, treated as the builder's calls treat theirs
-  if s.fixed_hz == 0 {
+  // The project's values, treated as the builder's calls treat theirs, and
+  // checked only where the builder's call does not supersede them
+  if builder.fixed_hz.is_none() && s.fixed_hz == 0 {
     warn("Ryo.toml: [system] fixed_hz = 0 is below 1, using 1".to_string());
     s.fixed_hz = 1;
   }
-  s.ui_scale = valid_ui_scale(
-    s.ui_scale,
-    |scale| {
-      format!(
-        "Ryo.toml: [system] ui_scale = {scale} is not a positive number, using the automatic scale"
-      )
-    },
-    warn,
-  );
+  if builder.target_fps.is_none() && s.target_fps == 0 {
+    warn("Ryo.toml: [system] target_fps = 0 is below 1, using 1".to_string());
+    s.target_fps = 1;
+  }
+  if builder.ui_scale.is_none() {
+    s.ui_scale = valid_ui_scale(
+      s.ui_scale,
+      |scale| {
+        format!(
+          "Ryo.toml: [system] ui_scale = {scale} is not a positive number, using the automatic scale"
+        )
+      },
+      warn,
+    );
+  }
   s.layer_builder(builder);
+  // The frame pacing takes at least one frame a second: the value in effect
+  if builder.target_fps == Some(0) {
+    warn("EngineBuilder::target_fps: 0 is below 1, using 1".to_string());
+    s.target_fps = 1;
+  }
   if builder.ui_scale.is_some() {
     s.ui_scale = valid_ui_scale(
       s.ui_scale,
@@ -428,6 +440,11 @@ tiled_project = "maps/game.tiled-project"
   /// The settings a Ryo.toml's text resolves to with no builder call, and
   /// the warnings resolving them gave
   fn resolve_text(text: &str) -> (ResolvedSettings, Vec<String>) {
+    resolve_text_under(text, &BuilderOverrides::default())
+  }
+
+  /// [`resolve_text`] under the builder's calls `builder`
+  fn resolve_text_under(text: &str, builder: &BuilderOverrides) -> (ResolvedSettings, Vec<String>) {
     let ws = Workspace::from_toml_str(
       text,
       std::path::Path::new("game/Ryo.toml"),
@@ -437,7 +454,7 @@ tiled_project = "maps/game.tiled-project"
     let mut warnings = Vec::new();
     let settings = resolve_settings_with(
       &ProjectLayer::from_workspace(&ws),
-      &BuilderOverrides::default(),
+      builder,
       &mut |warning| warnings.push(warning),
     );
     (settings, warnings)
@@ -472,6 +489,60 @@ tiled_project = "maps/game.tiled-project"
     // A value nothing changes warns of nothing
     let (s, warnings) = resolve_text("[system]\nfixed_hz = 30\nui_scale = 1.5\n");
     assert_eq!((s.fixed_hz, s.ui_scale), (30, Some(1.5)));
+    assert_eq!(warnings, Vec::<String>::new());
+  }
+
+  #[test]
+  fn a_file_value_the_builder_supersedes_is_not_warned_about() {
+    let (s, warnings) = resolve_text_under(
+      "[system]\nui_scale = -1.0\n",
+      &BuilderOverrides {
+        ui_scale: Some(2.0),
+        ..BuilderOverrides::default()
+      },
+    );
+    assert_eq!(s.ui_scale, Some(2.0));
+    assert_eq!(warnings, Vec::<String>::new());
+    let (s, warnings) = resolve_text_under(
+      "[system]\nfixed_hz = 0\n",
+      &BuilderOverrides {
+        fixed_hz: Some(120),
+        ..BuilderOverrides::default()
+      },
+    );
+    assert_eq!(s.fixed_hz, 120);
+    assert_eq!(warnings, Vec::<String>::new());
+  }
+
+  #[test]
+  fn a_zero_target_fps_is_one_with_a_warning_naming_it() {
+    let (s, warnings) = resolve_text("[system]\ntarget_fps = 0\n");
+    assert_eq!(s.target_fps, 1);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("[system] target_fps"), "{warnings:?}");
+    // The builder's, with its own warning
+    let (s, warnings) = resolve_text_under(
+      "",
+      &BuilderOverrides {
+        target_fps: Some(0),
+        ..BuilderOverrides::default()
+      },
+    );
+    assert_eq!(s.target_fps, 1);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+      warnings[0].contains("EngineBuilder::target_fps"),
+      "{warnings:?}"
+    );
+    // The file's zero under the builder's rate is not warned about
+    let (s, warnings) = resolve_text_under(
+      "[system]\ntarget_fps = 0\n",
+      &BuilderOverrides {
+        target_fps: Some(144),
+        ..BuilderOverrides::default()
+      },
+    );
+    assert_eq!(s.target_fps, 144);
     assert_eq!(warnings, Vec::<String>::new());
   }
 

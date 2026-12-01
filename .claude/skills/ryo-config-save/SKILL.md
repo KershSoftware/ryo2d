@@ -44,7 +44,7 @@ EngineBuilder::new()
 
 `UserPreferenceFilter::all()`, `none()`, `only(..)`, or an array, `Vec` or slice of `UserPreference` (`MasterVolume`, `MusicVolume`, `SfxVolume`, `UiVolume`, `VoiceVolume`, `AmbienceVolume`, `Resolution`, `DisplayMode`, `Vsync`, `ShowFps`, `ShadowQuality`, `Bindings`, `Deadzones`). Repeated calls combine. `Resolution` is the player's window size; the game's own resolution (the pixel-art target or design area) always comes from `Ryo.toml` and the builder. A setting the game does not keep still changes for the session.
 
-Every builder call that is a setting has a `Ryo.toml` key, and the call wins over it: `.fixed_hz(hz)` over `[system] fixed_hz`, `.target_fps(..)`, `.resizable(..)`, `.ui_scale(..)`, `.ui_resolution(..)`, `.particle_budget(..)`, `.ui_cache(..)`, `.ui_fragments(..)`, `.ui_retain(..)` over theirs (below). Leave a call out to leave its setting to `Ryo.toml`. Only the window size (`.window_size(w, h)`) has no key. A value from `Ryo.toml` is treated as the builder's call treats its argument, with one warning naming the key: `fixed_hz = 0` is 1, and a `ui_scale` that is not a positive number is the automatic scale.
+Every builder call that is a setting has a `Ryo.toml` key, and the call wins over it: `.fixed_hz(hz)` over `[system] fixed_hz`, `.target_fps(..)`, `.resizable(..)`, `.ui_scale(..)`, `.ui_resolution(..)`, `.particle_budget(..)`, `.ui_cache(..)`, `.ui_fragments(..)`, `.ui_retain(..)` over theirs (below). Leave a call out to leave its setting to `Ryo.toml`. Only the window size (`.window_size(w, h)`) has no key. A value from `Ryo.toml` is treated as the builder's call treats its argument, with one warning naming the key: `fixed_hz = 0` is 1, `target_fps = 0` is 1 (the builder's `target_fps(0)` too), and a `ui_scale` that is not a positive number is the automatic scale. A file value the builder's call supersedes is not warned about.
 
 ## Ryo.toml
 
@@ -75,7 +75,7 @@ ambience_volume = 1.0
 show_fps = false
 target_background_fps = 0   # unfocused frame rate, 0 = target_fps
 background_rendering = true # keep presenting while unfocused
-target_fps = 60             # the frame rate cap while vsync is off
+target_fps = 60             # the frame rate cap while vsync is off, at least 1 (0 is 1, with a warning)
 fixed_hz = 60               # fixed updates (Scene::update, physics) a second, at least 1
 resizable = true            # the player can resize the window
 # ui_scale = 2.0            # render pixels per UI unit (default: automatic, UI units = screen units)

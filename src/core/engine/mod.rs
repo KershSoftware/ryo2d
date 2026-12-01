@@ -1988,7 +1988,8 @@ impl EngineBuilder {
 
   /// Cap the frame rate when vsync is off.
   ///
-  /// Overrides Ryo.toml (`[system] target_fps`, default 60).
+  /// Overrides Ryo.toml (`[system] target_fps`, default 60). 0 is treated as
+  /// 1, with a warning.
   pub fn target_fps(mut self, fps: u32) -> Self {
     self.overrides.target_fps = Some(fps);
     self

@@ -260,6 +260,7 @@ fn the_budget_drops_spawns_and_warns_once() {
     budget.contains("EngineBuilder::particle_budget"),
     "{budget}"
   );
+  assert!(budget.contains("[system] particle_budget"), "{budget}");
 
   // The first die at 0.5 s, and new ones take their places: without them
   // the youngest would be 0.6 s old at 0.67 s
