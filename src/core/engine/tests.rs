@@ -1623,6 +1623,64 @@ fn window_info_holds_the_ui_scale_in_effect() {
   );
 }
 
+/// Reads the screen's facts and asks for a UI scale in its update
+type ScreenFacts = (glam::Vec2, f64, DisplayMode, f32);
+
+#[derive(Default)]
+struct ScreenProbe {
+  seen: std::sync::Arc<std::sync::Mutex<Vec<ScreenFacts>>>,
+  ask: std::sync::Arc<std::sync::Mutex<Option<f32>>>,
+}
+
+impl Scene for ScreenProbe {
+  fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
+    let mut screen = ctx.screen();
+    if let Ok(mut seen) = self.seen.lock() {
+      seen.push((
+        screen.size(),
+        screen.scale_factor(),
+        screen.display_mode(),
+        screen.ui_scale(),
+      ));
+    }
+    if let Some(scale) = self.ask.lock().ok().and_then(|mut ask| ask.take()) {
+      screen.set_ui_scale(Some(scale));
+    }
+    SceneAction::Continue
+  }
+}
+
+#[test]
+fn the_screen_view_reads_the_window_s_facts_and_asks_for_a_ui_scale() {
+  use crate::core::testing::HeadlessEngine;
+
+  let probe = ScreenProbe::default();
+  let (seen, ask) = (probe.seen.clone(), probe.ask.clone());
+  let Some(mut engine) = HeadlessEngine::new_or_skip_with_scale_factor(
+    EngineBuilder::new().pixel_art(320, 180).start_scene(probe),
+    2.0,
+  ) else {
+    return;
+  };
+  engine.step().unwrap();
+  let in_effect = engine.world().resource::<WindowInfo>().ui_scale;
+  let last = *seen.lock().unwrap().last().unwrap();
+  assert_eq!(
+    last,
+    (
+      glam::Vec2::new(320.0, 180.0),
+      2.0,
+      DisplayMode::Windowed,
+      in_effect
+    )
+  );
+
+  *ask.lock().unwrap() = Some(1.5);
+  engine.step().unwrap();
+  engine.step().unwrap();
+  assert_eq!(seen.lock().unwrap().last().unwrap().3, 1.5);
+}
+
 #[test]
 fn window_info_holds_vsync_as_the_renderer_was_told() {
   use crate::core::testing::HeadlessEngine;

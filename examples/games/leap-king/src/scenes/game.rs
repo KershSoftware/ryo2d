@@ -3194,8 +3194,8 @@ impl Scene for GameScene {
 
   fn on_enter(&mut self, ctx: &mut SceneContext) {
     bind_controls(ctx);
-    self.screen_width = ctx.screen_width();
-    self.screen_height = ctx.screen_height();
+    self.screen_width = ctx.screen().size().x;
+    self.screen_height = ctx.screen().size().y;
     self.generator = PlatformGenerator::new(self.seed, self.screen_width);
 
     ctx

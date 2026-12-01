@@ -315,7 +315,7 @@ impl DemoPage for VolumetricPage {
   }
 
   fn enter(&mut self, ctx: &mut SceneContext) {
-    let (w, h) = ctx.screen_size();
+    let (w, h) = ctx.screen().size().into();
     self.screen_w = w;
     self.screen_h = h;
 

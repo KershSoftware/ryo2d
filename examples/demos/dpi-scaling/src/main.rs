@@ -41,7 +41,7 @@ impl DpiScalingPage {
       AUTO => None,
       choice => Some(choice as f32 + 1.0),
     };
-    ctx.request_ui_scale(scale);
+    ctx.screen().set_ui_scale(scale);
     self.applied = Some(self.scale_choice);
   }
 }
@@ -66,7 +66,7 @@ impl DemoPage for DpiScalingPage {
 
   fn update(&mut self, ctx: &mut SceneContext, _dt: f32) {
     // Cache scale factor for display
-    self.scale_factor = ctx.scale_factor();
+    self.scale_factor = ctx.screen().scale_factor();
     self.apply_scale(ctx);
   }
 

@@ -296,7 +296,7 @@ impl DemoPage for PostProcessingPage {
   }
 
   fn enter(&mut self, ctx: &mut SceneContext) {
-    let (width, height) = ctx.screen_size();
+    let (width, height) = ctx.screen().size().into();
     self.screen_width = width;
     self.screen_height = height;
 

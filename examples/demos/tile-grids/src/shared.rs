@@ -127,8 +127,8 @@ impl View {
 
   /// The camera centre that puts world point `focus` at the area's centre
   /// at `zoom`
-  pub(crate) fn centre_for(&self, ctx: &SceneContext, focus: Vec2, zoom: f32) -> Vec2 {
-    let (w, h) = ctx.screen_size();
+  pub(crate) fn centre_for(&self, ctx: &mut SceneContext, focus: Vec2, zoom: f32) -> Vec2 {
+    let (w, h) = ctx.screen().size().into();
     let (cx, cy) = self.area.center();
     focus - (Vec2::new(cx, cy) - Vec2::new(w, h) / 2.0) / zoom
   }
@@ -148,8 +148,8 @@ impl View {
   }
 
   /// The screen's half size in world pixels at `zoom`
-  pub(crate) fn half_screen(ctx: &SceneContext, zoom: f32) -> Vec2 {
-    let (w, h) = ctx.screen_size();
+  pub(crate) fn half_screen(ctx: &mut SceneContext, zoom: f32) -> Vec2 {
+    let (w, h) = ctx.screen().size().into();
     Vec2::new(w, h) / (2.0 * zoom)
   }
 }

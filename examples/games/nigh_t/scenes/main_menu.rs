@@ -111,7 +111,7 @@ impl Scene for MainMenuScene {
     ctx.cursor().set_visible(false);
 
     // Get screen center for initial position
-    let (width, height) = ctx.screen_size();
+    let (width, height) = ctx.screen().size().into();
     let center_x = width / 2.0;
     let center_y = height / 2.0;
     self.mouse_x = center_x;

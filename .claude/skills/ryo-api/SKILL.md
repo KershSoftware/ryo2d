@@ -429,14 +429,11 @@ pub struct SceneContext<'a> {
 | `ui_theme(&mut self) -> Mut<'_, UiTheme>` | the UI theme (`get`, `set`, `modify`), from the next frame (see [UI](#ui)) |
 | `follow_ui_theme(&mut self, theme: Handle<Theme>)` | follow a theme asset: used at once if loaded (else when it lands), and again whenever it changes; a `modify` after it lasts until the asset next changes |
 | `nodes(&mut self) -> NodesView<'_>` | this scene's retained UI nodes: spawn trees (in code or from UI files), find nodes, set bindings, drive lists, read events (see [Node trees](#node-trees)); it borrows the context, so take it for each use |
-| `window(&mut self) -> Mut<'_, WindowRequest>` | the UI scale request, applied after the frame (the window's size and display mode are `settings()`) |
+| `screen(&mut self) -> ScreenView<'_>` | the screen: `size() -> Vec2` (screen space: the window in logical pixels, or the resolution or pixel-art target), `scale_factor() -> f64`, `display_mode() -> DisplayMode` (both from `WindowInfo`), `ui_scale() -> f32` (render pixels per UI unit, as in effect), `set_ui_scale(Option<f32>)` (`None`: automatic; applied after the frame); the window's size and display mode are `settings()`; it borrows the context, so take it for each use (see [Window and cursor](#window-and-cursor)) |
 | `cursor(&mut self) -> CursorView<'_>` | the mouse cursor: style, visibility, confinement, lock and custom image, applied after the frame (see [Window and cursor](#window-and-cursor)); it borrows the context, so take it for each use |
 | `console(&mut self) -> ConsoleScope<'_>` | scene-scoped console handlers |
 | `spawn_child(&mut self, parent: Entity, bundle: impl Bundle) -> Entity` | |
 | `skip_interpolation(&mut self, entity: Entity)` | |
-| `screen_size() -> (f32, f32)`, `screen_width()`, `screen_height()` | screen space: the window in logical pixels, or the pixel-art target |
-| `scale_factor() -> f64`, `display_mode() -> DisplayMode` | from `WindowInfo` |
-| `request_ui_scale(Option<f32>)` | the UI scale, render pixels per UI unit (`None`: automatic), applied after the frame |
 
 Helpers that return `Mut<..>` borrow the context: chain one call (`ctx.effects().set_bloom(0.6)`) or bind `let mut fx = ctx.effects();` for several.
 
@@ -543,7 +540,7 @@ EngineBuilder::new()
 
 Settings resolve in order: engine defaults, `Ryo.toml` (or values embedded by `ryo2d build`, or the `project` file), builder calls, then the player's `system.json` values for the settings `with_user_preferences` keeps.
 
-The resolution model: `resolution(w, h)` (or `[system] resolution` in `Ryo.toml`) fixes screen space at `w`x`h` units: the UI, the mouse and `ctx.screen_size()` use it, and the main camera's `Projection::Fit` shows exactly that world area. The frame renders at the window's physical resolution, scaled by any factor to fit the window and centred with bars where the aspect ratios differ (`Presentation::Fit`), so it fills a full-screen window and stays sharp. `pixel_art(w, h)` instead renders into a `w`x`h` target scaled by a whole number, centred with bars, nearest sampling, sprites snapped to whole target pixels. With neither, the game is resolution-independent: the world renders at the window's physical size, the main camera keeps 1280x720 world units in view (a wider window shows more world), and screen space is the window in logical pixels. `window_size(w, h)` sets the window's starting logical size (by default the resolution, shrunk to fit 1280x720 when larger; for pixel art the largest whole multiple that fits 1280x720).
+The resolution model: `resolution(w, h)` (or `[system] resolution` in `Ryo.toml`) fixes screen space at `w`x`h` units: the UI, the mouse and `ctx.screen().size()` use it, and the main camera's `Projection::Fit` shows exactly that world area. The frame renders at the window's physical resolution, scaled by any factor to fit the window and centred with bars where the aspect ratios differ (`Presentation::Fit`), so it fills a full-screen window and stays sharp. `pixel_art(w, h)` instead renders into a `w`x`h` target scaled by a whole number, centred with bars, nearest sampling, sprites snapped to whole target pixels. With neither, the game is resolution-independent: the world renders at the window's physical size, the main camera keeps 1280x720 world units in view (a wider window shows more world), and screen space is the window in logical pixels. `window_size(w, h)` sets the window's starting logical size (by default the resolution, shrunk to fit 1280x720 when larger; for pixel art the largest whole multiple that fits 1280x720).
 
 `enum Presentation { ResolutionIndependent (default), Fit { width, height }, PixelArt { width, height } }`. `ScreenMapping` converts between window pixels and screen space: `new(presentation, physical, scale_factor)`, `screen_size()`, `scale()`, `window_rect()`, `window_to_screen(Vec2)`, `screen_to_window(Vec2)`, `render_size()`, `ndc_rect()`, `presentation()`.
 
@@ -989,8 +986,9 @@ One registry for every asset type. `AssetServer` (a resource; systems take `Res<
 
 ## Window and cursor
 
-- `WindowRequest { pub ui_scale: Option<Option<f32>> }` (resource, `ctx.window()`; its window size and display mode are the engine's, set from `Settings`): `new()`, `has_changes()`, `clear()`. Prefer `ctx.request_ui_scale`. The window's size and display mode are the player's settings: `ctx.settings().set_window_size(w, h)`, `set_display_mode(mode)`.
-- `WindowInfo { scale_factor: f64, display_mode: DisplayMode, vsync: bool, ui_scale: f32 }` (resource kept current by the engine, the one place it keeps these): `vsync` is whether frames wait for the display, as the renderer was last told; `ui_scale` the render pixels per UI unit in effect, the scale asked for with `request_ui_scale` or the automatic one.
+- `WindowRequest { pub ui_scale: Option<Option<f32>> }` (resource; its window size and display mode are the engine's, set from `Settings`): `new()`, `has_changes()`, `clear()`. Prefer `ctx.screen().set_ui_scale`. The window's size and display mode are the player's settings: `ctx.settings().set_window_size(w, h)`, `set_display_mode(mode)`.
+- `WindowInfo { scale_factor: f64, display_mode: DisplayMode, vsync: bool, ui_scale: f32 }` (resource kept current by the engine, the one place it keeps these): `vsync` is whether frames wait for the display, as the renderer was last told; `ui_scale` the render pixels per UI unit in effect, the scale asked for with `set_ui_scale` or the automatic one.
+- `ScreenView<'a>` (`ctx.screen()`; holds the context's world mutably, so take it for each use): `size() -> Vec2`, `scale_factor() -> f64`, `display_mode() -> DisplayMode`, `ui_scale() -> f32` (in effect now, in the unit `set_ui_scale` takes), `set_ui_scale(Option<f32>)` (a request, applied after the frame; `None` is the automatic scale). `let (w, h) = ctx.screen().size().into();`.
 - `CursorView<'a>` (`ctx.cursor()`; holds the context's world mutably, so take it for each use):
 
 | Method | Does |

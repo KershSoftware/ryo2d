@@ -1,7 +1,7 @@
 //! Game constants and configuration
 //!
 //! Note: Screen dimensions are obtained from the engine at runtime via
-//! `ctx.screen_width()` and `ctx.screen_height()`. Configure resolution
+//! `ctx.screen().size()`. Configure resolution
 //! in the Ryo.toml `[system]` section or via `EngineBuilder::resolution()`.
 
 // Player configuration (movement is the engine's platformer preset)

@@ -117,7 +117,7 @@ impl DemoPage for AnchorPage {
   }
 
   fn enter(&mut self, ctx: &mut SceneContext) {
-    let (screen_w, screen_h) = ctx.screen_size();
+    let (screen_w, screen_h) = ctx.screen().size().into();
 
     // Create demo sprite (a colored rectangle with visible bounds)
     let sprite_w = 60u32;

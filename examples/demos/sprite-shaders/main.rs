@@ -264,7 +264,7 @@ impl DemoPage for EffectsPage {
   }
 
   fn enter(&mut self, ctx: &mut SceneContext) {
-    let (_, height) = ctx.screen_size();
+    let (_, height) = ctx.screen().size().into();
     let cy = height / 2.0;
 
     // Create a colorful test sprite

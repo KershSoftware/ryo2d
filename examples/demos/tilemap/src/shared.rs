@@ -102,8 +102,8 @@ impl View {
 
   /// The camera centre that puts world point `focus` at the area's centre
   /// at `zoom`
-  fn centre_for(&self, ctx: &SceneContext, focus: Vec2, zoom: f32) -> Vec2 {
-    let (w, h) = ctx.screen_size();
+  fn centre_for(&self, ctx: &mut SceneContext, focus: Vec2, zoom: f32) -> Vec2 {
+    let (w, h) = ctx.screen().size().into();
     let (cx, cy) = self.area.center();
     focus - (Vec2::new(cx, cy) - Vec2::new(w, h) / 2.0) / zoom
   }
@@ -161,7 +161,7 @@ impl View {
       axis(focus.y, bounds.y + half.y, bounds.bottom() - half.y),
     );
     let mut centre = self.centre_for(ctx, focus, zoom);
-    let (w, h) = ctx.screen_size();
+    let (w, h) = ctx.screen().size().into();
     let screen = Vec2::new(w, h) / (2.0 * zoom);
     if bounds.width >= 2.0 * screen.x {
       centre.x = centre

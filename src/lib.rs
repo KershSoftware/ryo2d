@@ -209,7 +209,7 @@ pub mod prelude {
 
   // Window and cursor
   pub use crate::core::cursor::{CursorRequest, CursorStyle, CursorView};
-  pub use crate::core::window::{WindowInfo, WindowRequest};
+  pub use crate::core::window::{ScreenView, WindowInfo, WindowRequest};
 
   // Post-processing effects
   pub use crate::core::shaders::{EffectError, EffectStage, EffectsManager, PostProcessEffect};

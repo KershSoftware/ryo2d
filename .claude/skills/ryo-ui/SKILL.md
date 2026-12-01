@@ -40,7 +40,7 @@ impl Scene for Hud {
 
 - Every coordinate and size is in **UI units**. With the automatic scale (the default) a UI unit is a screen unit at any display scale: the window in logical pixels, or the pixel-art target. Text is laid out at render pixels, so it is sharp on HiDPI displays.
 - `ui.screen_size()` is the UI's size in UI units `(u32, u32)`; `ui.ui_scale()` is render pixels per UI unit.
-- `EngineBuilder::ui_scale(Some(2.0))` (or `ctx.request_ui_scale(Some(2.0))` at runtime) draws the whole UI twice as big; `None` is automatic. A value that is not a positive number is warned and treated as `None`.
+- `EngineBuilder::ui_scale(Some(2.0))` (or `ctx.screen().set_ui_scale(Some(2.0))` at runtime) draws the whole UI twice as big; `None` is automatic. A value that is not a positive number is warned and treated as `None`.
 - `EngineBuilder::ui_resolution(UiResolution::Render)` (default) draws the UI at the render size, so in pixel-art mode the UI is pixel art too; `UiResolution::Window` draws it at window resolution over pixel art.
 
 ## 3. Widgets Are Builders

@@ -6,7 +6,7 @@ use demo_kit::prelude::*;
 /// The screen's size, with the camera centred on it so that world positions
 /// are screen positions (0, 0 at the top left)
 pub fn screen_view(ctx: &mut SceneContext) -> Vec2 {
-  let (width, height) = ctx.screen_size();
+  let (width, height) = ctx.screen().size().into();
   ctx.camera().set_position(width / 2.0, height / 2.0);
   Vec2::new(width, height)
 }
@@ -117,7 +117,7 @@ impl Block {
 /// particles meet, and a sprite for each block, which draws it. Tile (0, 0)
 /// is the screen's top left corner
 pub fn solid_map(ctx: &mut SceneContext, blocks: &[Block]) {
-  let (width, height) = ctx.screen_size();
+  let (width, height) = ctx.screen().size().into();
   let mut tiles = TileColliders::new(
     (width / TILE).ceil() as u32,
     (height / TILE).ceil() as u32,

@@ -187,7 +187,7 @@ impl DemoPage for TimeControlPage {
   }
 
   fn enter(&mut self, ctx: &mut SceneContext) {
-    let (screen_w, screen_h) = ctx.screen_size();
+    let (screen_w, screen_h) = ctx.screen().size().into();
     self.screen_w = screen_w;
     self.screen_h = screen_h;
 

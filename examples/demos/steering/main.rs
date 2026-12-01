@@ -281,7 +281,7 @@ impl DemoPage for SteeringDemoScene {
   }
 
   fn enter(&mut self, ctx: &mut SceneContext) {
-    let (vw, vh) = ctx.screen_size();
+    let (vw, vh) = ctx.screen().size().into();
     self.screen_w = vw;
     self.screen_h = vh;
     ctx.camera().set_position(vw / 2.0, vh / 2.0);

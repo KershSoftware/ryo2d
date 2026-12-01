@@ -52,7 +52,7 @@ impl CameraShakePage {
 
   /// Spawn a grid of reference squares to visualize shake
   fn spawn_grid(&self, ctx: &mut SceneContext) {
-    let (screen_w, screen_h) = ctx.screen_size();
+    let (screen_w, screen_h) = ctx.screen().size().into();
     let grid_size = 60.0;
     let square_size = 8;
 
@@ -95,7 +95,7 @@ impl CameraShakePage {
 
   /// Spawn a "player" entity in the center
   fn spawn_player(&self, ctx: &mut SceneContext) {
-    let (screen_w, screen_h) = ctx.screen_size();
+    let (screen_w, screen_h) = ctx.screen().size().into();
     let sprite = Self::create_square(ctx, 32, 100, 200, 255);
 
     ctx.world.spawn((

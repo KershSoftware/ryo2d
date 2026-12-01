@@ -29,7 +29,7 @@ Everything draws on the GPU, the UI included: `UiContext` records commands, and 
 
 | Resource | What | In scenes |
 |----------|------|-----------|
-| `ScreenMapping` | the one mapping between the window and screen space (presentation, physical size, scale factor) | `ctx.screen_size()`; systems take `Res<ScreenMapping>` |
+| `ScreenMapping` | the one mapping between the window and screen space (presentation, physical size, scale factor) | `ctx.screen().size()`; systems take `Res<ScreenMapping>` |
 | `RenderTargets` | the render targets games asked for (sizes); the GPU textures follow at the next frame | `ctx.render_targets()` |
 | `Gpu` | `Arc<Device>` and `Arc<Queue>`, inserted once the GPU is up | systems take `Res<Gpu>` |
 

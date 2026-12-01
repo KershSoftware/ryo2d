@@ -59,7 +59,7 @@ impl SquashStretchDemoScene {
 
   /// Spawn balls in a row
   fn spawn_balls(&mut self, ctx: &mut SceneContext) {
-    let (screen_w, screen_h) = ctx.screen_size();
+    let (screen_w, screen_h) = ctx.screen().size().into();
     self.ground_y = screen_h - 100.0;
 
     let colors = [

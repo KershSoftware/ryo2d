@@ -733,7 +733,7 @@ impl DemoPage for TrailsPage {
   }
 
   fn enter(&mut self, ctx: &mut SceneContext) {
-    let (w, h) = ctx.screen_size();
+    let (w, h) = ctx.screen().size().into();
     self.screen_width = w;
     self.screen_height = h;
     self.setup_page(ctx);

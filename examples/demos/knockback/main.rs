@@ -65,7 +65,7 @@ impl KnockbackDemoScene {
 
   /// Spawn entities in a 4x2 grid
   fn spawn_entities(&mut self, ctx: &mut SceneContext) {
-    let (screen_w, screen_h) = ctx.screen_size();
+    let (screen_w, screen_h) = ctx.screen().size().into();
     let spacing_x = screen_w / 5.0;
     let y_top = screen_h * 0.35;
     let y_bottom = screen_h * 0.65;
@@ -187,7 +187,7 @@ impl KnockbackDemoScene {
 
   /// Apply radial knockback from screen center to all entities
   fn knockback_radial(&self, ctx: &mut SceneContext) {
-    let (screen_w, screen_h) = ctx.screen_size();
+    let (screen_w, screen_h) = ctx.screen().size().into();
     let center_x = screen_w / 2.0;
     let center_y = screen_h / 2.0;
 

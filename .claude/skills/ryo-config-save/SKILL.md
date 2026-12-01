@@ -2,7 +2,7 @@
 name: ryo-config-save
 description: Project configuration (Ryo.toml, and ryo2d::project!() for the web), the player's settings (ctx.settings(), the game's own sections, system.json) and game saves (ctx.saves(), slots, versions and upgrades, SaveFinished), with their limits.
 metadata:
-  version: 2.9.0
+  version: 2.10.0
 ---
 
 # Ryo2D Configuration, Settings and Saves
@@ -185,7 +185,7 @@ settings.set_shadow_quality(ShadowQuality::Medium);           // the shadow atla
 - `reset(UserPreference::MusicVolume)` puts one setting back to the game's default and `reset_all()` every one (and every game section to its `Default`); bindings reset with `ctx.actions().reset_defaults()`. `is_kept(preference)` says whether the game keeps it.
 - **The volume settings are points on a curve**, from 0 (silent) to 1 (the mix as designed): the gain is 40·log10(v) dB, so 0.5 is about -12 dB and 0.89 about -2 dB (`ryo-audio`, The player's volume settings).
 - `DisplayMode::all()` and `display_name()`, `Resolution::common()` and `display_name()` feed settings menus.
-- The UI scale is not a player setting: `ctx.request_ui_scale(..)` sets it for the session, applied after the frame.
+- The UI scale is not a player setting: `ctx.screen().set_ui_scale(..)` sets it for the session, applied after the frame.
 - **A failed write** (a full disk, a read-only folder) warns once a run and sends a `SettingsSaveFailed { error }` message for each failed write. The settings still apply, and the engine tries again at the next change and when the game quits.
 
 ### Game Sections

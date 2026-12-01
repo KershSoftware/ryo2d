@@ -8,7 +8,7 @@ use crate::core::ecs::{
   Bundle, Entity, IntoScheduleConfigs, Message, Messages, Mut, Mutable, Resource, ScheduleSystem,
   World, WorldExt,
 };
-use crate::core::graphics::{CameraMut, RenderTargets, ScreenMapping};
+use crate::core::graphics::{CameraMut, RenderTargets};
 use crate::core::input::{Actions, Input};
 use crate::core::lighting::LightingSettings;
 use crate::core::messages::{SceneMessages, register_message};
@@ -24,7 +24,7 @@ use crate::core::text::Fonts;
 use crate::core::tilemap::MapsView;
 use crate::core::time::Time;
 use crate::core::ui::{NodesView, Theme, UiTheme};
-use crate::core::window::{DisplayMode, WindowInfo, WindowRequest};
+use crate::core::window::ScreenView;
 
 #[cfg(test)]
 use super::SceneSlot;
@@ -335,12 +335,6 @@ impl SceneContext<'_> {
     self.world.get_resource_or_init::<RenderTargets>()
   }
 
-  /// Pending window changes (resolution, display mode, UI scale), applied
-  /// after the frame.
-  pub fn window(&mut self) -> Mut<'_, WindowRequest> {
-    self.world.resource_mut::<WindowRequest>()
-  }
-
   /// The mouse cursor: its style, visibility, confinement, lock and custom
   /// image. Changes are applied after the frame. A system can write the
   /// [`CursorRequest`](crate::core::cursor::CursorRequest) resource directly.
@@ -402,48 +396,16 @@ impl SceneContext<'_> {
     CameraMut::main_or_spawn(self.world)
   }
 
-  /// The size of screen space (logical pixels, or the pixel-art target).
-  pub fn screen_size(&self) -> (f32, f32) {
-    let size = self.screen_size_vec();
-    (size.x, size.y)
-  }
-
-  pub fn screen_width(&self) -> f32 {
-    self.screen_size_vec().x
-  }
-
-  pub fn screen_height(&self) -> f32 {
-    self.screen_size_vec().y
-  }
-
-  fn screen_size_vec(&self) -> glam::Vec2 {
-    self
-      .world
-      .get_resource::<ScreenMapping>()
-      .map_or(glam::Vec2::ONE, ScreenMapping::screen_size)
-  }
-
-  /// The window's DPI scale factor: 1.0 for standard displays, 2.0 for HiDPI.
-  pub fn scale_factor(&self) -> f64 {
-    self
-      .world
-      .get_resource::<WindowInfo>()
-      .map_or(1.0, |info| info.scale_factor)
-  }
-
-  /// The current display mode (windowed, borderless, fullscreen).
-  pub fn display_mode(&self) -> DisplayMode {
-    self
-      .world
-      .get_resource::<WindowInfo>()
-      .map(|info| info.display_mode)
-      .unwrap_or_default()
-  }
-
-  /// Request a UI scale in render pixels per UI unit, or `None` for the
-  /// automatic scale (UI units equal to screen units at any display
-  /// scale). Applied after the frame.
-  pub fn request_ui_scale(&mut self, scale: Option<f32>) {
-    self.window().ui_scale = Some(scale);
+  /// The screen: its size, the display's scale factor and mode, and the
+  /// UI scale (read it, or ask for another).
+  ///
+  /// ```
+  /// # use ryo2d::prelude::*;
+  /// fn centre(ctx: &mut SceneContext<'_>) -> Vec2 {
+  ///   ctx.screen().size() / 2.0
+  /// }
+  /// ```
+  pub fn screen(&mut self) -> ScreenView<'_> {
+    ScreenView::new(self.world)
   }
 }

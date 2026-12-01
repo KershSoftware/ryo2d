@@ -317,7 +317,7 @@ struct WantsUiScale;
 
 impl Scene for WantsUiScale {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
-    ctx.request_ui_scale(Some(2.0));
+    ctx.screen().set_ui_scale(Some(2.0));
   }
 
   fn update(&mut self, _ctx: &mut SceneContext, _dt: f32) -> SceneAction {

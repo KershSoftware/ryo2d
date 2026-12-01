@@ -154,7 +154,7 @@ impl DemoPage for HierarchyPage {
 
     // Create the sun at center of screen; it is the only entity marked
     // Interpolated, and its descendants are interpolated with it
-    let (width, height) = ctx.screen_size();
+    let (width, height) = ctx.screen().size().into();
     let sun = ctx
       .world
       .spawn((

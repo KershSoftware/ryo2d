@@ -149,12 +149,12 @@ impl DemoPage for FontsPage {
   fn update(&mut self, ctx: &mut SceneContext, _dt: f32) {
     if self.applied_scale != Some(self.ui_scale) {
       self.applied_scale = Some(self.ui_scale);
-      ctx.request_ui_scale(UI_SCALES[self.ui_scale]);
+      ctx.screen().set_ui_scale(UI_SCALES[self.ui_scale]);
     }
   }
   fn exit(&mut self, ctx: &mut SceneContext) {
     // The UI scale outlives the page's scene
-    ctx.request_ui_scale(None);
+    ctx.screen().set_ui_scale(None);
   }
   fn ui(&mut self, ui: &mut UiContext, _ctx: &mut SceneContext) {
     let area = content_area(ui);

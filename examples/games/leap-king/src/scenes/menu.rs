@@ -203,8 +203,8 @@ impl Scene for MenuScene {
   fn on_enter(&mut self, ctx: &mut SceneContext) {
     use_game_look(ctx);
 
-    self.screen_width = ctx.screen_width();
-    self.screen_height = ctx.screen_height();
+    self.screen_width = ctx.screen().size().x;
+    self.screen_height = ctx.screen().size().y;
 
     // Set camera to show the menu area (center of screen in world space)
     ctx

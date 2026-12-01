@@ -145,7 +145,7 @@ SceneManager (engine-owned stack over the one shared world)
 
 - A `Scene` implements any of `on_enter`, `on_exit`, `on_pause`, `on_resume`, `update` (each fixed step), `ui` (once a frame, before the steps) and `render` (GPU-batched sprites), plus the flags `is_transparent`, `updates_below`, `is_physics_paused` and `holds_audio_below` (the scenes a top scene does not update are not heard: their voices are held until they update again).
 - `SceneAction`: `Continue`, `Push`, `Pop`, `Switch`, `Reset`, `PopReturn`, `Quit`, each with a `*With(Transition)` form (fade or slide).
-- `SceneContext` has the fields `world`, `time`, `input` and helpers for everything else (`assets()`, `audio()`, `camera()`, `render_targets()`, `effects()`, `lighting()`, `render_pipeline()`, `window()`, `cursor()`, `maps()`, `console()`, `messages::<T>()`, `write_message`, `resource*`, `add_systems`). `time` and `input` are taken out of the world for the length of the callback; `assets()` and `audio()` borrow the world for as long as they are used.
+- `SceneContext` has the fields `world`, `time`, `input` and helpers for everything else (`assets()`, `audio()`, `camera()`, `render_targets()`, `effects()`, `lighting()`, `render_pipeline()`, `screen()`, `cursor()`, `maps()`, `console()`, `messages::<T>()`, `write_message`, `resource*`, `add_systems`). `time` and `input` are taken out of the world for the length of the callback; `assets()` and `audio()` borrow the world for as long as they are used.
 - On `Switch` and `Reset` the leaving scene's `cleanup_on_exit()` (`SceneCleanup` flags: world, camera, effects, lighting, time, music, messages) resets engine state; `Push` and `Pop` keep it.
 
 ## Messages

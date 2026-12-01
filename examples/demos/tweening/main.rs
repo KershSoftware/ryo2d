@@ -184,7 +184,7 @@ impl DemoPage for EasingScene {
   }
 
   fn enter(&mut self, ctx: &mut SceneContext) {
-    let (screen_w, screen_h) = ctx.screen_size();
+    let (screen_w, screen_h) = ctx.screen().size().into();
     self.screen_w = screen_w;
     self.screen_h = screen_h;
     self.spawn_demos(ctx);
@@ -307,7 +307,7 @@ impl DemoPage for SpeedControlScene {
   }
 
   fn enter(&mut self, ctx: &mut SceneContext) {
-    let (screen_w, screen_h) = ctx.screen_size();
+    let (screen_w, screen_h) = ctx.screen().size().into();
     self.screen_w = screen_w;
     self.screen_h = screen_h;
 
@@ -444,7 +444,7 @@ impl DemoPage for CallbacksScene {
   }
 
   fn enter(&mut self, ctx: &mut SceneContext) {
-    let (screen_w, screen_h) = ctx.screen_size();
+    let (screen_w, screen_h) = ctx.screen().size().into();
     self.screen_w = screen_w;
     self.screen_h = screen_h;
     self.spawn_entity(ctx);
@@ -625,7 +625,7 @@ impl DemoPage for CombinedEffectsScene {
   }
 
   fn enter(&mut self, ctx: &mut SceneContext) {
-    let (screen_w, screen_h) = ctx.screen_size();
+    let (screen_w, screen_h) = ctx.screen().size().into();
     self.screen_w = screen_w;
     self.screen_h = screen_h;
     self.spawn_demos(ctx);
@@ -746,7 +746,7 @@ impl DemoPage for SequenceScene {
   }
 
   fn enter(&mut self, ctx: &mut SceneContext) {
-    let (screen_w, screen_h) = ctx.screen_size();
+    let (screen_w, screen_h) = ctx.screen().size().into();
     self.screen_w = screen_w;
     self.screen_h = screen_h;
     self.spawn_entity(ctx);
@@ -1100,7 +1100,7 @@ impl DemoPage for ColorAlphaScene {
   }
 
   fn enter(&mut self, ctx: &mut SceneContext) {
-    let (screen_w, screen_h) = ctx.screen_size();
+    let (screen_w, screen_h) = ctx.screen().size().into();
     self.screen_w = screen_w;
     self.screen_h = screen_h;
     self.spawn_demos(ctx);
@@ -1254,7 +1254,7 @@ impl DemoPage for PropertyTweenScene {
   }
 
   fn enter(&mut self, ctx: &mut SceneContext) {
-    let (screen_w, screen_h) = ctx.screen_size();
+    let (screen_w, screen_h) = ctx.screen().size().into();
     self.screen_w = screen_w;
     self.screen_h = screen_h;
     self.spawn_demos(ctx);
