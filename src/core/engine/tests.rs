@@ -1054,11 +1054,26 @@ fn headless_build_has_no_audio_gamepads_or_wall_clock_overlays() {
     "silent, on kira's mock backend"
   );
   assert!(engine.gilrs.is_none());
-  assert!(!engine.config.debug.show_fps);
-  assert!(!engine.config.debug.show_frame_timing);
-  assert!(!engine.config.debug.show_stats);
-  assert!(!engine.config.debug.logger_window);
+  assert!(!engine.debug.show_fps);
+  assert!(!engine.debug.show_frame_timing);
+  assert!(!engine.debug.show_stats);
+  assert!(!engine.debug.logger_window);
   assert_eq!(engine.overlay_mode, OverlayMode::Off);
+}
+
+#[test]
+fn a_game_s_physics_config_replaces_the_default() {
+  let engine = EngineBuilder::new()
+    .insert_resource(PhysicsConfig {
+      pixels_per_meter: 32.0,
+      ..PhysicsConfig::default()
+    })
+    .start_scene(EmptyScene)
+    .build_headless();
+  assert_eq!(
+    engine.world.resource::<PhysicsConfig>().pixels_per_meter,
+    32.0
+  );
 }
 
 #[test]
@@ -1413,7 +1428,7 @@ fn settings_changes_become_window_and_renderer_requests() {
   );
   assert_eq!(request.display_mode, None);
   assert_eq!(engine.pending_vsync.take(), Some(false));
-  assert!(engine.config.debug.show_fps);
+  assert!(engine.debug.show_fps);
   assert_eq!(engine.overlay_mode, OverlayMode::FpsOnly);
 
   // Nothing changed since: nothing is asked again
@@ -1445,7 +1460,7 @@ fn settings_changes_become_window_and_renderer_requests() {
 
   engine.world.resource_mut::<Settings>().set_show_fps(false);
   engine.apply_settings();
-  assert!(!engine.config.debug.show_fps);
+  assert!(!engine.debug.show_fps);
   assert_eq!(engine.overlay_mode, OverlayMode::Off);
 }
 
@@ -1484,7 +1499,7 @@ fn f1_keeps_the_fps_setting_in_step_with_the_overlay() {
   engine.world.resource_mut::<Settings>().set_show_fps(false);
   engine.apply_settings();
   assert_eq!(engine.overlay_mode, OverlayMode::Off);
-  assert!(!engine.config.debug.show_fps);
+  assert!(!engine.debug.show_fps);
 }
 
 #[test]
@@ -2411,7 +2426,7 @@ mod console {
       e.world.resource::<Settings>().show_fps(),
       "the player's setting"
     );
-    assert!(e.config.debug.show_fps);
+    assert!(e.debug.show_fps);
     assert_eq!(e.overlay_mode, OverlayMode::FpsOnly);
     step(&mut e);
     e.next_overlay();
@@ -2422,7 +2437,7 @@ mod console {
     );
     assert_eq!(
       e.world.resource::<Settings>().show_fps(),
-      e.config.debug.show_fps,
+      e.debug.show_fps,
       "the setting follows F1 too"
     );
   }
@@ -2434,19 +2449,19 @@ mod console {
     };
     e.console_run("debug:stats");
     assert_eq!(e.overlay_mode, OverlayMode::FullStats);
-    assert!(e.config.debug.show_stats && e.config.debug.show_frame_timing);
+    assert!(e.debug.show_stats && e.debug.show_frame_timing);
     e.next_overlay();
     assert_eq!(e.overlay_mode, OverlayMode::Off, "F1 after the last mode");
 
     e.console_run("debug:timing");
     assert_eq!(e.overlay_mode, OverlayMode::FrameTiming);
-    assert!(e.config.debug.show_frame_timing && !e.config.debug.show_stats);
+    assert!(e.debug.show_frame_timing && !e.debug.show_stats);
     e.next_overlay();
     assert_eq!(e.overlay_mode, OverlayMode::FullStats);
 
     e.console_run("debug:stats");
     assert_eq!(e.overlay_mode, OverlayMode::Off, "a shown overlay goes");
-    assert!(!e.config.debug.show_stats && !e.config.debug.show_frame_timing);
+    assert!(!e.debug.show_stats && !e.debug.show_frame_timing);
   }
 
   #[test]
@@ -2743,6 +2758,38 @@ mod console {
 
   fn typed(e: &Engine) -> String {
     e.world.resource::<Console>().input_line().to_string()
+  }
+
+  #[test]
+  fn the_console_s_fps_switch_is_applied_once() {
+    let mut e = plain();
+    e.headless = false;
+    e.apply_settings();
+    e.run_console_line("debug:fps");
+    assert_eq!(e.overlay_mode, OverlayMode::FpsOnly);
+    assert!(e.world.resource::<Settings>().show_fps());
+    assert!(
+      e.applied_settings.values.show_fps,
+      "applied with the switch, so not applied again"
+    );
+    e.apply_settings();
+    assert_eq!(e.overlay_mode, OverlayMode::FpsOnly);
+  }
+
+  #[test]
+  fn a_function_key_and_the_console_change_the_same_switch() {
+    let mut e = plain();
+    e.debug_keys_enabled = true;
+    let built = e.config.debug.show_colliders;
+    assert!(!e.debug.show_colliders);
+    tap(&mut e, KeyCode::F2);
+    assert!(e.debug.show_colliders, "F2 turns the colliders on");
+    e.run_console_line("debug:colliders");
+    assert!(!e.debug.show_colliders, "the console turns them off");
+    assert_eq!(
+      e.config.debug.show_colliders, built,
+      "what the build resolved"
+    );
   }
 
   /// The console's lines that start with `target`, with their colours
@@ -3062,7 +3109,7 @@ mod console {
   /// A console open and focused, in the engine's real frame
   fn open_console() -> Engine {
     let mut e = plain();
-    e.config.debug.dev_console = true;
+    e.debug.dev_console = true;
     step(&mut e);
     type_key(&mut e, KeyCode::Backquote, "`");
     assert!(e.world.resource::<Console>().visible);
@@ -3176,7 +3223,7 @@ mod console {
   #[test]
   fn the_console_key_closes_the_console_whatever_its_line_holds() {
     let mut e = plain();
-    e.config.debug.dev_console = true;
+    e.debug.dev_console = true;
     step(&mut e);
     let open = |e: &Engine| e.world.resource::<Console>().visible;
     // The press that opens the console is swallowed, key and character
@@ -3198,7 +3245,7 @@ mod console {
   #[test]
   fn the_opening_key_types_nothing_until_it_is_released() {
     let mut e = plain();
-    e.config.debug.dev_console = true;
+    e.debug.dev_console = true;
     step(&mut e);
     let open = |e: &Engine| e.world.resource::<Console>().visible;
     let press = |text: &str| {

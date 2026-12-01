@@ -191,10 +191,10 @@ impl Engine {
         renderer.queue_arc(),
         instance,
         adapter,
-        self.config.debug.enable_profiler,
+        self.debug.enable_profiler,
       );
     }
-    if self.config.debug.logger_window {
+    if self.debug.logger_window {
       self.logger_window = crate::core::windows::logger_window::LoggerWindow::new(
         event_loop,
         renderer.device_arc(),
@@ -227,7 +227,7 @@ impl Engine {
         renderer.queue_arc(),
         instance,
         adapter,
-        self.config.debug.enable_profiler,
+        self.debug.enable_profiler,
       );
     }
     if logger && self.logger_window.is_none() {
@@ -661,7 +661,7 @@ impl Engine {
 
     if self.last_fps_log.elapsed() >= Duration::from_secs(1) {
       self.last_fps_log = Instant::now();
-      if self.config.debug.show_frame_timing {
+      if self.debug.show_frame_timing {
         log::debug!(
           "FPS: {:.0} | Update: {:.2}ms | Render: {:.2}ms | Present: {:.2}ms | Total: {:.2}ms",
           self.smoothed_timings.fps,

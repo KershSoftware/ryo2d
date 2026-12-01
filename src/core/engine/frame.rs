@@ -17,7 +17,6 @@ use crate::core::config::DisplayMode;
 use crate::core::console::Console;
 use crate::core::diagnostics as overlays;
 use crate::core::diagnostics::FrameCost;
-use crate::core::diagnostics::OverlayMode;
 use crate::core::ecs::kernel::Messages;
 use crate::core::ecs::kernel::{CheckChangeTicks, DetectChanges};
 use crate::core::ecs::{On, Res, ResMut, Resource, World};
@@ -237,10 +236,14 @@ impl Engine {
       applied.show_fps = show;
       // Wall-clock overlays would make headless frames differ run to run
       if !self.headless {
-        let debug = &mut self.config.debug;
-        debug.show_fps = show;
-        self.overlay_mode =
-          OverlayMode::from_flags(show, debug.show_frame_timing, debug.show_stats);
+        let flags = (show, self.debug.show_frame_timing, self.debug.show_stats);
+        super::set_overlay(
+          &mut self.world,
+          &mut self.debug,
+          &mut self.overlay_mode,
+          &mut self.applied_settings,
+          flags,
+        );
       }
     }
   }
@@ -390,7 +393,7 @@ impl Engine {
     let mut input = self.world.resource_mut::<Input>();
     let mut toggle_console = false;
     let mut console_key_held = None;
-    if self.config.debug.dev_console
+    if self.debug.dev_console
       && let Some(held) = console_key_was_held
     {
       let key = KeyCode::Backquote;
@@ -417,17 +420,17 @@ impl Engine {
     if self.debug_keys_enabled {
       next_overlay = pressed(KeyCode::F1);
       if pressed(KeyCode::F2) {
-        self.config.debug.show_colliders = !self.config.debug.show_colliders;
+        self.debug.show_colliders = !self.debug.show_colliders;
       }
       if pressed(KeyCode::F3) {
-        self.config.debug.show_velocities = !self.config.debug.show_velocities;
+        self.debug.show_velocities = !self.debug.show_velocities;
       }
       if pressed(KeyCode::F4) {
-        self.config.debug.show_origins = !self.config.debug.show_origins;
+        self.debug.show_origins = !self.debug.show_origins;
       }
     }
 
-    if self.config.debug.dev_window_keys {
+    if self.debug.dev_window_keys {
       // The dev windows are native only
       #[cfg(not(target_arch = "wasm32"))]
       if pressed(KeyCode::F9) {
@@ -473,18 +476,14 @@ impl Engine {
   /// F5's display mode does, and is not applied again
   #[cfg(dev_tools)]
   pub(super) fn next_overlay(&mut self) {
-    self.overlay_mode = self.overlay_mode.next();
-    let (show_fps, show_frame_timing, show_stats) = self.overlay_mode.to_flags();
-    let debug = &mut self.config.debug;
-    debug.show_fps = show_fps;
-    debug.show_frame_timing = show_frame_timing;
-    debug.show_stats = show_stats;
-    if let Some(mut settings) = self.world.get_resource_mut::<Settings>()
-      && settings.show_fps() != show_fps
-    {
-      settings.set_show_fps(show_fps);
-    }
-    self.applied_settings.values.show_fps = show_fps;
+    let flags = self.overlay_mode.next().to_flags();
+    super::set_overlay(
+      &mut self.world,
+      &mut self.debug,
+      &mut self.overlay_mode,
+      &mut self.applied_settings,
+      flags,
+    );
   }
 
   /// The developer console: animation, input while open, and the line
@@ -551,8 +550,9 @@ impl Engine {
     let mut capture = None;
     let mut quit = false;
     let mut hooks = crate::core::console::EngineHooks {
-      debug: &mut self.config.debug,
+      debug: &mut self.debug,
       overlay: &mut self.overlay_mode,
+      applied: &mut self.applied_settings,
       capture: &mut capture,
       quit: &mut quit,
       game_name: self.game_name.as_deref(),
@@ -873,8 +873,8 @@ impl Engine {
     crate::core::ui::nodes::reload_trees(&mut self.world, &mut self.ui_sources);
     // The node trees replay their clean subtrees unless caching is off, and
     // copy those they kept unless fragments are off
-    crate::core::ui::nodes::set_cache_enabled(&mut self.world, self.config.debug.ui_cache);
-    crate::core::ui::nodes::set_fragments_enabled(&mut self.world, self.config.debug.ui_fragments);
+    crate::core::ui::nodes::set_cache_enabled(&mut self.world, self.debug.ui_cache);
+    crate::core::ui::nodes::set_fragments_enabled(&mut self.world, self.debug.ui_fragments);
     let theme = self.refresh_ui_theme();
     let theme_generation = self.world.resource::<UiTheme>().generation();
     self.load_ui_sounds(&theme);
@@ -955,7 +955,7 @@ impl Engine {
       // FPS, frame timing (bottom). They are the engine's, scene 0.
       ui.begin_scene(0, false);
       ui.set_layer(crate::core::ui::immediate::OVERLAY_LAYER);
-      let debug = &self.config.debug;
+      let debug = &self.debug;
       if debug.show_stats {
         overlays::render_stats(&mut ui, &self.smoothed_stats, height);
       }
@@ -2122,10 +2122,10 @@ mod tests {
     for _ in 0..3 {
       assert_eq!(replayed(&mut e), 0, "off, every node is built");
     }
-    e.config.debug.ui_cache = true;
+    e.debug.ui_cache = true;
     replayed(&mut e);
     assert!(replayed(&mut e) > 0, "on, the unchanged tree replays");
-    e.config.debug.ui_cache = false;
+    e.debug.ui_cache = false;
     assert_eq!(replayed(&mut e), 0, "off again");
   }
 
@@ -2162,7 +2162,7 @@ mod tests {
       e.frame(Some(Duration::from_millis(16)));
     }
     // Off, no pass moves the tick the cache keeps: it ages with the session
-    e.config.debug.ui_cache = false;
+    e.debug.ui_cache = false;
     e.frame(Some(Duration::from_millis(16)));
     for _ in 0..=Tick::MAX.get() {
       e.world.increment_change_tick();
@@ -2178,7 +2178,7 @@ mod tests {
       "clamped to the oldest age bevy compares"
     );
     // On again: built once, then replayed
-    e.config.debug.ui_cache = true;
+    e.debug.ui_cache = true;
     let stats = |e: &mut Engine| {
       e.frame(Some(Duration::from_millis(16)));
       crate::core::ui::nodes::cache_stats(&e.world).map(|stats| (stats.built, stats.replayed))
@@ -3268,7 +3268,7 @@ mod tests {
     };
     e.frame(Some(Duration::from_millis(16)));
     assert!(!outlined(&e), "off by default");
-    e.config.debug.show_ui_debug = true;
+    e.debug.show_ui_debug = true;
     e.frame(Some(Duration::from_millis(16)));
     assert!(
       outlined(&e),

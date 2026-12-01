@@ -1,6 +1,6 @@
 # AGENTS.md - Diagnostics Module
 
-The engine's own debug overlays and frame timings. Not configuration: the Ryo.toml and builder settings are resolved in `config/`, and `EngineBuilder::resolve_in` copies them into the runtime `DebugConfig` here.
+The engine's own debug overlays and frame timings. Not configuration: the Ryo.toml and builder settings are resolved in `config/`, and `EngineBuilder::resolve_in` copies them into the runtime `DebugConfig` here. The engine keeps that resolved copy unchanged in its frozen config and reads and changes its own live copy, `Engine::debug` (module notes in `src/core/`, "The build's config and the live switches").
 
 | File | What |
 |------|------|

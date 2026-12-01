@@ -124,7 +124,8 @@ pub struct EngineConfig {
   pub target_fps: u32,
   /// Fixed updates per second (the fixed timestep is `1 / fixed_hz`)
   pub fixed_hz: u32,
-  pub physics: PhysicsConfig,
+  /// The debug switches the build resolved; the engine keeps its own live
+  /// copy, which the function keys, the console and the settings change
   pub debug: DebugConfig,
   /// How the world reaches the window (`width`x`height` is the canvas in
   /// [`Presentation::Fit`] and the target in [`Presentation::PixelArt`])
@@ -161,7 +162,6 @@ impl Default for EngineConfig {
       height: 720,
       target_fps: 60,
       fixed_hz: 60,
-      physics: PhysicsConfig::default(),
       debug: DebugConfig::default(),
       presentation: Presentation::default(),
       window_size: None,
@@ -200,9 +200,54 @@ pub(crate) fn frame_rate_summary(vsync: bool, target_fps: u32) -> String {
   }
 }
 
+/// A value that is read and never changed
+pub(crate) struct Frozen<T>(T);
+
+impl<T> Frozen<T> {
+  pub(crate) fn new(value: T) -> Self {
+    Frozen(value)
+  }
+}
+
+impl<T> std::ops::Deref for Frozen<T> {
+  type Target = T;
+
+  fn deref(&self) -> &T {
+    &self.0
+  }
+}
+
+/// Set the overlays' switches (`(show_fps, show_frame_timing, show_stats)`,
+/// as `OverlayMode::to_flags` gives them) from wherever they are asked for:
+/// the live switches, the overlay mode, the player's FPS setting and the
+/// applied settings all follow, so the change is not applied again. A free
+/// function, since the console's commands reach the engine's state through
+/// `EngineHooks`
+pub(crate) fn set_overlay(
+  world: &mut World,
+  debug: &mut DebugConfig,
+  overlay: &mut OverlayMode,
+  applied: &mut AppliedSettings,
+  (show_fps, show_frame_timing, show_stats): (bool, bool, bool),
+) {
+  debug.show_fps = show_fps;
+  debug.show_frame_timing = show_frame_timing;
+  debug.show_stats = show_stats;
+  *overlay = OverlayMode::from_flags(show_fps, show_frame_timing, show_stats);
+  if let Some(mut settings) = world.get_resource_mut::<Settings>()
+    && settings.show_fps() != show_fps
+  {
+    settings.set_show_fps(show_fps);
+  }
+  applied.values.show_fps = show_fps;
+}
+
 /// The main engine struct
 pub struct Engine {
-  config: EngineConfig,
+  /// What the build resolved
+  config: Frozen<EngineConfig>,
+  /// The live debug switches, begun as the build's
+  debug: DebugConfig,
   window: Option<Arc<Window>>,
   renderer: Option<WgpuRenderer>,
   world: World,
@@ -527,7 +572,7 @@ pub(crate) fn init_world_resources(
   world.insert_resource(crate::core::tilemap::padded::PaddedCache::default());
   world.insert_resource(frame::PendingTickCheck::default());
   world.add_observer(frame::record_tick_check);
-  world.insert_resource(config.physics.clone());
+  world.insert_resource(PhysicsConfig::default());
   world.insert_resource(Physics::new());
   #[cfg(dev_tools)]
   world.insert_resource(crate::core::console::Console::new());
@@ -653,7 +698,7 @@ fn register_engine_systems(schedules: &mut EngineSchedules) {
 impl Engine {
   fn new(resolved: ResolvedBuild, headless: bool) -> Self {
     let ResolvedBuild {
-      mut config,
+      config,
       initial_scene,
       settings,
       audio_buffer_frames,
@@ -735,21 +780,19 @@ impl Engine {
       }
     };
 
+    let mut debug = config.debug.clone();
     if headless {
       // Wall-clock overlays would make headless frames differ run to run
-      config.debug.show_fps = false;
-      config.debug.show_frame_timing = false;
-      config.debug.show_stats = false;
-      config.debug.logger_window = false;
-      config.debug.dev_window_keys = false;
+      debug.show_fps = false;
+      debug.show_frame_timing = false;
+      debug.show_stats = false;
+      debug.logger_window = false;
+      debug.dev_window_keys = false;
     }
 
-    let debug_keys_enabled = !config.debug.disable_debug_keys && !headless;
-    let initial_overlay_mode = OverlayMode::from_flags(
-      config.debug.show_fps,
-      config.debug.show_frame_timing,
-      config.debug.show_stats,
-    );
+    let debug_keys_enabled = !debug.disable_debug_keys && !headless;
+    let initial_overlay_mode =
+      OverlayMode::from_flags(debug.show_fps, debug.show_frame_timing, debug.show_stats);
     let requested_ui_scale = config.ui_scale;
     let initial_ui_space = UiSpace::of(
       &ScreenMapping::new(config.presentation, initial_size, 1.0),
@@ -864,7 +907,8 @@ impl Engine {
     register_engine_systems(&mut schedules);
 
     let mut engine = Engine {
-      config,
+      config: Frozen::new(config),
+      debug,
       window: None,
       renderer: None,
       world,
@@ -1024,6 +1068,7 @@ impl Engine {
     #[cfg(dev_tools)]
     Self::print_startup_banner(
       &self.config,
+      &self.debug,
       self.world.resource::<WindowInfo>().vsync,
       self.debug_keys_enabled,
     );
@@ -1217,8 +1262,12 @@ impl Engine {
 
   /// Print startup banner to console with useful info.
   #[cfg(dev_tools)]
-  fn print_startup_banner(config: &EngineConfig, vsync: bool, debug_keys: bool) {
-    let debug = &config.debug;
+  fn print_startup_banner(
+    config: &EngineConfig,
+    debug: &DebugConfig,
+    vsync: bool,
+    debug_keys: bool,
+  ) {
     let version = env!("CARGO_PKG_VERSION");
 
     println!();
@@ -1342,15 +1391,23 @@ impl Engine {
     input.set_player_deadzones(values.stick_deadzone, values.trigger_deadzone);
     // The renderer exists already: it is told after the frame
     self.pending_vsync = Some(values.vsync);
-    if !self.headless {
-      let debug = &mut self.config.debug;
-      debug.show_fps = values.show_fps;
-      self.overlay_mode =
-        OverlayMode::from_flags(values.show_fps, debug.show_frame_timing, debug.show_stats);
-    }
     // The page sizes the canvas, and fullscreen waits for the player's
     // gesture, so the window is not asked again for what the file holds
     self.applied_settings = AppliedSettings::new(values);
+    if !self.headless {
+      let flags = (
+        values.show_fps,
+        self.debug.show_frame_timing,
+        self.debug.show_stats,
+      );
+      set_overlay(
+        &mut self.world,
+        &mut self.debug,
+        &mut self.overlay_mode,
+        &mut self.applied_settings,
+        flags,
+      );
+    }
   }
 
   /// The store the saves are kept in, when it is memory (headless)
@@ -1486,9 +1543,9 @@ impl Engine {
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn windowed_debug_keys(&mut self) {
     self.headless = false;
-    self.debug_keys_enabled = !self.config.debug.disable_debug_keys;
-    self.config.debug.dev_window_keys = true;
-    self.config.debug.dev_console = true;
+    self.debug_keys_enabled = !self.debug.disable_debug_keys;
+    self.debug.dev_window_keys = true;
+    self.debug.dev_console = true;
   }
 
   /// Whether F5 asked for borderless fullscreen (applied with a window)
@@ -1501,7 +1558,7 @@ impl Engine {
   /// contact sheet to keep them off
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn debug_config_mut(&mut self) -> &mut DebugConfig {
-    &mut self.config.debug
+    &mut self.debug
   }
 
   /// How many pipelines game shaders have: the batch's for sprite shaders
@@ -1720,7 +1777,7 @@ impl Engine {
 
     // Enables puffin scope collection so F10 can open the profiler later
     // (a no-op without the `profiler` feature)
-    crate::core::profiler::init(self.config.debug.enable_profiler);
+    crate::core::profiler::init(self.debug.enable_profiler);
 
     frame::with_host(&mut self.world, |world, host| {
       host.scenes.enter_initial(world);

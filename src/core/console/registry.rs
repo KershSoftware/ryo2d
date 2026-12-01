@@ -16,6 +16,7 @@ use crate::core::capture::CaptureTarget;
 use crate::core::diagnostics::{DebugConfig, OverlayMode};
 use crate::core::ecs::{Resource, World};
 use crate::core::scene::{Scene, SceneContext};
+use crate::core::settings::apply::AppliedSettings;
 
 /// A built-in command's handler: the world and the engine's own state.
 pub(crate) type BuiltinHandler =
@@ -153,6 +154,9 @@ impl ConsoleCommands {
 pub(crate) struct EngineHooks<'a> {
   pub(crate) debug: &'a mut DebugConfig,
   pub(crate) overlay: &'a mut OverlayMode,
+  /// The settings last applied, which an overlay command keeps in step
+  /// with the FPS setting it changes
+  pub(crate) applied: &'a mut AppliedSettings,
   pub(crate) capture: &'a mut Option<CaptureTarget>,
   pub(crate) quit: &'a mut bool,
   /// The game's name and version (Ryo.toml's `[project]`), for `system:version`

@@ -459,10 +459,10 @@ impl Engine {
       // The overlays join the debug shapes, which each camera builds in its
       // own screen pixels
       let flags = OverlayFlags {
-        colliders: self.config.debug.show_colliders,
-        velocities: self.config.debug.show_velocities,
-        origins: self.config.debug.show_origins,
-        skeletons: self.config.debug.show_skeletons,
+        colliders: self.debug.show_colliders,
+        velocities: self.debug.show_velocities,
+        origins: self.debug.show_origins,
+        skeletons: self.debug.show_skeletons,
       };
       self
         .world
@@ -495,7 +495,7 @@ impl Engine {
       };
       // An unchanged UI keeps the UI image: none of it is built, uploaded
       // or drawn (render module notes, "UI render retention")
-      let retain = self.config.debug.ui_retain;
+      let retain = self.debug.ui_retain;
       if !retain {
         self.ui_retain.clear();
       }

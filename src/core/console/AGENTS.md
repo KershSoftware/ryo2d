@@ -15,7 +15,7 @@ The console window (`mod.rs`, the `Console` world resource) and the commands typ
 
 ## Three kinds of handler
 
-- **Built-in** (`Handler::Builtin`): the world and `EngineHooks`, the engine's own state: its `DebugConfig`, the overlay mode F1 cycles (so `debug:stats` and F1 agree), the frame capture, quit, and the game's name and version. Game code never sees the hooks.
+- **Built-in** (`Handler::Builtin`): the world and `EngineHooks`, the engine's own state: its live `DebugConfig`, the overlay mode F1 cycles (so `debug:stats` and F1 agree), the applied settings (so the FPS setting an overlay command changes is not applied again; `set_overlay`), the frame capture, quit, and the game's name and version. Game code never sees the hooks.
 - **Builder** (`Handler::World`, `EngineBuilder::console_command`): the world, for the whole run.
 - **Scene** (`Handler::Scene`, `ctx.console().command::<S>`): the scene itself (`&mut S`, downcast from `&mut dyn Scene` by `erase`; a scene of another type is refused with an error) and the `SceneContext` `update` gets. It runs through the scene host as `update` is, inside the scene's scope (`SceneManager::call_scope` calls the slot), so the sounds and particle effects it starts are that scene's.
 

@@ -14,10 +14,9 @@ use super::command::{Command, CommandSpec};
 use super::registry::{ConsoleCommands, EngineHooks, Handler};
 use crate::core::asset::AssetServer;
 use crate::core::capture::CaptureTarget;
-use crate::core::diagnostics::{DebugConfig, OverlayMode};
+use crate::core::diagnostics::OverlayMode;
 use crate::core::ecs::World;
-use crate::core::engine::SceneHost;
-use crate::core::settings::Settings;
+use crate::core::engine::{SceneHost, set_overlay};
 use crate::core::time::{GameClock, Time};
 
 /// Add the built-in commands to `commands`.
@@ -300,21 +299,16 @@ fn help(world: &mut World, _: &mut EngineHooks<'_>, cmd: &mut Command<'_>) -> Re
 }
 
 /// `debug:fps`: the FPS counter is the player's setting, so it goes into
-/// `Settings` too, and the overlay mode F1 cycles follows it
+/// `Settings` and the applied settings too, and the overlay mode F1 cycles
+/// follows it
 fn fps(
   world: &mut World,
   hooks: &mut EngineHooks<'_>,
   cmd: &mut Command<'_>,
 ) -> Result<(), String> {
   let show = !hooks.debug.show_fps;
-  hooks.debug.show_fps = show;
-  if let Some(mut settings) = world.get_resource_mut::<Settings>()
-    && settings.show_fps() != show
-  {
-    settings.set_show_fps(show);
-  }
-  let debug = &hooks.debug;
-  *hooks.overlay = OverlayMode::from_flags(show, debug.show_frame_timing, debug.show_stats);
+  let flags = (show, hooks.debug.show_frame_timing, hooks.debug.show_stats);
+  set_overlay(world, hooks.debug, hooks.overlay, hooks.applied, flags);
   cmd.print(if show {
     "FPS display enabled"
   } else {
@@ -336,7 +330,13 @@ fn toggle_overlay(
   } else {
     mode
   };
-  set_overlay(world, hooks.debug, hooks.overlay, next);
+  set_overlay(
+    world,
+    hooks.debug,
+    hooks.overlay,
+    hooks.applied,
+    next.to_flags(),
+  );
   let what = match mode {
     OverlayMode::FullStats => "Debug statistics",
     _ => "Frame timing breakdown",
@@ -346,26 +346,6 @@ fn toggle_overlay(
     if next == mode { "visible" } else { "hidden" }
   ));
   Ok(())
-}
-
-/// The overlay mode and its flags, as F1 sets them, with the FPS counter in
-/// the player's settings
-fn set_overlay(
-  world: &mut World,
-  debug: &mut DebugConfig,
-  overlay: &mut OverlayMode,
-  mode: OverlayMode,
-) {
-  *overlay = mode;
-  let (show_fps, show_frame_timing, show_stats) = mode.to_flags();
-  debug.show_fps = show_fps;
-  debug.show_frame_timing = show_frame_timing;
-  debug.show_stats = show_stats;
-  if let Some(mut settings) = world.get_resource_mut::<Settings>()
-    && settings.show_fps() != show_fps
-  {
-    settings.set_show_fps(show_fps);
-  }
 }
 
 /// Flip `flag` and say so: `<what> visible` or `<what> hidden`
@@ -559,6 +539,9 @@ fn log_show(
 mod tests {
   use super::*;
   use crate::core::console::dispatch::run_line;
+  use crate::core::diagnostics::DebugConfig;
+  use crate::core::settings::EngineValues;
+  use crate::core::settings::apply::AppliedSettings;
 
   /// A world with the console, its commands and a clock, the hooks' state,
   /// and what the last line asked to capture
@@ -566,6 +549,7 @@ mod tests {
     world: World,
     debug: DebugConfig,
     overlay: OverlayMode,
+    applied: AppliedSettings,
     capture: Option<CaptureTarget>,
     quit: bool,
   }
@@ -582,6 +566,7 @@ mod tests {
         world,
         debug: DebugConfig::default(),
         overlay: OverlayMode::Off,
+        applied: AppliedSettings::new(EngineValues::default()),
         capture: None,
         quit: false,
       }
@@ -592,6 +577,7 @@ mod tests {
       let mut hooks = EngineHooks {
         debug: &mut self.debug,
         overlay: &mut self.overlay,
+        applied: &mut self.applied,
         capture: &mut self.capture,
         quit: &mut self.quit,
         game_name: Some("Test Game"),
