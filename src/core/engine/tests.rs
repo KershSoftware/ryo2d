@@ -3897,6 +3897,78 @@ mod failures {
     headless.step().unwrap();
     assert_eq!(frame::missing_engine_resource(headless.world()), None);
   }
+
+  /// The engine's error from a headless step that should have failed
+  fn missing_after_step(headless: &mut crate::core::testing::HeadlessEngine) -> &'static str {
+    use crate::core::testing::HeadlessError;
+    match headless.step() {
+      Err(HeadlessError::Engine(EngineError::MissingResource(name))) => name,
+      other => panic!("the step did not fail on a missing resource: {other:?}"),
+    }
+  }
+
+  #[test]
+  fn a_resource_a_scene_removes_in_update_ends_the_run_in_that_frame() {
+    use crate::core::testing::HeadlessEngine;
+
+    // The draw that follows the fixed step reads `Look`
+    struct RemovesLook;
+    impl Scene for RemovesLook {
+      fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
+        ctx.world.remove_resource::<crate::core::render::Look>();
+        SceneAction::Continue
+      }
+    }
+    let Some(mut headless) = HeadlessEngine::new_or_skip(
+      EngineBuilder::new()
+        .resolution(64, 64)
+        .start_scene(RemovesLook),
+    ) else {
+      return;
+    };
+    assert_eq!(missing_after_step(&mut headless), "Look");
+  }
+
+  #[test]
+  fn a_resource_a_scene_removes_in_ui_ends_the_run_before_the_fixed_step() {
+    use crate::core::testing::HeadlessEngine;
+
+    // The fixed step's physics reads `Physics`
+    struct RemovesPhysics;
+    impl Scene for RemovesPhysics {
+      fn ui(
+        &mut self,
+        _ui: &mut crate::core::ui::UiContext,
+        ctx: &mut SceneContext,
+      ) -> SceneAction {
+        ctx.world.remove_resource::<Physics>();
+        SceneAction::Continue
+      }
+    }
+    let Some(mut headless) = HeadlessEngine::new_or_skip(
+      EngineBuilder::new()
+        .resolution(64, 64)
+        .start_scene(RemovesPhysics),
+    ) else {
+      return;
+    };
+    assert_eq!(missing_after_step(&mut headless), "Physics");
+  }
+
+  #[test]
+  fn a_resource_removed_in_the_last_phase_ends_the_run_before_the_requests() {
+    use crate::core::testing::HeadlessEngine;
+
+    // The headless requests after the frame read `WindowRequest`
+    let Some(mut headless) =
+      HeadlessEngine::new_or_skip(builder().add_systems(Phase::Last, |world: &mut World| {
+        world.remove_resource::<WindowRequest>();
+      }))
+    else {
+      return;
+    };
+    assert_eq!(missing_after_step(&mut headless), "WindowRequest");
+  }
 }
 
 #[test]

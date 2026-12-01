@@ -35,7 +35,10 @@ pub enum EngineError {
   #[error(transparent)]
   Project(#[from] crate::core::config::ProjectError),
 
-  /// A resource the engine put in the world is gone: a game removed it
+  /// A resource the engine put in the world is gone: a game removed it.
+  /// The frame checks at its start and after each stage a game's code runs
+  /// in (a phase's systems, the scenes' `ui`, the draw), and ends the run at
+  /// the first check that finds one missing
   #[error("the engine's resource `{0}` is missing: a game removed it")]
   MissingResource(&'static str),
 }

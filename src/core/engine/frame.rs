@@ -84,7 +84,7 @@ const fn resource<R: Resource>(name: &'static str) -> EngineResource {
 }
 
 /// Every resource the engine puts in the world and reads as always there,
-/// checked at the start of each frame (`missing_engine_resource`). Each is
+/// checked through the frame (`missing_engine_resource`). Each is
 /// inserted by `Engine::new`, before any frame can run.
 pub(crate) const ENGINE_RESOURCES: &[EngineResource] = &[
   resource::<Time>("Time"),
@@ -117,8 +117,9 @@ pub(crate) const ENGINE_RESOURCES: &[EngineResource] = &[
   },
 ];
 
-/// The first of the engine's own resources that is not in the world. It
-/// allocates nothing: it runs every frame.
+/// The first of the engine's own resources that is not in the world. The
+/// frame checks at its start and after each stage game code can run in
+/// (`Engine::frame_in_scope`), so it allocates nothing.
 pub(crate) fn missing_engine_resource(world: &World) -> Option<&'static str> {
   ENGINE_RESOURCES
     .iter()
@@ -141,11 +142,12 @@ impl Engine {
     crate::core::logging::in_scope(self.log_scope, || self.frame_in_scope(real_delta))
   }
 
+  /// The frame's stages in order. The engine's own resources are checked
+  /// before the first and after each stage game code can run in (a phase's
+  /// schedule, the console, the UI pass, the draw): one a game removed ends
+  /// the frame there as `Failed`, before the next stage reads it.
   fn frame_in_scope(&mut self, real_delta: Option<Duration>) -> FrameOutcome {
-    // Before anything reads one: a resource a game removed ends the run here,
-    // naming it, rather than panicking wherever the engine reads it
-    if let Some(name) = missing_engine_resource(&self.world) {
-      self.fail(EngineError::MissingResource(name));
+    if !self.engine_resources_present() {
       return FrameOutcome::Failed;
     }
     if let Some(error) = self.renderer.as_ref().and_then(|r| r.take_fault()) {
@@ -163,13 +165,22 @@ impl Engine {
     self.poll_gamepads();
 
     self.schedules.run(Phase::First, &mut self.world);
+    if !self.engine_resources_present() {
+      return FrameOutcome::Failed;
+    }
     self.handle_debug_keys();
     self.schedules.run(Phase::PreUpdate, &mut self.world);
+    if !self.engine_resources_present() {
+      return FrameOutcome::Failed;
+    }
     #[cfg(dev_tools)]
     {
       let tools_start = Instant::now();
       self.console_tick();
       self.tools_time = tools_start.elapsed();
+      if !self.engine_resources_present() {
+        return FrameOutcome::Failed;
+      }
     }
 
     let update_start = Instant::now();
@@ -177,6 +188,9 @@ impl Engine {
       profile_scope!("cpu:update");
       self.ui_pass_index = 0;
       self.ui_pass();
+      if !self.engine_resources_present() {
+        return FrameOutcome::Failed;
+      }
       let mut step = 0;
       // A quit (from the UI pass or a step) ends the steps
       while !self.world.contains_resource::<QuitRequested>()
@@ -185,7 +199,13 @@ impl Engine {
         self.world.resource_mut::<Input>().set_fixed_step(step);
         self.world.resource_mut::<Time>().set_in_fixed(true);
         self.schedules.run(Phase::FixedUpdate, &mut self.world);
-        self.world.resource_mut::<Time>().set_in_fixed(false);
+        // Out of the step before the frame can end: `Time` may be the one gone
+        if let Some(mut time) = self.world.get_resource_mut::<Time>() {
+          time.set_in_fixed(false);
+        }
+        if !self.engine_resources_present() {
+          return FrameOutcome::Failed;
+        }
         step += 1;
       }
       // A press nobody stepped over waits for the next frame's first step
@@ -207,7 +227,13 @@ impl Engine {
     }
 
     self.schedules.run(Phase::Update, &mut self.world);
+    if !self.engine_resources_present() {
+      return FrameOutcome::Failed;
+    }
     self.schedules.run(Phase::PostUpdate, &mut self.world);
+    if !self.engine_resources_present() {
+      return FrameOutcome::Failed;
+    }
     self.apply_rumble();
 
     let outcome = if self.skip_present {
@@ -219,14 +245,33 @@ impl Engine {
         PresentOutcome::Skipped => FrameOutcome::Skipped,
       }
     };
+    if !self.engine_resources_present() {
+      return FrameOutcome::Failed;
+    }
 
     self.schedules.run(Phase::Last, &mut self.world);
+    // Also before what follows the frame (the window's requests)
+    if !self.engine_resources_present() {
+      return FrameOutcome::Failed;
+    }
     self.clamp_schedule_ticks();
     self
       .input_script
       .after_frame(&mut self.world.resource_mut::<Input>());
     self.publish_frame_cost(frame_start);
     outcome
+  }
+
+  /// Whether every one of the engine's own resources is in the world; the
+  /// first one missing is kept with `fail` as `EngineError::MissingResource`
+  fn engine_resources_present(&mut self) -> bool {
+    match missing_engine_resource(&self.world) {
+      None => true,
+      Some(name) => {
+        self.fail(EngineError::MissingResource(name));
+        false
+      }
+    }
   }
 
   /// The frame's work, without its wait for the window's next image, into
