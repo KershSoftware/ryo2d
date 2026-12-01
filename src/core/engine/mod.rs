@@ -69,7 +69,9 @@ use crate::core::saves::{
   MemorySaves, QUIT_FLUSH_GIVE_UP, QUIT_FLUSH_WARN, SaveService, SaveVersions, drain_save_results,
 };
 use crate::core::scene::{PhysicsPaused, Scene, SceneManager};
-use crate::core::schedule::{EngineSchedules, FixedSet, Phase, PostUpdateSet, UpdateSet};
+use crate::core::schedule::{
+  EngineSchedules, FixedSet, Phase, PostUpdateSet, SceneSystems, UpdateSet,
+};
 use crate::core::settings::apply::AppliedSettings;
 use crate::core::settings::file::{FORMAT as SETTINGS_FORMAT, SettingsFile};
 use crate::core::settings::persist::SettingsWriter;
@@ -609,7 +611,9 @@ fn register_engine_systems(schedules: &mut EngineSchedules) {
   );
   schedules.add_systems(
     Phase::FixedUpdate,
-    scene_fixed_systems.in_set(FixedSet::Game),
+    scene_fixed_systems
+      .in_set(FixedSet::Game)
+      .in_set(SceneSystems),
   );
   register_physics_systems(schedules);
   register_gameplay_systems(schedules);
@@ -638,7 +642,12 @@ fn register_engine_systems(schedules: &mut EngineSchedules) {
       .chain()
       .in_set(FixedSet::Trails),
   );
-  schedules.add_systems(Phase::Update, scene_update_systems.in_set(UpdateSet::Game));
+  schedules.add_systems(
+    Phase::Update,
+    scene_update_systems
+      .in_set(UpdateSet::Game)
+      .in_set(SceneSystems),
+  );
   schedules.add_systems(
     Phase::PostUpdate,
     (
@@ -2200,9 +2209,12 @@ impl EngineBuilder {
   ///
   /// In `FixedUpdate` and `Update`, a call whose systems are not ordered
   /// against anything outside it runs in the phase's `Game` set
-  /// (`FixedSet::Game`: after the scene's `update`, before physics). A call
-  /// that names a set or another call's system with `.in_set(..)`,
-  /// `.before(..)` or `.after(..)` keeps exactly that order.
+  /// (`FixedSet::Game`: after the scene's `update`, before physics), after
+  /// the systems scenes add with `SceneContext::add_systems`. A call that
+  /// names a set or another call's system with `.in_set(..)`, `.before(..)`
+  /// or `.after(..)` keeps exactly that order: one that must run before the
+  /// scenes' systems names `.before(FixedSet::Game)` or
+  /// `.before(UpdateSet::Game)`.
   pub fn add_systems<M>(
     mut self,
     phase: Phase,

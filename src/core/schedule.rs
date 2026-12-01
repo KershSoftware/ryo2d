@@ -90,7 +90,7 @@ engine_set_enum! {
     Juice,
     /// The scene's `update`
     Scene,
-    /// The scenes' fixed systems, and builder systems that name no other place
+    /// The scenes' fixed systems, then builder systems that name no other place
     Game,
     /// Trigger behaviours, tile collider rebuilds, movement input, knockback
     /// and the movement presets
@@ -115,7 +115,7 @@ engine_set_enum! {
   /// Order inside `Update`.
   #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
   pub enum UpdateSet {
-    /// The scenes' per-frame systems, and builder systems that name no other place
+    /// The scenes' per-frame systems, then builder systems that name no other place
     Game,
   }
 }
@@ -168,6 +168,11 @@ fn new_schedule(label: impl ScheduleLabel) -> Schedule {
 /// One `add_game_systems` call's systems, so they can be placed together.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct GameSystems(u32);
+
+/// The engine's systems that run the scenes' own schedules, one in each
+/// `Game` set: a game's systems that name no place run after them.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct SceneSystems;
 
 /// The engine's six schedules.
 pub struct EngineSchedules {
@@ -266,7 +271,8 @@ impl EngineSchedules {
   /// (`EngineBuilder::add_systems`). In `FixedUpdate` and `Update`, a call
   /// whose systems are not in, before or after anything outside the call (a
   /// phase set, a set of the game's, another call's system) runs in the
-  /// phase's `Game` set; one that names something keeps exactly that order.
+  /// phase's `Game` set, after the scenes' systems (`SceneSystems`); one
+  /// that names something keeps exactly that order.
   pub fn add_game_systems<M>(
     &mut self,
     phase: Phase,
@@ -285,7 +291,7 @@ impl EngineSchedules {
     let schedule = self.get(phase);
     schedule.add_systems(systems.in_set(group));
     if !places_itself(schedule, group.intern()) {
-      schedule.configure_sets(group.in_set(default));
+      schedule.configure_sets(group.in_set(default).after(SceneSystems));
     }
   }
 
@@ -657,6 +663,85 @@ mod tests {
       at("physics") < at("read") && at("read") < at("react"),
       "{log:?}"
     );
+  }
+
+  /// The engine's systems that run the scenes' schedules, one per phase
+  fn scene_systems(s: &mut EngineSchedules) {
+    s.add_systems(
+      Phase::FixedUpdate,
+      push("scene fixed")
+        .in_set(FixedSet::Game)
+        .in_set(SceneSystems),
+    );
+    s.add_systems(
+      Phase::Update,
+      push("scene update")
+        .in_set(UpdateSet::Game)
+        .in_set(SceneSystems),
+    );
+  }
+
+  fn game_systems(s: &mut EngineSchedules) {
+    s.add_game_systems(Phase::FixedUpdate, push("game fixed"));
+    s.add_game_systems(Phase::Update, push("game update"));
+  }
+
+  #[test]
+  fn a_scene_s_systems_run_before_a_game_s_whichever_is_added_first() {
+    for scenes_first in [true, false] {
+      let mut world = World::new();
+      world.init_resource::<Log>();
+      let mut s = EngineSchedules::new();
+      if scenes_first {
+        scene_systems(&mut s);
+        game_systems(&mut s);
+      } else {
+        game_systems(&mut s);
+        scene_systems(&mut s);
+      }
+      s.run(Phase::FixedUpdate, &mut world);
+      s.run(Phase::Update, &mut world);
+      assert_eq!(
+        log(&world),
+        ["scene fixed", "game fixed", "scene update", "game update"],
+        "scenes' systems added first: {scenes_first}"
+      );
+    }
+  }
+
+  #[test]
+  fn a_game_system_placed_before_the_game_set_runs_before_a_scene_s() {
+    let mut world = World::new();
+    world.init_resource::<Log>();
+    let mut s = EngineSchedules::new();
+    s.add_game_systems(
+      Phase::FixedUpdate,
+      push("early fixed").before(FixedSet::Game),
+    );
+    s.add_game_systems(Phase::Update, push("early update").before(UpdateSet::Game));
+    scene_systems(&mut s);
+    s.run(Phase::FixedUpdate, &mut world);
+    s.run(Phase::Update, &mut world);
+    assert_eq!(
+      log(&world),
+      ["early fixed", "scene fixed", "early update", "scene update"]
+    );
+  }
+
+  #[test]
+  fn game_systems_with_no_scene_systems_build_without_error_or_warning() {
+    let capture = crate::core::testing::capture_log();
+    let mut world = World::new();
+    world.init_resource::<Log>();
+    let mut s = EngineSchedules::new();
+    game_systems(&mut s);
+    for phase in [Phase::FixedUpdate, Phase::Update] {
+      assert!(s.get(phase).initialize(&mut world).is_ok(), "{phase:?}");
+    }
+    s.run(Phase::FixedUpdate, &mut world);
+    s.run(Phase::Update, &mut world);
+    assert_eq!(log(&world), ["game fixed", "game update"]);
+    assert_eq!(capture.warnings_and_errors(), Vec::<String>::new());
   }
 
   #[test]

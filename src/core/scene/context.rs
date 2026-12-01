@@ -202,7 +202,8 @@ impl SceneContext<'_> {
   ///
   /// Only `Phase::FixedUpdate` and `Phase::Update` take scene systems, and
   /// they run in the phase's `Game` set (`FixedSet::Game`: after the scene's
-  /// `update`, before physics; `UpdateSet::Game`). A call is refused, adding
+  /// `update`, before physics; `UpdateSet::Game`), before the systems
+  /// `EngineBuilder::add_systems` put there. A call is refused, adding
   /// none of its systems, when it places them anywhere else
   /// (`SceneScheduleError::EngineSet`; `EngineBuilder::add_systems` places
   /// systems anywhere), or when this place in the code added any of them in

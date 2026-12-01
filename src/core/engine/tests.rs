@@ -3901,3 +3901,53 @@ fn a_font_added_after_the_ui_pass_is_known_before_the_frame_s_text_is_drawn() {
     "the font is registered once the frame has been drawn"
   );
 }
+
+/// The names of the systems that ran, in the order they ran
+#[derive(Resource, Default)]
+struct RanLog(Vec<&'static str>);
+
+fn ran(name: &'static str) -> impl Fn(crate::core::ecs::ResMut<RanLog>) {
+  move |mut log: crate::core::ecs::ResMut<RanLog>| log.0.push(name)
+}
+
+struct AddsSystems;
+
+impl Scene for AddsSystems {
+  fn on_enter(&mut self, ctx: &mut SceneContext) {
+    let fixed = ctx.add_systems(Phase::FixedUpdate, ran("scene fixed"));
+    let update = ctx.add_systems(Phase::Update, ran("scene update"));
+    assert_eq!((fixed, update), (Ok(()), Ok(())));
+  }
+
+  fn update(&mut self, _ctx: &mut SceneContext, _dt: f32) -> SceneAction {
+    SceneAction::Continue
+  }
+}
+
+#[test]
+fn a_builder_s_systems_and_a_scene_s_run_in_a_stated_order_in_the_game_sets() {
+  use crate::core::testing::HeadlessEngine;
+
+  let builder = EngineBuilder::new()
+    .insert_resource(RanLog::default())
+    .add_systems(Phase::FixedUpdate, ran("builder fixed"))
+    .add_systems(Phase::Update, ran("builder update"))
+    .start_scene(AddsSystems);
+  let Some(mut engine) = HeadlessEngine::new_or_skip(builder) else {
+    return;
+  };
+  // The scene is entered and its systems run from here; then one frame,
+  // with one fixed step
+  engine.step_frames(2).unwrap();
+  engine.world_mut().resource_mut::<RanLog>().0.clear();
+  engine.step().unwrap();
+  assert_eq!(
+    engine.world().resource::<RanLog>().0,
+    [
+      "scene fixed",
+      "builder fixed",
+      "scene update",
+      "builder update"
+    ]
+  );
+}
