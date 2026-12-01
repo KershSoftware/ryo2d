@@ -2225,7 +2225,9 @@ impl EngineBuilder {
   /// names a set or another call's system with `.in_set(..)`, `.before(..)`
   /// or `.after(..)` keeps exactly that order: one that must run before the
   /// scenes' systems names `.before(FixedSet::Game)` or
-  /// `.before(UpdateSet::Game)`.
+  /// `.before(UpdateSet::Game)`. A call that places itself gets no ordering
+  /// of its own against the scenes' systems (one placed after a default
+  /// group's system runs after them through it).
   pub fn add_systems<M>(
     mut self,
     phase: Phase,

@@ -34,7 +34,11 @@ The world is Ryo2D's ECS: `bevy_ecs` 0.20, exposed through `ryo2d::ecs` and the 
 
 | Resources (in the world) | Engine-owned |
 |---|---|
-| `Time`, `Input`, `ScreenMapping`, `AssetServer` and one `Assets<T>` per asset type, `AudioEngine`, `ParticleStore` (`ctx.particles()`), `SaveService` (`ctx.saves()`), `Settings` (`ctx.settings()`) and its `SettingsWriter`, `EffectsManager`, `LightingSettings`, `Look`, `WindowRequest`, `CursorRequest`, `WindowInfo`, `RenderPipeline`, `RenderTargets`, `Gpu` (once the GPU is up), `Physics`, `PhysicsConfig`, `PhysicsPaused`, the console's `Console` and `ConsoleCommands` (with the developer tools), one `Messages<T>` per message type, and the game's own resources | the window, the renderers (sprite, lighting, trail, compositor, post-process, the tile and particle drawers), gilrs, the dev windows, frame capture, the console's cursor override and the debug flags; the scene stack sits in the world as a non-send value that only the scene systems take out |
+| `Time`, `Input`, `ScreenMapping`, `AssetServer` and one `Assets<T>` per asset type, `AudioEngine`, `ParticleStore` (`ctx.particles()`), `SaveService` (`ctx.saves()`), `Settings` (`ctx.settings()`) and its `SettingsWriter`, `EffectsManager`, `LightingSettings`, `Look`, `WindowRequest`, `CursorRequest`, `WindowInfo`, `RenderPipeline`, `RenderTargets`, `Gpu` (once the GPU is up), `Physics`, `PhysicsConfig`, `PhysicsPaused`, the console's `Console` and `ConsoleCommands` (with the developer tools), one `Messages<T>` per message type, and the game's own resources | the window, the renderers (sprite, lighting, trail, compositor, post-process, the tile and particle drawers), gilrs, the dev windows, frame capture, the console's cursor override and the live debug switches (`Engine::debug`); the scene stack sits in the world as a non-send value that only the scene systems take out |
+
+Live state has one owner each. `WindowInfo` holds the window facts the game can read (scale factor, display mode, vsync and the UI scale in effect) and only the engine's own functions write it. What the build resolved is `EngineConfig` (its `settings` are the resolved project settings: defaults, then `Ryo.toml`, then the builder's calls), and it is never changed after the build; what changes while the game runs, such as the debug switches, lives on the engine. A project setting is declared once, as a line of the settings table (`src/core/config/project_table.rs`), from which its default, its layering, its `Ryo.toml` key and its embedding follow.
+
+The engine checks that its own resources are present at the start of a frame and after each stage in which game code can run. A game that removed one ends the run with `EngineError::MissingResource` naming it, at the end of the stage that removed it.
 
 In 0.20 a resource is a component on a hidden entity marked `IsResource`, so engine sweeps over "every entity" filter it out. Cameras are entities too (`Camera2d` + `Transform`); the main one (`MainCamera`) is spawned with the world and survives world cleanup.
 
@@ -65,7 +69,7 @@ Engine::frame()
  │        Snapshot ..... GlobalTransform -> PreviousGlobalTransform
  │        Juice ........ animation, tweens, squash/stretch
  │        Scene ........ Scene::update(ctx, timestep) unless a transition runs, its SceneAction
- │        Game ......... the scenes' own FixedUpdate systems; builder systems by default
+ │        Game ......... the scenes' own FixedUpdate systems, then the builder's
  │        Movement ..... trigger behaviours, tile maps' collision sync, tile collider rebuilds,
  │                       movement input, knockback, movement presets
  │        Physics ...... one system: forget removed, track disabled, propagate, register bodies,
@@ -83,7 +87,7 @@ Engine::frame()
  ├─ settings ..... a changed Settings applies (volumes to the mixer, the window's size and mode
  │                 to its request, vsync, the FPS overlay); a second after the last change
  │                 the settings writer queues system.json on the save service
- ├─ Update ....... UpdateSet::Game: the scenes' own per-frame systems; builder ones by default
+ ├─ Update ....... UpdateSet::Game: the scenes' own per-frame systems, then the builder's
  ├─ PostUpdate ... tile maps' occluder sync, then Transforms (propagation), a pose for each skeleton
  │                 added or reloaded this frame, Camera (shake, every camera's view), Extract (timed
  │                 effects, unscaled particle emitters on real time);
@@ -144,8 +148,8 @@ SceneManager (engine-owned stack over the one shared world)
 ```
 
 - A `Scene` implements any of `on_enter`, `on_exit`, `on_pause`, `on_resume`, `update` (each fixed step), `ui` (once a frame, before the steps) and `render` (GPU-batched sprites), plus the flags `is_transparent`, `updates_below`, `is_physics_paused` and `holds_audio_below` (the scenes a top scene does not update are not heard: their voices are held until they update again).
-- `SceneAction`: `Continue`, `Push`, `Pop`, `Switch`, `Reset`, `PopReturn`, `Quit`, each with a `*With(Transition)` form (fade or slide).
-- `SceneContext` has the fields `world`, `time`, `input` and helpers for everything else (`assets()`, `audio()`, `camera()`, `render_targets()`, `effects()`, `lighting()`, `render_pipeline()`, `screen()`, `cursor()`, `maps()`, `console()`, `messages::<T>()`, `write_message`, `add_systems`; the world's resources and hierarchy are reached through `ctx.world`, the game's actions through `ctx.input.actions_mut()`). `time` and `input` are taken out of the world for the length of the callback; `assets()` and `audio()` borrow the world for as long as they are used.
+- `SceneAction`: `Continue`, `Push`, `Pop`, `Switch`, `Reset`, `PopReturn`, `Quit`, each with a `*With(Transition)` form (fade or slide). One call applies an action (`SceneManager::apply`), from the UI pass, from the fixed update and from the console, so a change behaves the same wherever it was asked for. Audio, particles, skeletons and the console's commands each register a scene scope (`SceneScope` in `SceneScopes`) that makes a scene current for them, holds and releases what it owns, so the scene manager names none of them.
+- `SceneContext` has three fields, `world`, `time` and `input`, and methods for the engine's subsystems: views that borrow the context (`assets()`, `audio()`, `nodes()` for the scene's UI nodes, `cursor()`, `screen()` for the window's size, scale factor, display mode and UI scale, `maps()`, `saves()`, `particles()`, `console()`, `camera()`), accessors that give an engine resource (`effects()`, `lighting()`, `look()`, `physics()`, `render_pipeline()`, `render_targets()`, `fonts()`, ...), and `messages::<T>()`, `write_message` and `add_systems`. Its rule is that it has no shorthand for what a field gives: resources and the hierarchy are reached through `ctx.world`, the game's actions through `ctx.input.actions_mut()`. `time` and `input` are taken out of the world for the length of the callback; a view borrows the world for as long as it is used.
 - On `Switch` and `Reset` the leaving scene's `cleanup_on_exit()` (`SceneCleanup` flags: world, camera, effects, lighting, time, music, messages) resets engine state; `Push` and `Pop` keep it.
 
 ## Messages

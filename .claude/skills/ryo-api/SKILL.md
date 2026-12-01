@@ -333,8 +333,8 @@ pub struct Time { pub real: RealClock, pub game: GameClock, pub fixed: FixedCloc
 | `First` | advance clocks, publish `Input`, advance message buffers |
 | `PreUpdate` | a running scene transition, then the asset pump (loads and reloads land, unheld assets are freed, `AssetEvent`s sent), then tile maps (those whose assets are ready start landing, landings that came back land with `MapEvent::Spawned`, spawned maps follow saved files with `MapEvent::Reloaded`, streamed maps unload (keeping the chunks a player changed, despawning their `ChunkOwned` entities) and land chunks round their anchors with `ChunkEvent`s, class tiles follow the chunks); then the console |
 | UI pass | `Scene::ui` for visible scenes, bottom-up; input it consumes never reaches gameplay |
-| `FixedUpdate` × 0..N | `FixedSet::Snapshot` → `Juice` → `Scene` (`Scene::update`) → `Game` (scene and game systems) → `Movement` (climbers changing storey on tile maps' stairs, before the kill zones' respawns; trigger behaviours, tile maps' collision kept in step with their tiles, tile collider rebuilds, movement input, knockback, movement presets) → `Physics` (one system: the whole physics step) → `Transforms` → `Skeletons` (skeletons advance, pose their bones, place their sockets and send their events) → `Particles` (emitters spawn, particles move and die) → `Trails` |
-| `Update` | `UpdateSet::Game` (scene per-frame systems) |
+| `FixedUpdate` × 0..N | `FixedSet::Snapshot` → `Juice` → `Scene` (`Scene::update`) → `Game` (the scenes' systems, then the builder's) → `Movement` (climbers changing storey on tile maps' stairs, before the kill zones' respawns; trigger behaviours, tile maps' collision kept in step with their tiles, tile collider rebuilds, movement input, knockback, movement presets) → `Physics` (one system: the whole physics step) → `Transforms` → `Skeletons` (skeletons advance, pose their bones, place their sockets and send their events) → `Particles` (emitters spawn, particles move and die) → `Trails` |
+| `Update` | `UpdateSet::Game` (the scenes' per-frame systems, then the builder's) |
 | `PostUpdate` | tile maps' shadows kept in step with their tiles, then `PostUpdateSet::Transforms`, then a skeleton added or reloaded this frame gets its pose → `Camera` (shake, then every camera's `CameraView`) → `Extract` (unscaled particle emitters step here) |
 | render | draw list from the world, `Scene::render`, the engine's particles, render pipeline |
 | `Last` | tracker clearing |
@@ -414,6 +414,7 @@ pub struct SceneContext<'a> {
 | `messages<T: Message + Clone>(&mut self) -> Vec<T>` | messages written since this scene last read `T` |
 | `write_message<T: Message>(&mut self, message: T)` | registers `T` on first use |
 | `effects(&mut self) -> Mut<'_, EffectsManager>` | post-processing |
+| `physics(&mut self) -> Mut<'_, Physics>` | the physics world: queries, forces, contacts (see [Physics](#physics)) |
 | `lighting(&mut self) -> Mut<'_, LightingSettings>` | ambient, atmosphere, forced on/off |
 | `look(&mut self) -> Mut<'_, Look>` | exposure, tonemap curve, colour grading (see [The look](#the-look)) |
 | `render_pipeline(&mut self) -> Mut<'_, RenderPipeline>` | toggle or insert passes (persist across scenes) |
@@ -428,7 +429,7 @@ pub struct SceneContext<'a> {
 | `cursor(&mut self) -> CursorView<'_>` | the mouse cursor: style, visibility, confinement, lock and custom image, applied after the frame (see [Window and cursor](#window-and-cursor)); it borrows the context, so take it for each use |
 | `console(&mut self) -> ConsoleScope<'_>` | scene-scoped console handlers |
 
-Helpers that return `Mut<..>` borrow the context: chain one call (`ctx.effects().set_bloom(0.6)`) or bind `let mut fx = ctx.effects();` for several.
+Helpers that return `Mut<..>` borrow the context: chain one call (`ctx.effects().set_bloom(0.6)`) or bind `let mut fx = ctx.effects();` for several. The engine inserts every resource a helper reads before any scene runs and checks that they are all still there at the start of a frame and after each stage in which game code runs: a game that removes one ends the run with `EngineError::MissingResource` naming it, though a read later in the stage that removed it still panics.
 
 `ConsoleScope`: `command::<S>(spec: impl Into<CommandSpec>, Fn(&mut S, &mut SceneContext, &mut Command) -> Result<(), String>)` (removed when the scene leaves the stack), `remove(name) -> bool`, `print(text)`, `print_colored(text, color)`.
 
