@@ -1506,6 +1506,33 @@ mod tests {
   }
 
   #[test]
+  fn a_scene_s_ui_event_readers_skip_events_written_before_it_entered() {
+    use crate::core::ui::{UiEvent, UiEventKind};
+    let mut world = world();
+    let node = world.spawn_empty().id();
+    world
+      .resource_mut::<crate::core::ecs::Messages<UiEvent>>()
+      .write(UiEvent {
+        node,
+        name: None,
+        action: None,
+        kind: UiEventKind::Clicked,
+        scene: 1,
+      });
+    let mut slot = entered_slot(&world, 1);
+    SceneContext::scoped(&mut world, &mut slot, |ctx| {
+      assert!(
+        ctx.nodes().events().is_empty(),
+        "the events view starts from when the scene entered"
+      );
+      assert!(
+        ctx.messages::<UiEvent>().is_empty(),
+        "the message reader starts from when the scene entered"
+      );
+    });
+  }
+
+  #[test]
   fn scoped_context_puts_resources_back() {
     let mut world = world();
     let mut slot = SceneSlot::new(
