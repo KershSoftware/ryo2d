@@ -1928,6 +1928,9 @@ pub struct EngineBuilder {
   sections: SectionRegistry,
   /// Why the project discovery found could not be used, kept for `run`
   project_error: Option<crate::core::config::ProjectError>,
+  /// Whether the build takes the project's settings (its folders and
+  /// assets are used either way)
+  project_settings: bool,
   /// What a test has discovery find, in place of `Workspace::discover`
   #[cfg(test)]
   discovered: Option<Result<crate::core::config::Workspace, crate::core::config::ProjectError>>,
@@ -1954,6 +1957,7 @@ impl EngineBuilder {
       project_file: ProjectFile::none(),
       sections: SectionRegistry::default(),
       project_error: None,
+      project_settings: true,
       #[cfg(test)]
       discovered: None,
     }
@@ -2557,6 +2561,16 @@ impl EngineBuilder {
     self
   }
 
+  /// Take no settings from the project: the build resolves as if its
+  /// Ryo.toml (or the compiled-in one) set nothing, while its folders and
+  /// assets are used as before. For an engine that is a tool's, not the
+  /// game's: the contact sheet sets everything it needs itself.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) fn without_project_settings(mut self) -> Self {
+    self.project_settings = false;
+    self
+  }
+
   /// [`resolve`](Self::resolve) against an explicit workspace (`None` = no project files).
   ///
   /// Order: engine defaults → embedded values (release) or Ryo.toml (dev) →
@@ -2622,6 +2636,11 @@ impl EngineBuilder {
       },
     };
 
+    let project = if self.project_settings {
+      project
+    } else {
+      ProjectLayer::default()
+    };
     let settings = resolve_settings(&project.for_this_build(), &self.overrides);
     // Only the console names the game
     #[cfg(not(dev_tools))]
@@ -2723,6 +2742,8 @@ impl EngineBuilder {
       std::path::Path::new("game/Ryo.toml"),
       "game".into(),
     )
+    .ok()
+    .filter(|_| self.project_settings)
     .map(|workspace| ProjectLayer::from_workspace(&workspace))
     .unwrap_or_default();
     let settings = resolve_settings(&project.for_this_build(), &self.overrides);
@@ -2749,6 +2770,25 @@ impl EngineBuilder {
       .resolve_in(workspace.as_ref(), true)
       .config
       .presentation
+  }
+}
+
+impl EngineBuilder {
+  /// The settings a project with this Ryo.toml resolves to, headless, with
+  /// the builder's calls over it (the contact sheet's test that it takes
+  /// none from the project). Text that is not TOML is no project.
+  #[cfg(all(test, not(target_arch = "wasm32")))]
+  pub(crate) fn resolved_settings(
+    self,
+    ryo_toml: &str,
+  ) -> crate::core::config::resolve::ResolvedSettings {
+    let workspace = crate::core::config::Workspace::from_toml_str(
+      ryo_toml,
+      std::path::Path::new("game/Ryo.toml"),
+      "game".into(),
+    )
+    .ok();
+    self.resolve_in(workspace.as_ref(), true).config.settings
   }
 }
 

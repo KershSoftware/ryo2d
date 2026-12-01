@@ -379,10 +379,12 @@ pub fn skeleton_sheet(
   draw(&mut engine, &rows, &cells, layout, options)
 }
 
-/// The sheet's engine at the canvas's size: smooth whatever the Ryo.toml
-/// of the project it starts in says, at the fixed rate asked for
+/// The sheet's engine at the canvas's size, taking no settings from the
+/// project it starts in (smooth, the UI at the canvas's pixels, 60 steps a
+/// second whatever its Ryo.toml says), at the fixed rate asked for
 fn sheet_engine(canvas: UVec2, options: &SheetOptions) -> EngineBuilder {
   let builder = EngineBuilder::new()
+    .without_project_settings()
     .resolution(canvas.x, canvas.y)
     .pixel_art_off()
     .start_scene(SheetScene);
@@ -998,6 +1000,24 @@ mod tests {
       ),
       "the sheet is drawn as pixel art"
     );
+  }
+
+  #[test]
+  fn the_sheet_takes_no_settings_from_the_project_it_runs_in() {
+    // A project that asks for a doubled UI, a UI at the window's size and
+    // a faster fixed step gives the sheet's engine the same settings as
+    // the same project without them
+    let plain = "[project]\nname = \"game\"\n\n[system]\nresolution = \"320x180\"\n";
+    let tuned = format!("{plain}ui_scale = 2.0\nui_resolution = \"window\"\nfixed_hz = 120\n");
+    let canvas = UVec2::new(264, 286);
+    let sheet = || sheet_engine(canvas, &SheetOptions::default());
+    // An engine of the game's own takes them
+    let game = EngineBuilder::new().start_scene(SheetScene);
+    assert_eq!(game.resolved_settings(&tuned).fixed_hz, 120);
+    let settings = sheet().resolved_settings(&tuned);
+    assert_eq!(settings, sheet().resolved_settings(plain));
+    assert_eq!(settings.fixed_hz, 60);
+    assert_eq!(settings.ui_scale, None);
   }
 
   #[test]
