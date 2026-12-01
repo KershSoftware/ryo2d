@@ -7,10 +7,12 @@
 
 mod extract;
 mod frame;
+mod frozen;
 mod rumble;
 mod slow_frame;
 mod window;
 
+use frozen::Frozen;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use web_time::Instant;
@@ -175,23 +177,6 @@ pub(crate) fn frame_rate_summary(vsync: bool, target_fps: u32) -> String {
     "vsync on: frames follow the display's refresh rate".to_string()
   } else {
     format!("vsync off: up to {target_fps} fps")
-  }
-}
-
-/// A value that is read and never changed
-pub(crate) struct Frozen<T>(T);
-
-impl<T> Frozen<T> {
-  pub(crate) fn new(value: T) -> Self {
-    Frozen(value)
-  }
-}
-
-impl<T> std::ops::Deref for Frozen<T> {
-  type Target = T;
-
-  fn deref(&self) -> &T {
-    &self.0
   }
 }
 

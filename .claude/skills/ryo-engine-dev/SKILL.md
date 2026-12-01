@@ -122,7 +122,7 @@ Engine::frame
 
 | Module | Purpose |
 |--------|---------|
-| `engine/` | `Engine`, `EngineBuilder`, `EngineConfig`; `frame.rs` the loop, `extract.rs` world-to-draw-list and present, `window.rs` the winit handler |
+| `engine/` | `Engine`, `EngineBuilder`, `EngineConfig`; `frame.rs` the loop, `extract.rs` world-to-draw-list and present, `window.rs` the winit handler, `frozen.rs` the build config's read-only holder |
 | `schedule.rs` | `Phase`, the sets, `EngineSchedules`, `SceneSchedules` |
 | `time.rs` | `Time` and the three clocks |
 | `input/`, `input_script.rs` | `Input` rebuilt each frame from `InputEvent`s (virtual pad events included), the last-used device; `actions.rs` named actions with bindings, groups, rebinding with swaps and saved overrides; `labels.rs` prompt labels and `PadFamily`; `RYO_INPUT` scripting (keys, mouse, wheel, pad buttons, sticks) |
