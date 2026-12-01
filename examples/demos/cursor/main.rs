@@ -246,10 +246,10 @@ impl DemoPage for CursorDemoScene {
 
     // Set initial cursor; visibility and confinement are engine state that
     // scene cleanup does not reset, so a rebuilt page restores the defaults here
-    ctx.set_cursor(CursorStyle::Default);
-    ctx.set_cursor_visible(self.cursor_visible);
-    self.confine_supported = ctx.cursor_confinement_supported();
-    ctx.set_cursor_confined(self.cursor_confined);
+    ctx.cursor().set(CursorStyle::Default);
+    ctx.cursor().set_visible(self.cursor_visible);
+    self.confine_supported = ctx.cursor().confinement_supported();
+    ctx.cursor().set_confined(self.cursor_confined);
   }
 
   fn update(&mut self, ctx: &mut SceneContext, dt: f32) {
@@ -264,11 +264,11 @@ impl DemoPage for CursorDemoScene {
     // Cursor visibility and confinement are engine state, so keep them in step
     if self.cursor_visible != self.applied_visible {
       self.applied_visible = self.cursor_visible;
-      ctx.set_cursor_visible(self.cursor_visible);
+      ctx.cursor().set_visible(self.cursor_visible);
     }
     if self.cursor_confined != self.applied_confined {
       self.applied_confined = self.cursor_confined;
-      ctx.set_cursor_confined(self.cursor_confined);
+      ctx.cursor().set_confined(self.cursor_confined);
     }
 
     // Check click on custom cursor toggle button
@@ -277,10 +277,10 @@ impl DemoPage for CursorDemoScene {
         self.custom_cursor_enabled = !self.custom_cursor_enabled;
         if self.custom_cursor_enabled {
           if let Some(sprite) = &self.custom_cursor_sprite {
-            ctx.set_custom_cursor_centered(sprite);
+            ctx.cursor().set_custom_centered(sprite);
           }
         } else {
-          ctx.set_cursor(CursorStyle::Default);
+          ctx.cursor().set(CursorStyle::Default);
           self.current_style = CursorStyle::Default;
         }
       }
@@ -314,11 +314,11 @@ impl DemoPage for CursorDemoScene {
       if let Some(style) = hovered_style {
         if self.current_style != style {
           self.current_style = style;
-          ctx.set_cursor(style);
+          ctx.cursor().set(style);
         }
       } else if self.current_style != CursorStyle::Default {
         self.current_style = CursorStyle::Default;
-        ctx.set_cursor(CursorStyle::Default);
+        ctx.cursor().set(CursorStyle::Default);
       }
     }
   }

@@ -208,7 +208,7 @@ pub mod prelude {
   pub use crate::core::asset::{AssetStats, TypeStats};
 
   // Window and cursor
-  pub use crate::core::cursor::{CursorRequest, CursorStyle};
+  pub use crate::core::cursor::{CursorRequest, CursorStyle, CursorView};
   pub use crate::core::window::{WindowInfo, WindowRequest};
 
   // Post-processing effects

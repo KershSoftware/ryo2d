@@ -2,7 +2,7 @@
 name: ryo-game-dev
 description: Building games with Ryo2D - scenes, entities, queries, systems, resources, messages, time and input, logging (info!, warn!, warn_once! and the log file), a scene's console commands, and headless tests.
 metadata:
-  version: 2.15.0
+  version: 2.16.0
 ---
 
 # Ryo2D Game Developer
@@ -141,7 +141,7 @@ Entities are not drawn by `render`: anything with `Transform` + `Renderable` is 
 | `ctx.time` | `&mut Time` | `real`, `game` and `fixed` clocks |
 | `ctx.input` | `&mut Input` | Keyboard, mouse, gamepad, text |
 
-Helpers: `assets()` (the asset registry: `load_now`, `load`, `add`, `get`; `ryo-assets`), `audio()` (play sounds and music, snapshots; `ryo-audio`), `saves()` (save, load, list and delete game saves; `ryo-config-save`), `settings()` (the player's settings: volumes, window size, display mode, vsync, the FPS counter and the game's own sections, applied at once and saved by the engine; `ryo-config-save`), `maps()` (spawned tile maps: read and edit tiles, Wang terrain, cells and world positions, world levels; `ryo-tilemap`), `camera()` (the main camera: position, zoom, rotation, shake, screen/world conversion), `actions()` (bind and rebind input actions), `ui_theme()` (the UI theme), `follow_ui_theme(handle)` (follow a `.theme.ron` asset), `render_targets()`, `add_systems`, `messages::<T>()`, `write_message`, `resource`, `resource_mut`, `resource_or_default`, `insert_resource`, `effects()`, `lighting()`, `look()`, `render_pipeline()`, `window()`, `cursor()`, `console()`, `spawn_child`, `skip_interpolation`, `screen_size()`, `request_ui_scale`, `set_cursor*`. The accessors return `Mut<..>`; bind one for several calls: `let mut fx = ctx.effects();`.
+Helpers: `assets()` (the asset registry: `load_now`, `load`, `add`, `get`; `ryo-assets`), `audio()` (play sounds and music, snapshots; `ryo-audio`), `saves()` (save, load, list and delete game saves; `ryo-config-save`), `settings()` (the player's settings: volumes, window size, display mode, vsync, the FPS counter and the game's own sections, applied at once and saved by the engine; `ryo-config-save`), `maps()` (spawned tile maps: read and edit tiles, Wang terrain, cells and world positions, world levels; `ryo-tilemap`), `camera()` (the main camera: position, zoom, rotation, shake, screen/world conversion), `actions()` (bind and rebind input actions), `ui_theme()` (the UI theme), `follow_ui_theme(handle)` (follow a `.theme.ron` asset), `render_targets()`, `add_systems`, `messages::<T>()`, `write_message`, `resource`, `resource_mut`, `resource_or_default`, `insert_resource`, `effects()`, `lighting()`, `look()`, `render_pipeline()`, `window()`, `cursor()` (the mouse cursor: `ctx.cursor().set(CursorStyle::Crosshair)`, `set_visible`, `set_confined`, `set_locked`, `set_custom`), `console()`, `spawn_child`, `skip_interpolation`, `screen_size()`, `request_ui_scale`. The accessors return `Mut<..>`; bind one for several calls: `let mut fx = ctx.effects();`.
 
 **`time` and `input` are taken out of the world for the length of a callback.** Use the fields; `ctx.world.resource::<Time>()` panics inside a callback. Systems see them as resources (`Res<Time>`) as usual.
 

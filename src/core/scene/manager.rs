@@ -1460,6 +1460,48 @@ mod tests {
   }
 
   #[test]
+  fn the_cursor_view_writes_the_request_the_window_applies() {
+    use crate::core::cursor::{CursorRequest, CursorStyle};
+    use crate::core::graphics::Image;
+    let mut world = world();
+    let mut slot = entered_slot(&world, 1);
+    SceneContext::scoped(&mut world, &mut slot, |ctx| {
+      let mut cursor = ctx.cursor();
+      cursor.set(CursorStyle::Pointer);
+      cursor.set_visible(false);
+      cursor.set_confined(true);
+      cursor.set_locked(true);
+    });
+    let request = world.resource::<CursorRequest>();
+    assert_eq!(request.cursor, Some(CursorStyle::Pointer));
+    assert_eq!(request.visible, Some(false));
+    assert_eq!(request.confined, Some(true));
+    assert_eq!(request.locked, Some(true));
+
+    SceneContext::scoped(&mut world, &mut slot, |ctx| {
+      let not_loaded = ctx.assets().load::<Image>("not-loaded.png");
+      ctx.cursor().set_custom_centered(&not_loaded);
+    });
+    assert!(
+      world.resource::<CursorRequest>().custom_cursor.is_none(),
+      "an image that is not loaded makes no request"
+    );
+
+    SceneContext::scoped(&mut world, &mut slot, |ctx| {
+      let Ok(image) = Image::from_rgba(vec![255; 4 * 4 * 2], 4, 2) else {
+        return;
+      };
+      let image = ctx.assets().add(image);
+      ctx.cursor().set_custom_centered(&image);
+    });
+    let Some(custom) = world.resource::<CursorRequest>().custom_cursor.clone() else {
+      panic!("a loaded image makes a custom cursor");
+    };
+    assert_eq!((custom.width, custom.height), (4, 2));
+    assert_eq!((custom.hotspot_x, custom.hotspot_y), (2, 1));
+  }
+
+  #[test]
   fn a_scene_s_ui_events_and_the_message_reader_each_see_every_event() {
     use crate::core::ui::{UiEvent, UiEventKind};
     let mut world = world();

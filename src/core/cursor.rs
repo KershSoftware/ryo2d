@@ -14,22 +14,24 @@
 //! fn update(&mut self, ctx: &mut SceneContext, dt: f32) -> SceneAction {
 //!     // Change to crosshair when aiming
 //!     if ctx.input.mouse_down(MouseButton::Right) {
-//!         ctx.set_cursor(CursorStyle::Crosshair);
+//!         ctx.cursor().set(CursorStyle::Crosshair);
 //!     } else {
-//!         ctx.set_cursor(CursorStyle::Default);
+//!         ctx.cursor().set(CursorStyle::Default);
 //!     }
 //!
 //!     // Use a custom image cursor
 //!     let crosshair = ctx.assets().load_now::<Image>("crosshair.png").unwrap();
-//!     ctx.set_custom_cursor(&crosshair, 16, 16);  // hotspot at center
+//!     ctx.cursor().set_custom(&crosshair, 16, 16);  // hotspot at center
 //!
 //!     // Hide cursor during gameplay
-//!     ctx.set_cursor_visible(false);
+//!     ctx.cursor().set_visible(false);
 //!     SceneAction::Continue
 //! }
 //! ```
 
-use crate::core::ecs::Resource;
+use crate::core::asset::{Assets, Handle};
+use crate::core::ecs::{Mut, Resource, World};
+use crate::core::graphics::Image;
 
 /// System cursor icons available on most platforms.
 ///
@@ -260,6 +262,98 @@ pub(crate) fn confinement_supported() -> bool {
     target_os = "android",
     target_arch = "wasm32"
   ))
+}
+
+/// A scene's mouse cursor: set its style, hide it, confine or lock it, or
+/// show an image as it. A scene gets one from `ctx.cursor()`; it borrows the
+/// context, so take it for each use. Each call writes the world's
+/// [`CursorRequest`], which the window applies after the frame.
+///
+/// ```
+/// use ryo2d::prelude::*;
+///
+/// fn aim(ctx: &mut SceneContext<'_>, aiming: bool) {
+///   ctx.cursor().set(if aiming { CursorStyle::Crosshair } else { CursorStyle::Default });
+/// }
+/// ```
+pub struct CursorView<'a> {
+  world: &'a mut World,
+}
+
+impl<'a> CursorView<'a> {
+  pub(crate) fn new(world: &'a mut World) -> Self {
+    Self { world }
+  }
+
+  fn request(&mut self) -> Mut<'_, CursorRequest> {
+    self.world.resource_mut::<CursorRequest>()
+  }
+
+  /// Set the mouse cursor style.
+  pub fn set(&mut self, style: CursorStyle) {
+    self.request().cursor = Some(style);
+  }
+
+  /// Show or hide the cursor.
+  pub fn set_visible(&mut self, visible: bool) {
+    self.request().visible = Some(visible);
+  }
+
+  /// Keep the cursor inside the window. macOS and the web cannot confine a
+  /// cursor: there it stays free and the engine warns once (see
+  /// [`confinement_supported`](Self::confinement_supported)).
+  pub fn set_confined(&mut self, confined: bool) {
+    self.request().confined = Some(confined);
+  }
+
+  /// Whether [`set_confined`](Self::set_confined) can keep the cursor in the
+  /// window here (not on macOS, iOS, Android or the web), for offering the
+  /// option only where it works
+  pub fn confinement_supported(&self) -> bool {
+    confinement_supported()
+  }
+
+  /// Lock the cursor in place for FPS-style mouse look; motion arrives as
+  /// `input.mouse_delta()`.
+  pub fn set_locked(&mut self, locked: bool) {
+    self.request().locked = Some(locked);
+  }
+
+  /// Use an image as the cursor; the hotspot is the click point, in pixels
+  /// from the image's top-left. An image that is not loaded leaves the
+  /// cursor as it is.
+  pub fn set_custom(&mut self, image: &Handle<Image>, hotspot_x: u16, hotspot_y: u16) {
+    let Some(images) = self.world.get_resource::<Assets<Image>>() else {
+      return;
+    };
+    let (Some(shown), Some(version)) = (images.get(image), images.version(image)) else {
+      return;
+    };
+    let id = image.id();
+    let data = CustomCursorData {
+      rgba: shown.data().to_vec(),
+      width: shown.width() as u16,
+      height: shown.height() as u16,
+      hotspot_x,
+      hotspot_y,
+      // A changed or reloaded image is another cursor
+      id: format!("image-{}v{}-{version}", id.index(), id.generation()),
+    };
+    self.request().custom_cursor = Some(data);
+  }
+
+  /// Use an image as the cursor with the hotspot at its centre.
+  pub fn set_custom_centered(&mut self, image: &Handle<Image>) {
+    let Some(size) = self
+      .world
+      .get_resource::<Assets<Image>>()
+      .and_then(|images| images.get(image))
+      .map(|i| (i.width(), i.height()))
+    else {
+      return;
+    };
+    self.set_custom(image, (size.0 / 2) as u16, (size.1 / 2) as u16);
+  }
 }
 
 #[cfg(test)]

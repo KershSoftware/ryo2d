@@ -108,7 +108,7 @@ impl Scene for MainMenuScene {
     ctx.effects().enable_crt();
 
     // Hide the system cursor
-    ctx.set_cursor_visible(false);
+    ctx.cursor().set_visible(false);
 
     // Get screen center for initial position
     let (width, height) = ctx.screen_size();
@@ -327,7 +327,7 @@ impl Scene for MainMenuScene {
 
   fn on_exit(&mut self, ctx: &mut SceneContext) {
     // Restore cursor visibility
-    ctx.set_cursor_visible(true);
+    ctx.cursor().set_visible(true);
 
     // Clean up fairy entity
     if let Some(entity) = self.fairy_entity.take() {

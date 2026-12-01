@@ -1,14 +1,14 @@
 //! The context scene callbacks receive.
 
-use crate::core::asset::{Assets, AssetsView, Handle};
+use crate::core::asset::{AssetsView, Handle};
 use crate::core::audio::AudioView;
 use crate::core::console::ConsoleScope;
-use crate::core::cursor::{CursorRequest, CursorStyle, CustomCursorData};
+use crate::core::cursor::CursorView;
 use crate::core::ecs::{
   Bundle, Entity, IntoScheduleConfigs, Message, Messages, Mut, Mutable, Resource, ScheduleSystem,
   World, WorldExt,
 };
-use crate::core::graphics::{CameraMut, Image, RenderTargets, ScreenMapping};
+use crate::core::graphics::{CameraMut, RenderTargets, ScreenMapping};
 use crate::core::input::{Actions, Input};
 use crate::core::lighting::LightingSettings;
 use crate::core::messages::{SceneMessages, register_message};
@@ -341,9 +341,19 @@ impl SceneContext<'_> {
     self.world.resource_mut::<WindowRequest>()
   }
 
-  /// Pending cursor changes, applied after the frame.
-  pub fn cursor(&mut self) -> Mut<'_, CursorRequest> {
-    self.world.resource_mut::<CursorRequest>()
+  /// The mouse cursor: its style, visibility, confinement, lock and custom
+  /// image. Changes are applied after the frame. A system can write the
+  /// [`CursorRequest`](crate::core::cursor::CursorRequest) resource directly.
+  ///
+  /// ```
+  /// use ryo2d::prelude::*;
+  ///
+  /// fn aim(ctx: &mut SceneContext<'_>) {
+  ///   ctx.cursor().set(CursorStyle::Crosshair);
+  /// }
+  /// ```
+  pub fn cursor(&mut self) -> CursorView<'_> {
+    CursorView::new(self.world)
   }
 
   /// The developer console: register this scene's commands, which leave
@@ -435,77 +445,5 @@ impl SceneContext<'_> {
   /// scale). Applied after the frame.
   pub fn request_ui_scale(&mut self, scale: Option<f32>) {
     self.window().ui_scale = Some(scale);
-  }
-
-  // --- cursor ---
-
-  /// Set the mouse cursor style.
-  pub fn set_cursor(&mut self, style: CursorStyle) {
-    self.cursor().cursor = Some(style);
-  }
-
-  pub fn set_cursor_visible(&mut self, visible: bool) {
-    self.cursor().visible = Some(visible);
-  }
-
-  pub fn show_cursor(&mut self) {
-    self.set_cursor_visible(true);
-  }
-
-  pub fn hide_cursor(&mut self) {
-    self.set_cursor_visible(false);
-  }
-
-  /// Keep the cursor inside the window. macOS and the web cannot confine a
-  /// cursor: there it stays free and the engine warns once (see
-  /// [`cursor_confinement_supported`](Self::cursor_confinement_supported)).
-  pub fn set_cursor_confined(&mut self, confined: bool) {
-    self.cursor().confined = Some(confined);
-  }
-
-  /// Whether [`set_cursor_confined`](Self::set_cursor_confined) can keep the
-  /// cursor in the window here (not on macOS, iOS, Android or the web), for
-  /// offering the option only where it works
-  pub fn cursor_confinement_supported(&self) -> bool {
-    crate::core::cursor::confinement_supported()
-  }
-
-  /// Lock the cursor in place for FPS-style mouse look; motion arrives as
-  /// `input.mouse_delta()`.
-  pub fn set_cursor_locked(&mut self, locked: bool) {
-    self.cursor().locked = Some(locked);
-  }
-
-  /// Use an image as the cursor; the hotspot is the click point, in pixels
-  /// from the image's top-left. An image that is not loaded leaves the
-  /// cursor as it is.
-  pub fn set_custom_cursor(&mut self, image: &Handle<Image>, hotspot_x: u16, hotspot_y: u16) {
-    let Some(images) = self.world.get_resource::<Assets<Image>>() else {
-      return;
-    };
-    let (Some(shown), Some(version)) = (images.get(image), images.version(image)) else {
-      return;
-    };
-    let id = image.id();
-    let data = CustomCursorData {
-      rgba: shown.data().to_vec(),
-      width: shown.width() as u16,
-      height: shown.height() as u16,
-      hotspot_x,
-      hotspot_y,
-      // A changed or reloaded image is another cursor
-      id: format!("image-{}v{}-{version}", id.index(), id.generation()),
-    };
-    self.cursor().custom_cursor = Some(data);
-  }
-
-  /// Use an image as the cursor with the hotspot at its centre.
-  pub fn set_custom_cursor_centered(&mut self, image: &Handle<Image>) {
-    let Some(size) = self.assets().get(image).map(|i| (i.width(), i.height())) else {
-      return;
-    };
-    let hotspot_x = (size.0 / 2) as u16;
-    let hotspot_y = (size.1 / 2) as u16;
-    self.set_custom_cursor(image, hotspot_x, hotspot_y);
   }
 }

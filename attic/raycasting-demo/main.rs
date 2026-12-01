@@ -249,7 +249,7 @@ impl DemoPage for RaycastPage {
     ctx.enable_raycast();
 
     // Lock cursor for FPS-style mouse look
-    ctx.set_cursor_locked(true);
+    ctx.cursor().set_locked(true);
 
     // Spawn camera entity
     let camera_entity = ctx.world.spawn((

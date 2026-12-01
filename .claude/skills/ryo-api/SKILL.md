@@ -429,14 +429,14 @@ pub struct SceneContext<'a> {
 | `ui_theme(&mut self) -> Mut<'_, UiTheme>` | the UI theme (`get`, `set`, `modify`), from the next frame (see [UI](#ui)) |
 | `follow_ui_theme(&mut self, theme: Handle<Theme>)` | follow a theme asset: used at once if loaded (else when it lands), and again whenever it changes; a `modify` after it lasts until the asset next changes |
 | `nodes(&mut self) -> NodesView<'_>` | this scene's retained UI nodes: spawn trees (in code or from UI files), find nodes, set bindings, drive lists, read events (see [Node trees](#node-trees)); it borrows the context, so take it for each use |
-| `window(&mut self) -> Mut<'_, WindowRequest>`, `cursor(&mut self) -> Mut<'_, CursorRequest>` | the UI scale and cursor requests, applied after the frame (the window's size and display mode are `settings()`) |
+| `window(&mut self) -> Mut<'_, WindowRequest>` | the UI scale request, applied after the frame (the window's size and display mode are `settings()`) |
+| `cursor(&mut self) -> CursorView<'_>` | the mouse cursor: style, visibility, confinement, lock and custom image, applied after the frame (see [Window and cursor](#window-and-cursor)); it borrows the context, so take it for each use |
 | `console(&mut self) -> ConsoleScope<'_>` | scene-scoped console handlers |
 | `spawn_child(&mut self, parent: Entity, bundle: impl Bundle) -> Entity` | |
 | `skip_interpolation(&mut self, entity: Entity)` | |
 | `screen_size() -> (f32, f32)`, `screen_width()`, `screen_height()` | screen space: the window in logical pixels, or the pixel-art target |
 | `scale_factor() -> f64`, `display_mode() -> DisplayMode` | from `WindowInfo` |
 | `request_ui_scale(Option<f32>)` | the UI scale, render pixels per UI unit (`None`: automatic), applied after the frame |
-| `set_cursor(CursorStyle)`, `set_cursor_visible(bool)`, `show_cursor()`, `hide_cursor()`, `set_cursor_confined(bool)` (not on macOS or the web: the cursor stays free, warned once), `cursor_confinement_supported() -> bool`, `set_cursor_locked(bool)`, `set_custom_cursor(&Handle<Image>, hot_x: u16, hot_y: u16)`, `set_custom_cursor_centered(&Handle<Image>)` (an image not loaded leaves the cursor as it is) | cursor |
 
 Helpers that return `Mut<..>` borrow the context: chain one call (`ctx.effects().set_bloom(0.6)`) or bind `let mut fx = ctx.effects();` for several.
 
@@ -991,7 +991,18 @@ One registry for every asset type. `AssetServer` (a resource; systems take `Res<
 
 - `WindowRequest { pub ui_scale: Option<Option<f32>> }` (resource, `ctx.window()`; its window size and display mode are the engine's, set from `Settings`): `new()`, `has_changes()`, `clear()`. Prefer `ctx.request_ui_scale`. The window's size and display mode are the player's settings: `ctx.settings().set_window_size(w, h)`, `set_display_mode(mode)`.
 - `WindowInfo { scale_factor: f64, display_mode: DisplayMode }` (resource kept current by the engine).
-- `CursorRequest { cursor, custom_cursor, visible, confined, locked }` (resource, `ctx.cursor()`): `has_changes()`. Prefer the `ctx.set_cursor*` helpers. The cursor you set (`ctx.set_cursor`, `ctx.set_custom_cursor`) stays until you set another; the engine shows it except over the developer console, where the console's cursor shows, and gives it back the frame the pointer leaves.
+- `CursorView<'a>` (`ctx.cursor()`; holds the context's world mutably, so take it for each use):
+
+| Method | Does |
+|---|---|
+| `set(CursorStyle)` | the system cursor style |
+| `set_visible(bool)` | show or hide the cursor |
+| `set_confined(bool)` | keep the cursor inside the window (not on macOS or the web: the cursor stays free, warned once) |
+| `confinement_supported(&self) -> bool` | whether `set_confined` works here, to offer the option only where it does |
+| `set_locked(bool)` | lock the cursor in place for mouse look; motion arrives as `input.mouse_delta()` |
+| `set_custom(&Handle<Image>, hot_x: u16, hot_y: u16)`, `set_custom_centered(&Handle<Image>)` | an image as the cursor, with its hotspot given or at its centre (an image not loaded leaves the cursor as it is) |
+
+- `CursorRequest { cursor, custom_cursor, visible, confined, locked }` (resource the view writes: a system can write it directly): `has_changes()`. Prefer `ctx.cursor()`. The cursor you set (`ctx.cursor().set`, `ctx.cursor().set_custom`) stays until you set another; the engine shows it except over the developer console, where the console's cursor shows, and gives it back the frame the pointer leaves.
 - `enum CursorStyle { Default, Text, Crosshair, Pointer, ResizeHorizontal, ResizeVertical, ResizeNeSw, ResizeNwSe, Move, NotAllowed, Grab, Grabbing, Wait, Progress, Help, Cell, ZoomIn, ZoomOut }`.
 
 ---
