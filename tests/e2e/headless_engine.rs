@@ -818,6 +818,54 @@ fn a_click_during_a_fade_starts_no_second_switch() {
   assert_eq!(entered.get(), 1, "the first click's switch, not a second");
 }
 
+/// Starts a fade on its first UI call and quits from its fifth, while the
+/// fade still runs; counts the quits it returned
+struct QuitsDuringFade {
+  calls: u32,
+  quits: std::rc::Rc<std::cell::Cell<u32>>,
+  entered: std::rc::Rc<std::cell::Cell<u32>>,
+}
+
+impl Scene for QuitsDuringFade {
+  fn ui(&mut self, _ui: &mut UiContext, _ctx: &mut SceneContext) -> SceneAction {
+    self.calls += 1;
+    match self.calls {
+      1 => SceneAction::SwitchWith(
+        Box::new(Entered {
+          click: 1,
+          entered: self.entered.clone(),
+        }),
+        Transition::fade(std::time::Duration::from_millis(300)),
+      ),
+      5.. => {
+        self.quits.set(self.quits.get() + 1);
+        SceneAction::Quit
+      }
+      _ => SceneAction::Continue,
+    }
+  }
+}
+
+#[test]
+fn a_quit_from_ui_during_a_fade_ends_the_run_once() {
+  let quits = std::rc::Rc::new(std::cell::Cell::new(0));
+  let entered = std::rc::Rc::new(std::cell::Cell::new(0));
+  let Some(mut engine) = engine(QuitsDuringFade {
+    calls: 0,
+    quits: quits.clone(),
+    entered: entered.clone(),
+  }) else {
+    return;
+  };
+  // The fade starts on the first frame and runs 18 frames out
+  assert_eq!(engine.step_frames(4).unwrap(), StepOutcome::Running);
+  assert_eq!(engine.step().unwrap(), StepOutcome::Quit);
+  assert_eq!(quits.get(), 1, "the run ended at the first quit");
+  assert_eq!(engine.step().unwrap(), StepOutcome::Quit);
+  assert_eq!(quits.get(), 1);
+  assert_eq!(entered.get(), 0, "the fade never finished");
+}
+
 #[test]
 fn ui_focus_can_be_read_and_set_headlessly() {
   struct Menu;

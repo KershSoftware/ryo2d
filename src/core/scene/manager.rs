@@ -435,6 +435,7 @@ impl SceneManager {
   /// The UI pass, the scenes' update and the console apply their actions
   /// through this.
   pub(crate) fn apply(&mut self, action: SceneAction, world: &mut World) -> Applied {
+    // The one place a change during a transition is dropped
     if self.is_transitioning() && !matches!(action, SceneAction::Continue | SceneAction::Quit) {
       return Applied::Waiting;
     }
@@ -595,9 +596,9 @@ impl SceneManager {
   }
 
   /// Run `Scene::ui` for the visible scenes, bottom-up. Returns the top
-  /// scene's action, except a scene change while a transition runs: the
-  /// UI still draws during a fade, and a second click there would restart
-  /// the transition with a new change, so only `Quit` gets through.
+  /// scene's action. The UI still draws during a fade, where a second click
+  /// would restart the transition with a new change: `apply`
+  /// drops it (`Applied::Waiting`), so only `Quit` gets through.
   pub fn ui_pass(&mut self, world: &mut World, ui: &mut UiContext) -> SceneAction {
     if self.scenes.is_empty() {
       return SceneAction::Continue;
@@ -633,9 +634,6 @@ impl SceneManager {
       } else {
         slot.warn_if_dropped(&result, "ui");
       }
-    }
-    if self.is_transitioning() && !matches!(action, SceneAction::Continue | SceneAction::Quit) {
-      return SceneAction::Continue;
     }
     action
   }
