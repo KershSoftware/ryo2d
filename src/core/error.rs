@@ -34,6 +34,10 @@ pub enum EngineError {
   /// The project's Ryo.toml could not be used
   #[error(transparent)]
   Project(#[from] crate::core::config::ProjectError),
+
+  /// A resource the engine put in the world is gone: a game removed it
+  #[error("the engine's resource `{0}` is missing: a game removed it")]
+  MissingResource(&'static str),
 }
 
 impl std::fmt::Debug for EngineError {

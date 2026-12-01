@@ -3859,6 +3859,44 @@ mod failures {
     assert!(resolved.memory_saves.is_none());
     assert_eq!(resolved.hot_reload, cfg!(debug_assertions));
   }
+
+  #[test]
+  fn removing_an_engine_resource_ends_the_run_with_its_name() {
+    use crate::core::testing::HeadlessEngine;
+    use frame::{ENGINE_RESOURCES, missing_engine_resource};
+
+    for resource in ENGINE_RESOURCES {
+      let Some(mut headless) = HeadlessEngine::new_or_skip(builder()) else {
+        return;
+      };
+      headless.step().unwrap();
+      let engine = headless.engine_mut();
+      (resource.remove)(&mut engine.world);
+      assert_eq!(missing_engine_resource(&engine.world), Some(resource.name));
+      let outcome = engine.frame(Some(std::time::Duration::from_millis(16)));
+      assert!(
+        matches!(outcome, FrameOutcome::Failed),
+        "{}: {outcome:?}",
+        resource.name
+      );
+      assert!(engine.ends_run(outcome));
+      match engine.finish_run() {
+        Err(EngineError::MissingResource(name)) => assert_eq!(name, resource.name),
+        other => panic!("{}: {other:?}", resource.name),
+      }
+    }
+  }
+
+  #[test]
+  fn every_resource_the_check_names_is_one_the_engine_inserts() {
+    use crate::core::testing::HeadlessEngine;
+
+    let Some(mut headless) = HeadlessEngine::new_or_skip(builder()) else {
+      return;
+    };
+    headless.step().unwrap();
+    assert_eq!(frame::missing_engine_resource(headless.world()), None);
+  }
 }
 
 #[test]

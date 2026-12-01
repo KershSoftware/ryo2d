@@ -2,6 +2,7 @@
 
 use crate::core::capture::CaptureError;
 use crate::core::config::ProjectError;
+use crate::core::error::EngineError;
 use crate::core::graphics::GpuError;
 
 /// Errors from running the engine headless (`ryo2d::testing`)
@@ -38,4 +39,8 @@ pub enum HeadlessError {
   /// The project's Ryo.toml could not be used
   #[error(transparent)]
   Project(#[from] ProjectError),
+
+  /// The run failed: a frame found one of the engine's resources missing
+  #[error(transparent)]
+  Engine(#[from] EngineError),
 }

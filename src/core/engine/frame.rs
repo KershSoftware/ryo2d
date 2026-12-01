@@ -20,6 +20,7 @@ use crate::core::diagnostics::FrameCost;
 use crate::core::ecs::kernel::Messages;
 use crate::core::ecs::kernel::{CheckChangeTicks, DetectChanges};
 use crate::core::ecs::{On, Res, ResMut, Resource, World};
+use crate::core::error::EngineError;
 use crate::core::input::{Binding, Input, InputEvent, PlayerEvent, PlayerJoined, PlayerPadLost};
 use crate::core::messages::update_messages;
 use crate::core::scene::{Applied, SceneAction};
@@ -60,6 +61,71 @@ pub(crate) struct UiPassLog {
 #[derive(Resource)]
 pub(crate) struct PendingDelta(pub(crate) Option<Duration>);
 
+/// One of the engine's own resources: the frame, the scene context or an
+/// engine system reads it in a way that panics when it is gone
+pub(crate) struct EngineResource {
+  /// What a game author would type: the type's short name
+  pub(crate) name: &'static str,
+  present: fn(&World) -> bool,
+  /// Takes it out of the world, as a game would
+  #[cfg(test)]
+  pub(crate) remove: fn(&mut World),
+}
+
+const fn resource<R: Resource>(name: &'static str) -> EngineResource {
+  EngineResource {
+    name,
+    present: World::contains_resource::<R>,
+    #[cfg(test)]
+    remove: |world| {
+      world.remove_resource::<R>();
+    },
+  }
+}
+
+/// Every resource the engine puts in the world and reads as always there,
+/// checked at the start of each frame (`missing_engine_resource`). Each is
+/// inserted by `Engine::new`, before any frame can run.
+pub(crate) const ENGINE_RESOURCES: &[EngineResource] = &[
+  resource::<Time>("Time"),
+  resource::<Input>("Input"),
+  resource::<crate::core::render::DebugDraw>("DebugDraw"),
+  resource::<EffectsManager>("EffectsManager"),
+  resource::<crate::core::lighting::LightingSettings>("LightingSettings"),
+  resource::<crate::core::render::Look>("Look"),
+  resource::<crate::core::render::RenderPipeline>("RenderPipeline"),
+  resource::<UiTheme>("UiTheme"),
+  resource::<WindowRequest>("WindowRequest"),
+  resource::<WindowInfo>("WindowInfo"),
+  resource::<crate::core::cursor::CursorRequest>("CursorRequest"),
+  resource::<crate::core::physics::Physics>("Physics"),
+  resource::<crate::core::physics::PhysicsConfig>("PhysicsConfig"),
+  resource::<crate::core::scene::PhysicsPaused>("PhysicsPaused"),
+  resource::<crate::core::lighting::OccluderIndex>("OccluderIndex"),
+  resource::<PendingTickCheck>("PendingTickCheck"),
+  resource::<Settings>("Settings"),
+  resource::<crate::core::text::Fonts>("Fonts"),
+  resource::<crate::core::asset::AssetServer>("AssetServer"),
+  // A non-send resource the game cannot name: `with_host` takes it
+  EngineResource {
+    name: "scene stack",
+    present: World::contains_non_send::<SceneHost>,
+    #[cfg(test)]
+    remove: |world| {
+      world.remove_non_send::<SceneHost>();
+    },
+  },
+];
+
+/// The first of the engine's own resources that is not in the world. It
+/// allocates nothing: it runs every frame.
+pub(crate) fn missing_engine_resource(world: &World) -> Option<&'static str> {
+  ENGINE_RESOURCES
+    .iter()
+    .find(|resource| !(resource.present)(world))
+    .map(|resource| resource.name)
+}
+
 impl Engine {
   /// One frame. `real_delta` of `None` means wall clock.
   ///
@@ -76,6 +142,12 @@ impl Engine {
   }
 
   fn frame_in_scope(&mut self, real_delta: Option<Duration>) -> FrameOutcome {
+    // Before anything reads one: a resource a game removed ends the run here,
+    // naming it, rather than panicking wherever the engine reads it
+    if let Some(name) = missing_engine_resource(&self.world) {
+      self.fail(EngineError::MissingResource(name));
+      return FrameOutcome::Failed;
+    }
     if let Some(error) = self.renderer.as_ref().and_then(|r| r.take_fault()) {
       return FrameOutcome::Fatal(error);
     }
@@ -282,6 +354,10 @@ impl Engine {
   /// further frame). True if a motor was running.
   pub(crate) fn stop_every_rumble(&mut self) -> bool {
     let playing = self.rumble.playing();
+    // On exit from a run a missing resource ended (`missing_engine_resource`)
+    if !self.world.contains_resource::<Input>() || !self.world.contains_resource::<Time>() {
+      return playing;
+    }
     self.world.resource_mut::<Input>().stop_all_rumble();
     self.apply_rumble();
     playing

@@ -468,6 +468,8 @@ pub(crate) enum FrameOutcome {
   Quit,
   /// Rendering failed fatally
   Fatal(crate::core::graphics::GpuError),
+  /// The frame could not run; the reason was kept with `Engine::fail`
+  Failed,
 }
 
 /// `RYO_CAPTURE_*` and `RYO_INPUT` from the environment, warnings reported;
@@ -1119,11 +1121,17 @@ impl Engine {
     self.exit_error = Some(error);
   }
 
+  /// Whether a failure has been kept: the run is ending
+  pub(crate) fn has_failed(&self) -> bool {
+    self.exit_error.is_some()
+  }
+
   /// Whether `outcome` ends the run; a fatal one is kept with [`fail`](Self::fail)
+  /// (a failed one was kept by the frame)
   pub(crate) fn ends_run(&mut self, outcome: FrameOutcome) -> bool {
     match outcome {
       FrameOutcome::Presented | FrameOutcome::Skipped => false,
-      FrameOutcome::Quit => true,
+      FrameOutcome::Quit | FrameOutcome::Failed => true,
       FrameOutcome::Fatal(error) => {
         self.fail(error.into());
         true
@@ -1230,7 +1238,10 @@ impl Engine {
     loop {
       let started = std::time::Instant::now();
       let outcome = self.frame(Some(dt));
-      self.apply_headless_requests();
+      // The requests read the resources a failed frame found missing
+      if !matches!(outcome, FrameOutcome::Failed) {
+        self.apply_headless_requests();
+      }
       let reports = self.capture.poll_writes();
       self.report_captures(reports);
       if self.ends_run(outcome) || self.capture.exit_requested() {

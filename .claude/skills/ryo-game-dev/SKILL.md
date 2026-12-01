@@ -250,6 +250,8 @@ ctx.world.get_resource_or_init::<Score>().0 += 1;
 
 Resources outlive scene changes (`SceneCleanup::WORLD` despawns entities, not resources): use them for state shared across scenes. Systems use `Res<Score>` / `ResMut<Score>`.
 
+The engine keeps its own state in resources too (`Time`, `Input`, `Look`, `UiTheme`, `Physics`, `Settings` and others): never remove them. A frame that starts without one ends the run, and `run` returns `EngineError::MissingResource` naming it (`HeadlessEngine::step` gives it as `HeadlessError::Engine`). One removed during a frame is read later in that frame (the draw, the clock), or through the context in the same callback, and that read still panics.
+
 ## Messages
 
 <!-- self: score: u32 -->

@@ -874,6 +874,11 @@ impl ApplicationHandler<EngineEvent> for Engine {
     if self.dev_window_event(window_id, &event) {
       return;
     }
+    // A failed run is exiting: its events would read resources a failed
+    // frame found missing, and no frame runs after it
+    if self.has_failed() {
+      return;
+    }
 
     // The web opens its audio at the player's first gesture: browsers start
     // a page's sound only inside one (elsewhere it opened at start)
@@ -1042,6 +1047,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
   ) {
     // While the cursor is locked, raw mouse motion is the mouse delta
     if self.cursor_locked
+      && !self.has_failed()
       && let winit::event::DeviceEvent::MouseMotion { delta } = event
     {
       self
@@ -1089,6 +1095,11 @@ impl ApplicationHandler<EngineEvent> for Engine {
     } else {
       winit::event_loop::ControlFlow::Poll
     });
+    // A failed run is exiting: no requests to apply (they read resources a
+    // failed frame found missing) and no frame to ask for
+    if self.has_failed() {
+      return;
+    }
 
     #[cfg(not(target_arch = "wasm32"))]
     crate::core::logging::tick_log_file();

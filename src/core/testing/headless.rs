@@ -206,19 +206,22 @@ impl HeadlessEngine {
       crate::core::ui::nodes::set_spot_check(self.engine.world_mut(), on);
     }
     let outcome = self.engine.frame(Some(real));
-    self.engine.apply_headless_requests();
-    for key in self.pending_releases.drain(..) {
-      self.engine.input_mut().queue(InputEvent::Key {
-        key,
-        pressed: false,
-      });
-    }
-    for (pad, button) in self.pending_pad_releases.drain(..) {
-      self.engine.input_mut().queue(InputEvent::VirtualPadButton {
-        pad,
-        button,
-        pressed: false,
-      });
+    // The requests and releases read the resources a failed frame found missing
+    if !matches!(outcome, FrameOutcome::Failed) {
+      self.engine.apply_headless_requests();
+      for key in self.pending_releases.drain(..) {
+        self.engine.input_mut().queue(InputEvent::Key {
+          key,
+          pressed: false,
+        });
+      }
+      for (pad, button) in self.pending_pad_releases.drain(..) {
+        self.engine.input_mut().queue(InputEvent::VirtualPadButton {
+          pad,
+          button,
+          pressed: false,
+        });
+      }
     }
     match outcome {
       FrameOutcome::Presented => {
@@ -231,6 +234,11 @@ impl HeadlessEngine {
         Ok(StepOutcome::Quit)
       }
       FrameOutcome::Fatal(error) => Err(HeadlessError::Gpu(error)),
+      // The frame kept its reason with `fail`
+      FrameOutcome::Failed => {
+        self.engine.finish_run()?;
+        Ok(StepOutcome::Quit)
+      }
     }
   }
 
@@ -1097,6 +1105,7 @@ impl HeadlessLogFeed {
 mod tests {
   use super::*;
   use crate::core::config::ProjectError;
+  use crate::core::error::EngineError;
   use crate::core::scene::{Scene, SceneAction, SceneContext};
 
   struct EmptyScene;
@@ -1121,6 +1130,30 @@ mod tests {
     assert!(matches!(
       result,
       Err(HeadlessError::Project(ProjectError::Read { .. }))
+    ));
+  }
+
+  #[test]
+  fn a_headless_step_reports_a_missing_engine_resource() {
+    let Some(mut engine) = HeadlessEngine::new_or_skip(
+      EngineBuilder::new()
+        .resolution(64, 64)
+        .start_scene(EmptyScene),
+    ) else {
+      return;
+    };
+    engine.step().unwrap();
+    engine
+      .world_mut()
+      .remove_resource::<crate::core::render::Look>();
+    assert!(matches!(
+      engine.step(),
+      Err(HeadlessError::Engine(EngineError::MissingResource("Look")))
+    ));
+    // The frame does not run again: the next step reports the same
+    assert!(matches!(
+      engine.step(),
+      Err(HeadlessError::Engine(EngineError::MissingResource("Look")))
     ));
   }
 }
