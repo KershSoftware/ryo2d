@@ -590,6 +590,45 @@ mod tests {
 
   impl Scene for TestScene {}
 
+  /// A scope whose `enter` answers `N`, so each one registered is known
+  fn numbered<const N: u64>() -> SceneScope {
+    SceneScope {
+      enter: |_, _| Some(N),
+      leave: |_, _| {},
+      hold: |_, _| {},
+      release: |_, _| {},
+    }
+  }
+
+  #[test]
+  fn a_scope_past_the_most_is_not_registered_and_logs_an_error() {
+    let log = crate::core::testing::capture_log();
+    let mut scopes = SceneScopes::default();
+    for scope in [
+      numbered::<0>(),
+      numbered::<1>(),
+      numbered::<2>(),
+      numbered::<3>(),
+      numbered::<4>(),
+      numbered::<5>(),
+      numbered::<6>(),
+      numbered::<7>(),
+    ] {
+      scopes.register(scope);
+    }
+    assert_eq!(log.count(log::Level::Error), 0, "eight fit");
+    scopes.register(numbered::<8>());
+
+    let mut world = World::new();
+    let entered: Vec<_> = scopes
+      .scopes()
+      .map(|(_, scope)| (scope.enter)(&mut world, 1))
+      .collect();
+    assert_eq!(entered, (0..8).map(Some).collect::<Vec<_>>());
+    assert_eq!(log.count(log::Level::Error), 1);
+    assert_eq!(log.containing("more than 8 scene scopes registered"), 1);
+  }
+
   #[test]
   fn scene_action_default() {
     let action: SceneAction = Default::default();

@@ -276,19 +276,123 @@ mod tests {
 
   #[test]
   fn defaults_apply_when_no_layer_sets_anything() {
-    let s = resolve_settings(&ProjectLayer::default(), &BuilderOverrides::default());
-    assert_eq!(s.title, "Ryo2D");
-    assert_eq!(s.resolution, (1280, 720));
-    assert_eq!(s.display_mode, DisplayMode::Windowed);
-    assert!(s.vsync);
+    // Every field named, so an entry added to the table is added here; each
+    // default is a value, not `ResolvedSettings::defaults()` read back. The
+    // debug switches' defaults follow the build's tools, so they are
+    // `DebugConfig::default()`'s
+    let debug = DebugConfig::default();
+    let ResolvedSettings {
+      title,
+      resolution,
+      pixel_art,
+      display_mode,
+      vsync,
+      shadow_quality,
+      master_volume,
+      music_volume,
+      sfx_volume,
+      ui_volume,
+      voice_volume,
+      ambience_volume,
+      audio_buffer_frames,
+      show_fps,
+      background_fps,
+      background_rendering,
+      target_fps,
+      fixed_hz,
+      resizable,
+      ui_scale,
+      ui_resolution,
+      particle_budget,
+      show_colliders,
+      show_velocities,
+      show_origins,
+      show_frame_timing,
+      disable_debug_keys,
+      enable_profiler,
+      logger_window,
+      dev_window_keys,
+      dev_console,
+      ui_cache,
+      ui_fragments,
+      ui_retain,
+      icon,
+      tiled_project,
+      resolution_set,
+      window_size,
+    } = resolve_settings(&ProjectLayer::default(), &BuilderOverrides::default());
+
+    assert_eq!(title, "Ryo2D");
+    assert_eq!(resolution, (1280, 720));
+    assert!(!pixel_art);
+    assert_eq!(display_mode, DisplayMode::Windowed);
+    assert!(vsync);
+    assert_eq!(shadow_quality, ShadowQuality::High);
     assert_eq!(
-      (s.master_volume, s.music_volume, s.sfx_volume),
-      (1.0, 1.0, 1.0)
+      [
+        master_volume,
+        music_volume,
+        sfx_volume,
+        ui_volume,
+        voice_volume,
+        ambience_volume
+      ],
+      [1.0; 6]
     );
-    assert!(!s.disable_debug_keys);
-    assert_eq!((s.background_fps, s.background_rendering), (0, true));
-    assert_eq!(s.icon, None);
+    assert_eq!(audio_buffer_frames, None);
+    assert_eq!(show_fps, debug.show_fps);
+    assert_eq!(background_fps, 0);
+    assert!(background_rendering);
+    assert_eq!(target_fps, 60);
+    assert_eq!(fixed_hz, 60);
+    assert!(resizable);
+    assert_eq!(ui_scale, None);
+    assert_eq!(ui_resolution, UiResolution::Render);
+    assert_eq!(particle_budget, 20_000);
+    assert_eq!(show_colliders, debug.show_colliders);
+    assert_eq!(show_velocities, debug.show_velocities);
+    assert_eq!(show_origins, debug.show_origins);
+    assert_eq!(show_frame_timing, debug.show_frame_timing);
+    assert!(!disable_debug_keys);
+    assert_eq!(enable_profiler, debug.enable_profiler);
+    assert_eq!(logger_window, debug.logger_window);
+    assert_eq!(dev_window_keys, debug.dev_window_keys);
+    assert_eq!(dev_console, debug.dev_console);
+    assert_eq!(ui_cache, debug.ui_cache);
+    assert_eq!(ui_fragments, debug.ui_fragments);
+    assert_eq!(ui_retain, debug.ui_retain);
+    assert_eq!(icon, None);
+    assert_eq!(tiled_project, None);
+    assert!(!resolution_set);
+    assert_eq!(window_size, None);
+  }
+
+  #[test]
+  fn the_file_s_empty_tiled_path_and_a_zero_frame_buffer_are_none_and_the_builder_s_empty_path_stays()
+   {
+    // An empty Tiled project path from the project file is none
+    let (s, _) = resolve_text("[tilemap]\ntiled_project = \"\"\n");
     assert_eq!(s.tiled_project, None);
+    // The builder's empty path is kept as given
+    let s = resolve_settings(
+      &ProjectLayer::default(),
+      &BuilderOverrides {
+        tiled_project: Some(String::new()),
+        ..BuilderOverrides::default()
+      },
+    );
+    assert_eq!(s.tiled_project.as_deref(), Some(""));
+    // A buffer of 0 frames is none, from either layer
+    let (s, _) = resolve_text("[system]\naudio_buffer_frames = 0\n");
+    assert_eq!(s.audio_buffer_frames, None);
+    let s = resolve_settings(
+      &ProjectLayer::default(),
+      &BuilderOverrides {
+        audio_buffer_frames: Some(0),
+        ..BuilderOverrides::default()
+      },
+    );
+    assert_eq!(s.audio_buffer_frames, None);
   }
 
   #[test]

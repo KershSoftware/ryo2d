@@ -1718,6 +1718,53 @@ fn window_info_holds_the_ui_scale_in_effect() {
   );
 }
 
+#[test]
+fn an_automatic_ui_scale_follows_a_scale_factor_change() {
+  use crate::core::testing::HeadlessEngine;
+
+  // Resolution independent: screen space is the window's logical pixels,
+  // so the same physical window at twice the factor has half as many
+  let at = |scale_factor: f64| {
+    HeadlessEngine::new_or_skip_with_scale_factor(
+      EngineBuilder::new().start_scene(EmptyScene),
+      scale_factor,
+    )
+  };
+  let ui_scale = |engine: &HeadlessEngine| engine.world().resource::<WindowInfo>().ui_scale();
+  let Some(mut moved) = at(1.0) else {
+    return;
+  };
+  let Some(built_at_two) = at(2.0) else {
+    return;
+  };
+  assert_eq!(ui_scale(&moved), 1.0);
+
+  moved.engine_mut().set_scale_factor(2.0);
+  assert_eq!(ui_scale(&moved), ui_scale(&built_at_two));
+  assert_eq!(
+    ui_scale(&moved),
+    2.0,
+    "a render pixel for each physical one"
+  );
+}
+
+#[test]
+fn before_the_gpu_is_up_the_ui_scale_is_the_first_ui_space_s() {
+  // No renderer: the UI space `Engine::new` begins with, the configured
+  // resolution at scale factor 1
+  let ui_scale = |builder: EngineBuilder| {
+    builder
+      .resolution(320, 200)
+      .start_scene(EmptyScene)
+      .build_headless()
+      .world
+      .resource::<WindowInfo>()
+      .ui_scale()
+  };
+  assert_eq!(ui_scale(EngineBuilder::new()), 1.0, "automatic");
+  assert_eq!(ui_scale(EngineBuilder::new().ui_scale(3.0)), 3.0);
+}
+
 /// Reads the screen's facts and asks for a UI scale in its update
 type ScreenFacts = (glam::Vec2, f64, DisplayMode, f32);
 
@@ -1758,15 +1805,15 @@ fn the_screen_view_reads_the_window_s_facts_and_asks_for_a_ui_scale() {
     return;
   };
   engine.step().unwrap();
-  let in_effect = engine.world().resource::<WindowInfo>().ui_scale();
   let last = *seen.lock().unwrap().last().unwrap();
+  // Automatic: a render pixel for each screen unit of the pixel-art target
   assert_eq!(
     last,
     (
       glam::Vec2::new(320.0, 180.0),
       2.0,
       DisplayMode::Windowed,
-      in_effect
+      1.0
     )
   );
 
@@ -2852,23 +2899,29 @@ mod console {
       e.applied_settings.values.show_fps,
       "applied with the switch, so not applied again"
     );
+    // Applying the settings again leaves the overlay mode as it is
     e.apply_settings();
     assert_eq!(e.overlay_mode, OverlayMode::FpsOnly);
   }
 
   #[test]
   fn a_function_key_and_the_console_change_the_same_switch() {
-    let mut e = plain();
+    let mut e = EngineBuilder::new()
+      .resolution(320, 240)
+      .show_colliders(true)
+      .start_scene(EmptyScene)
+      .build_headless();
     e.debug_keys_enabled = true;
-    let built = e.config.debug.show_colliders;
-    assert!(!e.debug.show_colliders);
+    assert!(e.debug.show_colliders, "the build's");
     tap(&mut e, KeyCode::F2);
-    assert!(e.debug.show_colliders, "F2 turns the colliders on");
+    assert!(!e.debug.show_colliders, "F2 turns the colliders off");
     e.run_console_line("debug:colliders");
-    assert!(!e.debug.show_colliders, "the console turns them off");
-    assert_eq!(
-      e.config.debug.show_colliders, built,
-      "what the build resolved"
+    assert!(e.debug.show_colliders, "the console turns them on");
+    tap(&mut e, KeyCode::F2);
+    assert!(!e.debug.show_colliders, "and F2 off again");
+    assert!(
+      e.config.debug.show_colliders,
+      "the build's config is what the build resolved"
     );
   }
 
@@ -3977,6 +4030,22 @@ mod failures {
       return;
     };
     assert_eq!(missing_after_step(&mut headless), "Physics");
+  }
+
+  #[test]
+  fn a_resource_removed_in_the_pre_update_phase_ends_the_run_before_the_ui_pass() {
+    use crate::core::testing::HeadlessEngine;
+
+    // The UI pass reads `UiTheme`
+    let Some(mut headless) = HeadlessEngine::new_or_skip(builder().add_systems(
+      Phase::PreUpdate,
+      |world: &mut World| {
+        world.remove_resource::<crate::core::ui::UiTheme>();
+      },
+    )) else {
+      return;
+    };
+    assert_eq!(missing_after_step(&mut headless), "UiTheme");
   }
 
   #[test]

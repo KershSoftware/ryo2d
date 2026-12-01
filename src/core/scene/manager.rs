@@ -3273,7 +3273,11 @@ mod tests {
     );
     assert_eq!(m.apply(SceneAction::Pop, &mut world), Applied::Done);
     assert!(!paused(&world));
+    // `Continue` syncs the pauses too: put out of step by hand, they are
+    // back in step after it
+    world.resource_mut::<PhysicsPaused>().0 = true;
     assert_eq!(m.apply(SceneAction::Continue, &mut world), Applied::Done);
+    assert!(!paused(&world), "Continue put the pause back in step");
     assert_eq!(m.apply(SceneAction::Quit, &mut world), Applied::Quit);
     assert_eq!(m.len(), 1, "a quit leaves the stack as it was");
     assert_eq!(
@@ -3287,6 +3291,7 @@ mod tests {
   fn an_action_applied_during_a_transition_waits_unless_it_quits() {
     let log: Shared = Arc::default();
     let mut world = world();
+    world.resource_mut::<SceneScopes>().register(test_scope());
     let mut m = SceneManager::with_scene(rec(&log, "a"));
     m.enter_initial(&mut world);
     let fade = Transition::fade(Duration::from_millis(50));
@@ -3295,11 +3300,23 @@ mod tests {
       Applied::Done
     );
     assert!(m.is_transitioning());
+    // Out of step by hand, so a sync would show
+    world.resource_mut::<PhysicsPaused>().0 = true;
+    take_events(&mut world);
     assert_eq!(
       m.apply(SceneAction::Switch(rec(&log, "c")), &mut world),
       Applied::Waiting
     );
     assert_eq!(m.top_scope(), Some(1), "the change was dropped");
+    assert!(
+      world.resource::<PhysicsPaused>().0,
+      "nothing synced the pause"
+    );
+    assert_eq!(
+      take_events(&mut world),
+      Vec::<String>::new(),
+      "no scope was entered or told of holds"
+    );
     assert!(m.is_transitioning(), "the fade runs on");
     assert_eq!(m.apply(SceneAction::Quit, &mut world), Applied::Quit);
   }
@@ -3425,6 +3442,50 @@ mod tests {
       "b entered in its scope"
     );
     assert_eq!(events.last().map(String::as_str), Some("leave"));
+  }
+
+  /// Note `event` in the test scope's log
+  fn note(world: &mut World, event: &str) {
+    scope_log(world).events.push(event.into());
+  }
+
+  /// A scope that notes its entering and leaving as `A`
+  fn scope_a() -> SceneScope {
+    SceneScope {
+      enter: |world, _| {
+        note(world, "enter A");
+        None
+      },
+      leave: |world, _| note(world, "leave A"),
+      hold: |_, _| {},
+      release: |_, _| {},
+    }
+  }
+
+  /// A scope that notes its entering and leaving as `B`
+  fn scope_b() -> SceneScope {
+    SceneScope {
+      enter: |world, _| {
+        note(world, "enter B");
+        None
+      },
+      leave: |world, _| note(world, "leave B"),
+      hold: |_, _| {},
+      release: |_, _| {},
+    }
+  }
+
+  #[test]
+  fn scene_scopes_are_entered_in_the_order_registered_and_left_in_reverse() {
+    let mut world = world();
+    let mut scopes = world.resource_mut::<SceneScopes>();
+    scopes.register(scope_a());
+    scopes.register(scope_b());
+    in_scene(&mut world, 1, |world| note(world, "callback"));
+    assert_eq!(
+      take_events(&mut world),
+      ["enter A", "enter B", "callback", "leave B", "leave A"]
+    );
   }
 
   #[test]

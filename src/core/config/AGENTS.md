@@ -16,7 +16,7 @@ The project's configuration, and the types that say which of the player's saved 
 ## Configuration Precedence
 
 `EngineBuilder::resolve_in` (`engine/mod.rs`) calls `resolve::resolve_settings` (unit-tested through `resolve_settings_with`, which is pure). Lowest to highest:
-1. Engine defaults (`ResolvedSettings::defaults`)
+1. Engine defaults (`ResolvedSettings::defaults`; each pinned as a value by `defaults_apply_when_no_layer_sets_anything`)
 2. Project values - `ProjectLayer` (Project Settings, below), from the first of: `RYO_EMBED_*` values from `ryo2d build` (release); the Ryo.toml `Workspace::discover()` found on disk (dev); the game's compiled-in Ryo.toml (`ProjectFile`, below: the web, or a native run with no Ryo.toml found); none
 3. Builder calls - `BuilderOverrides`
 
@@ -39,7 +39,7 @@ Each project setting (a Ryo.toml key that becomes an engine setting) is declared
 
 `resolve_settings` is `defaults`, then `layer_project`, then `layer_builder` (`every_table_setting_is_layered_default_then_project_then_builder`: for every entry, no layer gives the default, either layer alone its value, and the builder at the default wins over the project), with these steps by hand:
 - An empty Tiled project path from the project is none (after `layer_project`); one from the builder is kept as given, `Some("")`
-- A buffer of 0 frames (`audio_buffer_frames`) is none, from either layer
+- A buffer of 0 frames (`audio_buffer_frames`) is none, from either layer (these two: `the_file_s_empty_tiled_path_and_a_zero_frame_buffer_are_none_and_the_builder_s_empty_path_stays`)
 - `resolution_set` is whether either layer set the resolution
 - `window_size` is the builder's (no table entry)
 - The project's values are treated as the builder's calls treat theirs, after `layer_project`, each change warned once a run naming the key: `fixed_hz` 0 is 1 (`EngineBuilder::fixed_hz` clamps the same way), and a `ui_scale` that is not a positive number (0, negative, NaN, infinite) is none, the automatic scale; the builder's `ui_scale` (`EngineBuilder::ui_scale(f32)`, which always sets the override; a game that wants the file's scale or the automatic one does not call it) is checked the same way after `layer_builder`, with its own warning, and an invalid one is the automatic scale over the file's (`a_project_value_is_treated_as_the_builder_call_treats_it`). A project value is checked only where the builder sets none, so a file value the builder supersedes is not warned about (`a_file_value_the_builder_supersedes_is_not_warned_about`)
