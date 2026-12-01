@@ -318,12 +318,13 @@ pub(crate) struct BuiltinFonts {
 /// scenes, `ResMut<Fonts>` in systems.
 ///
 /// The registry follows the world's font stores: a font is registered once
-/// it is in `Assets<Font>` and unregistered when it is freed. It follows
-/// right after the asset pump, at the start of each UI pass, at the start of
-/// drawing a frame and in `ctx.fonts()`, so a scene's `ctx.fonts()` sees a
-/// font it has just added, while a system or a raw read of the resource sees
-/// a font added earlier in the same frame from the next of those points. Its glyphs then leave the glyph atlas. Faces are registered in
-/// the order their fonts arrive, the built-ins first; a family's faces are
+/// it is in `Assets<Font>` and unregistered when it is freed; its glyphs then
+/// leave the glyph atlas. It follows right after the asset pump, at the start
+/// of each UI pass, at the start of drawing a frame and in `ctx.fonts()`, so
+/// a scene's `ctx.fonts()` sees a font it has just added, while a system or a
+/// raw read of the resource sees a font added earlier in the same frame from
+/// the next of those points. Faces are registered in the order their fonts
+/// arrive, the built-ins first; a family's faces are
 /// told apart by weight and slant, and at a tie the face registered first
 /// wins.
 ///

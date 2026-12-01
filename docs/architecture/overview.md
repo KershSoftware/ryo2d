@@ -461,7 +461,7 @@ The command is arguments read by clap, errors typed (`CliError`) with exit codes
 | `[release]` | logo, portable saves, save folder | build time |
 | `[env]` | game-specific values | game code |
 
-The fixed rate is not a Ryo.toml setting: set it with `EngineBuilder::fixed_hz`.
+The fixed rate is `[system] fixed_hz` in `Ryo.toml`, or `EngineBuilder::fixed_hz`, which wins.
 
 ## Coordinates
 

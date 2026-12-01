@@ -129,8 +129,9 @@ impl<'a> NodesView<'a> {
     super::update_ui(self.world, node, tree)
   }
 
-  /// A UI node's id once it has been drawn, to read its `ctx.ui().scroll_offset`
-  /// and the like; `None` before that.
+  /// A UI node's id once it has been drawn, to read its scroll offset
+  /// (`ui.scroll_offset(id)` in `Scene::ui`) and the like; `None` before
+  /// that.
   pub fn id(&self, node: Entity) -> Option<UiId> {
     self
       .world

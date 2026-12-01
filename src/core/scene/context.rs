@@ -30,9 +30,10 @@ use super::SceneSlot;
 ///
 /// `time` and `input` are the engine's resources, taken out of the world for
 /// the duration of the callback (systems see them as resources as usual).
-/// Everything else lives in `world`; the helpers below are shorthands for
-/// it, `assets()` (the asset registry) among them. The engine inserts every
-/// resource the helpers read before any scene runs.
+/// Everything else lives in `world`; the views and accessors below
+/// (`assets()`, the asset registry, among them) reach the engine's
+/// resources in it. The engine inserts every resource they read before any
+/// scene runs.
 pub struct SceneContext<'a> {
   pub world: &'a mut World,
   pub time: &'a mut Time,

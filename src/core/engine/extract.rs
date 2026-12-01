@@ -315,7 +315,9 @@ impl Engine {
       self.entity_draw_time = entity_start.elapsed();
       self.parallax = quads;
       // World text: lay out what changed, build the glyphs asked for ahead,
-      // then each camera's glyph quads (none if the game removed `Fonts`)
+      // then each camera's glyph quads. The read is tolerant: `Fonts` is one
+      // of the engine's own resources, so a missing one ends the run at the
+      // next check
       if self.world.contains_resource::<Fonts>() {
         layout_world_text(&mut self.world, &mut self.text, &self.prompts);
         let render_scale = self
@@ -490,7 +492,9 @@ impl Engine {
           icons,
           images: images_of(&self.world),
         }),
-        // A game that removed the text resources draws its UI without text
+        // A tolerant read: without `TextEffects` or `TextIcons` the UI is
+        // drawn without text, and `Fonts` is one of the engine's own
+        // resources, so a missing one ends the run at the next check
         _ => None,
       };
       // An unchanged UI keeps the UI image: none of it is built, uploaded

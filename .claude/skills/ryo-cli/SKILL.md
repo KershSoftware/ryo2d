@@ -2,7 +2,7 @@
 name: ryo-cli
 description: Using the ryo2d CLI for building, running and developing games - init, dev (and -p for the profiler), build (a release without developer tools; --dev-tools keeps them), run, export, check-ui, sheet (a skeleton's animations as a contact sheet PNG), netplay, the release bundle, RYO_LOG, frame capture and scripted headless runs (RYO_CAPTURE_*, RYO_INPUT, RYO_HEADLESS).
 metadata:
-  version: 1.8.0
+  version: 1.9.0
 ---
 
 # Ryo2D CLI Specialist
@@ -61,7 +61,7 @@ It draws a skeleton's animations headlessly as a grid and writes a PNG: one row 
 | `--once a,b` | Animations played once, not looped: no loop round first, and one more cell at their length, so a landing or a recovery shows. Give every one-shot (a jump, an attack) here |
 | `--bones` | Draws the bones overlay over the art, as `debug:skeletons` draws it (bones, joints, outlines, the constraints' marks); it works in a build without the developer tools |
 | `--cell WxH` | Each cell's size in pixels, its label strip included (default: sized to fit the poses of the whole sheet) |
-| `--hz N` | The fixed rate to step at, 1 to 1000 steps a second: give a game's own `EngineBuilder::fixed_hz` so its springs show as in that game (default: 60) |
+| `--hz N` | The fixed rate to step at, 1 to 1000 steps a second: give a game's own fixed rate (its `[system] fixed_hz` or `EngineBuilder::fixed_hz`; the sheet takes no settings from the project) so its springs show as in that game (default: 60) |
 | `--out PATH` | Where to write the PNG, its folder made if missing (default: `NAME.sheet.png` in the current folder, not beside the file, so nothing generated lands in the assets a release ships; a path inside the assets folder is written with a warning) |
 
 - **The file must be in a project's assets folder**: its images are asset paths from there. A file outside it is refused with a message, before anything is drawn.

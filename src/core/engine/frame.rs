@@ -117,9 +117,9 @@ pub(crate) const ENGINE_RESOURCES: &[EngineResource] = &[
   },
 ];
 
-/// The first of the engine's own resources that is not in the world. The
-/// frame checks at its start and after each stage game code can run in
-/// (`Engine::frame_in_scope`), so it allocates nothing.
+/// The first of the engine's own resources that is not in the world. It
+/// runs several times a frame (at the frame's start and after each stage
+/// game code can run in, `Engine::frame_in_scope`), so it allocates nothing.
 pub(crate) fn missing_engine_resource(world: &World) -> Option<&'static str> {
   ENGINE_RESOURCES
     .iter()

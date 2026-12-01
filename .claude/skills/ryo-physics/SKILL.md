@@ -17,7 +17,7 @@ An entity enters the simulation when it has a `Collider`, with or without a `Rig
 
 1. Forget what went away (despawned or removed bodies, colliders, joints) and what was disabled.
 2. Register new bodies, bring colliders and the game's `Transform` / `Velocity` edits in line, sweep every character (`CharacterController`) by its `Velocity`, make new joints.
-3. Step by the fixed timestep (`EngineBuilder::fixed_hz`, default 60 Hz). Slow motion runs fewer steps; pause and hitstop run none.
+3. Step by the fixed timestep (`[system] fixed_hz` in Ryo.toml or `EngineBuilder::fixed_hz`, default 60 Hz). Slow motion runs fewer steps; pause and hitstop run none.
 4. Write simulated bodies back into `Transform`, `Velocity` and `AngularVelocity` (ordinary component changes, so propagation and rendering see them move).
 5. Send `CollisionStarted` / `CollisionStopped` / `TriggerEntered` / `TriggerExited` / `ContactForce` / `JointBroken` messages, and update every trigger's `TriggerContents`.
 

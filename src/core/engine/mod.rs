@@ -1005,6 +1005,7 @@ impl Engine {
       store_name,
       memory_saves,
     };
+    // Given again though the struct holds it: this sets `WindowInfo`'s UI scale
     engine.set_ui_space(initial_ui_space);
     if let Some(error) = project_error {
       engine.fail(error.into());
@@ -1772,8 +1773,9 @@ impl Engine {
     self.batch = Some(batch);
     self.ui_renderer = Some(ui_renderer);
     self.lighting = Some(lighting);
-    // The renderer's mapping was made at this scale factor and size, and is
-    // made again from them
+    // The mapping is built from the config's presentation and the given
+    // scale factor at the renderer's size, whatever the renderer was built
+    // with
     self.last_window_size = mapping.physical_size();
     self.set_scale_factor(scale_factor);
 
@@ -2204,7 +2206,8 @@ impl EngineBuilder {
   }
 
   /// Insert a resource every scene and system can reach
-  /// (`ctx.world.get_resource::<T>()`, `Res<T>`). It persists across scene changes.
+  /// (`ctx.world.get_resource::<T>()`, `Res<T>`). It persists across scene
+  /// changes.
   pub fn insert_resource(mut self, value: impl Resource) -> Self {
     self
       .pending_resources

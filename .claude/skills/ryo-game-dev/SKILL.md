@@ -250,7 +250,7 @@ ctx.world.get_resource_or_init::<Score>().0 += 1;
 
 Resources outlive scene changes (`SceneCleanup::WORLD` despawns entities, not resources): use them for state shared across scenes. Systems use `Res<Score>` / `ResMut<Score>`.
 
-The engine keeps its own state in resources too (`Time`, `Input`, `Look`, `UiTheme`, `Physics`, `Settings` and others): never remove them. If a game removes one, the run ends at the end of that stage of the frame (the callback's phase, the scenes' `ui`, the draw), before the engine reads it again, and `run` returns `EngineError::MissingResource` naming it (`HeadlessEngine::step` gives it as `HeadlessError::Engine`). A read in the same stage still panics: through the context in the same callback, or an engine system later in the same phase.
+The engine keeps its own state in resources too (`Time`, `Input`, `Look`, `UiTheme`, `Physics`, `Settings` and others): never remove them. If a game removes one, the run ends at the end of that stage of the frame (the callback's phase, the scenes' `ui`, the draw), before the engine reads it again, and `run` returns `EngineError::MissingResource` naming it (`HeadlessEngine::step` gives it as `HeadlessError::Engine`). A read in the same stage still panics: through the context in the same callback, or an engine system later in the same phase. Message buffers (`Messages<T>`) are not checked: a removed one panics where it is next read.
 
 ## Messages
 
@@ -297,7 +297,7 @@ for picked in ctx.messages::<PickedUp>() {
 | `ctx.time.game` | Real delta times `speed`, capped at 250 ms of game time per frame; zero while paused or in hitstop | `set_speed(0.5)`, `pause()`, `resume()`, `is_paused()`, `hitstop(0.08)`, `elapsed()` |
 | `ctx.time.fixed` | Game time cut into constant steps | `timestep()`, `overstep_fraction()`, `step_count()` |
 
-- The step rate is `EngineBuilder::fixed_hz(hz)` (default 60). Slow motion runs fewer steps, pause and hitstop run none; `dt` never changes. Physics follows all of it.
+- The step rate is `fixed_hz = hz` under `[system]` in Ryo.toml, or `EngineBuilder::fixed_hz(hz)`, which wins (default 60). Slow motion runs fewer steps, pause and hitstop run none; `dt` never changes. Physics follows all of it.
 - While the game clock is paused or in hitstop **no `update` runs anywhere**; `ui` still runs every frame, so unpause from `ui`.
 - Audio follows the game clock: a pause holds the buses that pause with the game, and slow motion lowers the pitch of those that follow time scale (`ryo-audio`, Pause, time scale and focus). Hitstop leaves audio alone, so a hit's sound plays through the freeze. A scene that is not updated is not heard either (Scene changes, below).
 
@@ -724,7 +724,7 @@ Resolution comes from `Ryo.toml` (`[system] resolution`) or `EngineBuilder::reso
 
 Choose a resolution (fit) for most games: one fixed canvas, laid out once, filling any window. Choose pixel art for low-resolution art that must stay crisp and grid-aligned (every pixel the same size). Leave the resolution unset when screen space should be the window's own pixels (a UI that reflows, a tool).
 
-`EngineBuilder::window_size(w, h)` sets the window's initial size and `resizable(bool)` whether the player can resize it. The window's size and display mode are the player's settings: `ctx.settings().set_window_size(w, h)` (logical pixels) and `ctx.settings().set_display_mode(DisplayMode::BorderlessFullscreen)` (`Windowed`, `ExclusiveFullscreen`, `BorderlessFullscreen`), applied after the frame; a resize or fullscreen toggle by the player updates them too. With `UserPreference::Resolution` kept, the window size the player chose is saved and opens the next run, in place of the game's. Builder overrides (`resolution`, `pixel_art`, `window_size`, `target_fps`, `vsync`, `fixed_hz`) beat `Ryo.toml`; the player's saved settings beat both for what `with_user_preferences` keeps (`ryo-config-save`).
+`EngineBuilder::window_size(w, h)` sets the window's initial size and `resizable(bool)` (or `resizable = false` under `[system]` in Ryo.toml) whether the player can resize it. The window's size and display mode are the player's settings: `ctx.settings().set_window_size(w, h)` (logical pixels) and `ctx.settings().set_display_mode(DisplayMode::BorderlessFullscreen)` (`Windowed`, `ExclusiveFullscreen`, `BorderlessFullscreen`), applied after the frame; a resize or fullscreen toggle by the player updates them too. With `UserPreference::Resolution` kept, the window size the player chose is saved and opens the next run, in place of the game's. Builder overrides (`resolution`, `pixel_art`, `window_size`, `target_fps`, `vsync`, `fixed_hz`) beat `Ryo.toml`; the player's saved settings beat both for what `with_user_preferences` keeps (`ryo-config-save`).
 
 ## Glow, Mood and the Look
 

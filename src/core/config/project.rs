@@ -312,9 +312,11 @@ impl ProjectLayer {
 
 impl ProjectLayer {
   /// The layer as this build takes it. A build without the developer tools
-  /// ignores the project's `[debug]` (its tool switches are turned off
-  /// later, in `DebugConfig::switch_tools_off`), so the UI switches keep
-  /// their defaults; the builder's calls still set them.
+  /// drops the project's three UI switches (`ui_cache`, `ui_fragments`,
+  /// `ui_retain`), so they keep their defaults; the builder's calls still
+  /// set them. The rest of `[debug]` is kept: `disable_debug_keys` still
+  /// applies, and the tool switches are turned off later, in
+  /// `DebugConfig::switch_tools_off`.
   pub(crate) fn for_this_build(self) -> Self {
     if cfg!(dev_tools) {
       return self;
