@@ -1230,7 +1230,8 @@ impl Engine {
     );
 
     let dt = self.fixed_timestep();
-    loop {
+    // No frame after a first scene that removed an engine resource
+    while !self.has_failed() {
       let started = std::time::Instant::now();
       let outcome = self.frame(Some(dt));
       // The requests read the resources a failed frame found missing
@@ -1754,7 +1755,9 @@ impl Engine {
   /// Finish GPU-dependent setup once a renderer exists (window or offscreen).
   ///
   /// Creates the sprite, UI and lighting renderers and the batch, inserts the
-  /// `Gpu` resource and the profiler, then enters the initial scene.
+  /// `Gpu` resource and the profiler, then enters the initial scene. An
+  /// engine resource that scene removed is kept with `fail`: the caller
+  /// ends the run (`has_failed`).
   pub(crate) fn init_gpu(&mut self, renderer: WgpuRenderer, scale_factor: f64) {
     let format = renderer.game_texture_format();
     // Sprites sample as their filter says, by default nearest for pixel art
@@ -1797,6 +1800,11 @@ impl Engine {
       host.scenes.enter_initial(world);
       host.scenes.sync_pauses(world);
     });
+    // The first scene's `on_enter` is game code: a window's loop reads the
+    // engine's resources before the first frame checks them
+    if !self.engine_resources_present() {
+      return;
+    }
 
     log::info!("Engine initialized successfully!");
     log::info!(

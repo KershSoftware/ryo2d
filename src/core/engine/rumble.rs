@@ -125,6 +125,16 @@ impl<M> RumblePlayer<M> {
     }
   }
 
+  /// Stop every pad's running motors, with no request from `Input` (a run
+  /// that ended for a missing resource may have no `Input` to ask)
+  pub(crate) fn stop_all<B: RumbleBackend<Motors = M>>(&mut self, backend: &mut B) {
+    for pad in &mut self.pads {
+      if pad.until.take().is_some() {
+        backend.stop(&pad.motors);
+      }
+    }
+  }
+
   /// Whether any pad's motors are running
   pub(crate) fn playing(&self) -> bool {
     self.pads.iter().any(|pad| pad.until.is_some())
@@ -304,6 +314,24 @@ mod tests {
     player.apply(&mut backend, &[play(pad, 3, 1.0)], false, now);
     assert_eq!(backend.played.len(), 1);
     assert_eq!(backend.stopped, [0]);
+    assert!(!player.playing());
+  }
+
+  #[test]
+  fn stopping_every_rumble_stops_each_running_pad_without_a_request() {
+    let ids = pads(3);
+    let mut player = RumblePlayer::default();
+    let mut backend = Recording::default();
+    let now = Instant::now();
+    let requests = [play(ids[0], 3, 1.0), play(ids[1], 4, 1.0)];
+    player.apply(&mut backend, &requests, true, now);
+    // The third pad's rumble has ended: its motors are not told again
+    player.apply(&mut backend, &[play(ids[2], 5, 0.1)], true, now);
+    let later = now + Duration::from_millis(200);
+    player.apply(&mut backend, &[], true, later);
+    assert_eq!(backend.stopped, [2]);
+    player.stop_all(&mut backend);
+    assert_eq!(backend.stopped, [2, 0, 1]);
     assert!(!player.playing());
   }
 

@@ -358,6 +358,11 @@ impl Engine {
     self.window = Some(window);
     self.cursor_resolver.window_reset();
     self.init_gpu(renderer, scale_factor);
+    // The first scene removed one of the engine's resources
+    if self.has_failed() {
+      event_loop.exit();
+      return;
+    }
     self.open_dev_windows_at_start(event_loop);
   }
 
@@ -373,7 +378,7 @@ impl Engine {
           let size = window.inner_size();
           self.finish_gpu_setup(event_loop, window, renderer);
           // The page sized the canvas while the GPU was on its way
-          if size.width > 0 && size.height > 0 {
+          if size.width > 0 && size.height > 0 && !self.has_failed() {
             self.resize_window(size.width, size.height);
           }
         }

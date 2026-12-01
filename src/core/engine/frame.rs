@@ -264,7 +264,7 @@ impl Engine {
 
   /// Whether every one of the engine's own resources is in the world; the
   /// first one missing is kept with `fail` as `EngineError::MissingResource`
-  fn engine_resources_present(&mut self) -> bool {
+  pub(super) fn engine_resources_present(&mut self) -> bool {
     match missing_engine_resource(&self.world) {
       None => true,
       Some(name) => {
@@ -400,7 +400,11 @@ impl Engine {
   pub(crate) fn stop_every_rumble(&mut self) -> bool {
     let playing = self.rumble.playing();
     // On exit from a run a missing resource ended (`missing_engine_resource`)
+    // the motors are stopped through the player alone
     if !self.world.contains_resource::<Input>() || !self.world.contains_resource::<Time>() {
+      if let Some(gilrs) = self.gilrs.as_mut() {
+        self.rumble.stop_all(&mut GilrsBackend(gilrs));
+      }
       return playing;
     }
     self.world.resource_mut::<Input>().stop_all_rumble();

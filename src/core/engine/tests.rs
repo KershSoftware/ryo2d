@@ -3911,6 +3911,28 @@ mod failures {
   }
 
   #[test]
+  fn a_resource_the_first_scene_removes_in_on_enter_has_failed_the_run_when_set_up_returns() {
+    use crate::core::testing::HeadlessEngine;
+
+    // A window's loop reads `WindowRequest` before the first frame
+    struct RemovesWindowRequest;
+    impl Scene for RemovesWindowRequest {
+      fn on_enter(&mut self, ctx: &mut SceneContext) {
+        ctx.world.remove_resource::<WindowRequest>();
+      }
+    }
+    let Some(mut headless) = HeadlessEngine::new_or_skip(
+      EngineBuilder::new()
+        .resolution(64, 64)
+        .start_scene(RemovesWindowRequest),
+    ) else {
+      return;
+    };
+    assert!(headless.engine_mut().has_failed());
+    assert_eq!(missing_after_step(&mut headless), "WindowRequest");
+  }
+
+  #[test]
   fn a_resource_a_scene_removes_in_update_ends_the_run_in_that_frame() {
     use crate::core::testing::HeadlessEngine;
 

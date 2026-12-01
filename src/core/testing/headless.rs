@@ -202,6 +202,12 @@ impl HeadlessEngine {
     if self.quit {
       return Ok(StepOutcome::Quit);
     }
+    // The set-up failed: the first scene removed an engine resource
+    if self.engine.has_failed() {
+      self.quit = true;
+      self.engine.finish_run()?;
+      return Ok(StepOutcome::Quit);
+    }
     if let Some(on) = self.ui_spot_check {
       crate::core::ui::nodes::set_spot_check(self.engine.world_mut(), on);
     }
