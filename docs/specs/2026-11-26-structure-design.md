@@ -118,3 +118,38 @@ The goals for parts 2 to 4 say what must be true; names and the order of tasks i
 - How a bounded `Animator` update is written.
 - In parts 2 to 4: the views' names, the sub-structs' names, the layers' membership, the renamed types' new names and each split's files, each settled in that part's plan.
 - Whether the prelude's agreement with `ryo-api` can be held by a cheap test; if not, it is checked by hand at the end of part 3.
+
+## Part 2: details settled at planning
+
+Settled on 2026-11-30 against main 96bd6096, after part 1 landed. The calls are mine.
+
+**Two halves, each with its own plan and merge.** The first is what a game sees: the context's views, one owner for each piece of live state, and settings declared once (goals 1 to 4 and 6 to 8). The second is `Engine`'s own shape, which no game sees: its fields grouped into named parts, the GPU state in one `Option`, drawing a frame as named stages, and `EngineBuilder` and the UI pass in their own files (goal 5). The second half is a pure rearrangement and is the one that must hold the frame's speed, so it is planned and measured on its own.
+
+### The context
+
+- **`ctx.nodes()`** (`NodesView`) holds the seventeen UI-node methods without their `ui` affix: `spawn`, `spawn_file`, `template`, `spawn_in`, `update`, `id`, `focus`, `find`, `find_in`, `set`, `get`, `list_count`, `list_refresh`, `list_refresh_row`, `list_scroll_to`, `list_focus`, `list_index`, and `events` (the scene's UI events, today's `ui_events`). It is `nodes`, not `ui`: inside `Scene::ui(ui, ctx)` a `ctx.ui()` beside the `ui` parameter would name two different things.
+- **`ctx.screen()`** (`ScreenView`): `size()` (one `Vec2`, in place of three readers), `scale_factor()`, `display_mode()`, `ui_scale()` (the scale in effect, in render pixels to a UI unit, the unit a request is made in; a game cannot read it today) and `set_ui_scale(Option<f32>)`. `ctx.window()` goes.
+- **`ctx.cursor()`** (`CursorView`): `set`, `set_visible`, `set_confined`, `confinement_supported`, `set_locked`, `set_custom`, `set_custom_centered`. `show_cursor` and `hide_cursor` go.
+- **No shorthands for what a field gives.** `resource`, `resource_mut`, `resource_or_default`, `insert_resource`, `spawn_child` and `skip_interpolation` go (`ctx.world` has each), `actions()` goes (`ctx.input.actions_mut()`), and `physics_mut()` goes (`physics()` gives the mutable handle, as `effects()` and `look()` do). The views and the resource accessors (`effects`, `look`, `lighting`, `ui_theme`, `fonts`, `debug_draw`, `render_pipeline`, `render_targets`, `physics`, `settings`) stay.
+- **UI events.** `nodes().events()` gets a cursor of its own, so it and `messages::<UiEvent>()` each see every event; today whichever runs first takes them from the other. Both stay: one gives this scene's events, the other every scene's.
+- **Fonts.** `ctx.fonts()` stays the context's one way to reach `Fonts`, and brings in fonts added as assets at once. `Fonts` otherwise follows the assets after the asset pump, at each UI pass and, new, before a frame's text is drawn; its rustdoc says so. A system, or a raw read of the resource, sees a font added earlier in the same frame from the next of those points, not at once: a resource cannot follow another when it is read. This is as far as goal 2's "whichever way `Fonts` is read" can go.
+- **`UiHarness` keeps its own method names** (`spawn_ui`, `ui_set`, about 590 calls in tests): it is a test harness whose whole surface is UI, and renaming it buys a game nothing.
+- **`WindowRequest` and `CursorRequest` stay public resources**, for systems; what is public in them is part 3's question.
+
+### Live state
+
+- **`WindowInfo` owns the live window facts**: the scale factor, the display mode, and now vsync and the UI scale in effect. `Engine` keeps no copy of any of them; `Input`'s and the screen mapping's scale factors are set from the one place that changes it. `Settings` stays what the player chose, and `AppliedSettings` what was last applied.
+- **The debug switches live in one `DebugConfig` the engine owns**, begun from what the build resolved and the only copy read or changed while the game runs; the function keys, the console and the settings all change the FPS overlay through one function (today the console's `debug:fps` misses a copy, so it is applied twice).
+- **`EngineConfig` cannot be changed after the build**: the engine holds it behind a wrapper that gives only shared access. Its `physics` field goes.
+
+### Settings
+
+- **The settings table gives a setting's default and its layering**, and the builder's overrides are a layer of the same type as the project file's, so the resolver's by-hand copies go.
+- **The nine builder-only settings become project settings**: `system.target_fps`, `system.fixed_hz`, `system.resizable`, `system.ui_scale`, `system.ui_resolution`, `system.particle_budget`, `debug.ui_cache`, `debug.ui_fragments`, `debug.ui_retain`. A builder call still wins over `Ryo.toml`. `EngineConfig` holds the resolved settings and loses its copies of them. Three builder calls stay builder-only: `window_size` (the window's size is the player's, kept in their settings file, and the builder gives only its first value), and `hot_reload` and `asset_source` (code, not values).
+
+### Scenes
+
+- **`SceneManager::apply(action, world)`** is the one call that applies an action: it keeps the pauses in step and answers done, waiting (a transition is running) or quit. The UI pass, the scene's update and the console all use it.
+- **A subsystem registers one scene scope** (a `SceneScope` of four functions: enter, leave, hold, release) in a `SceneScopes` resource; audio, particles, skeletons and the console's commands each register theirs, and the manager no longer names them. Entering and leaving a scene's scopes allocates nothing, since it happens for every scene callback.
+- **The order of a builder's systems against a scene's inside the `Game` sets is today's order, made explicit**: the plan finds it with a test and pins it.
+- **A missing engine resource** is found by one check at the start of a frame and ends the run with `EngineError::MissingResource`, naming it. A scene that removes one and reads it through the context in the same callback still panics there.
