@@ -280,6 +280,12 @@ impl HeadlessEngine {
     self.engine.cursor_moved(f64::from(x), f64::from(y));
   }
 
+  /// The engine itself, for the engine's own tests
+  #[cfg(test)]
+  pub(crate) fn engine_mut(&mut self) -> &mut Engine {
+    &mut self.engine
+  }
+
   /// The ECS world, for inspecting entities between steps.
   pub fn world(&self) -> &World {
     self.engine.world()

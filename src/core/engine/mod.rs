@@ -268,7 +268,11 @@ pub struct Engine {
   /// What the UI sizes images by, brought in line with the world's store
   /// at the start of each UI pass
   ui_images: crate::core::ui::image_sizes::ImageSizes,
+  /// The UI space; `set_ui_space` changes it
   ui_space: UiSpace,
+  /// The UI scale the builder or a `WindowRequest` asked for (`None`: the
+  /// automatic scale), which the UI space is computed at
+  requested_ui_scale: Option<f32>,
   /// UI render retention: what the UI image holds
   ui_retain: crate::core::render::ui_retain::UiRetain,
   /// The draws the last frame's `ui` pass was given (0 when it did not run)
@@ -374,7 +378,6 @@ pub struct Engine {
   /// A slow frame's warning, held until the window is known to have stayed up
   slow_frame: slow_frame::SlowFrameHold,
   surface_needs_reconfigure: bool,
-  scale_factor: f64,
   /// The first failure of the run (a project file that could not be used,
   /// the window, the GPU), returned from `run`
   exit_error: Option<EngineError>,
@@ -387,7 +390,6 @@ pub struct Engine {
   last_window_size: (u32, u32),
   // The window has a zero side: frames run but nothing is drawn
   minimized: bool,
-  vsync: bool,
   /// A vsync setting to apply to the renderer after the frame
   pending_vsync: Option<bool>,
   /// The engine's settings as last applied
@@ -488,6 +490,7 @@ pub(crate) fn init_world_resources(
   registry: AssetServer,
   audio: AudioEngine,
   particle_seed: u64,
+  vsync: bool,
 ) {
   let (w, h) = (config.width, config.height);
   world.insert_resource(Time::new(config.fixed_hz));
@@ -506,9 +509,12 @@ pub(crate) fn init_world_resources(
   world.insert_resource(crate::core::render::DebugDraw::default());
   world.insert_resource(WindowRequest::default());
   world.insert_resource(CursorRequest::default());
+  // The UI scale follows from the UI space, which `Engine::new` sets
   world.insert_resource(WindowInfo {
     scale_factor: 1.0,
     display_mode: config.display_mode,
+    vsync,
+    ui_scale: 1.0,
   });
   world.insert_resource(RenderPipeline::default_2d());
   crate::core::text::insert_fonts(world);
@@ -744,9 +750,10 @@ impl Engine {
       config.debug.show_frame_timing,
       config.debug.show_stats,
     );
+    let requested_ui_scale = config.ui_scale;
     let initial_ui_space = UiSpace::of(
       &ScreenMapping::new(config.presentation, initial_size, 1.0),
-      config.ui_scale,
+      requested_ui_scale,
       config.ui_resolution,
     );
 
@@ -793,9 +800,15 @@ impl Engine {
     for kind in VolumeKind::ALL {
       audio_engine.set_volume_setting(kind, settings.volume(kind));
     }
-    let vsync = settings.vsync();
     let applied_settings = AppliedSettings::new(*settings.values());
-    init_world_resources(&mut world, &config, registry, audio_engine, particle_seed);
+    init_world_resources(
+      &mut world,
+      &config,
+      registry,
+      audio_engine,
+      particle_seed,
+      settings.vsync(),
+    );
     // Headless engines have no gilrs: tests read the requests they log
     if headless {
       world.resource_mut::<Input>().record_rumble(true);
@@ -887,6 +900,7 @@ impl Engine {
       ui_commands: UiCommands::default(),
       ui_images: Default::default(),
       ui_space: initial_ui_space,
+      requested_ui_scale,
       ui_retain: Default::default(),
       ui_draw_count: 0,
       ui_mouse_capture: Vec::new(),
@@ -947,7 +961,6 @@ impl Engine {
       last_scene_entries: 0,
       slow_frame: slow_frame::SlowFrameHold::default(),
       surface_needs_reconfigure: false,
-      scale_factor: 1.0,
       exit_error: None,
       #[cfg(target_arch = "wasm32")]
       proxy: None,
@@ -955,7 +968,6 @@ impl Engine {
       startup: WebStartup::new(),
       last_window_size: initial_size,
       minimized: false,
-      vsync,
       pending_vsync: None,
       applied_settings,
       headless,
@@ -974,6 +986,7 @@ impl Engine {
       store_name,
       memory_saves,
     };
+    engine.set_ui_space(initial_ui_space);
     if let Some(error) = project_error {
       engine.fail(error.into());
     }
@@ -1009,13 +1022,20 @@ impl Engine {
     self.open_log_file();
 
     #[cfg(dev_tools)]
-    Self::print_startup_banner(&self.config, self.vsync, self.debug_keys_enabled);
+    Self::print_startup_banner(
+      &self.config,
+      self.world.resource::<WindowInfo>().vsync,
+      self.debug_keys_enabled,
+    );
 
     log::info!("Initializing {}...", self.config.title);
     log::info!("Resolution: {}x{}", self.config.width, self.config.height);
     log::info!(
       "Frame rate: {}",
-      frame_rate_summary(self.vsync, self.config.target_fps)
+      frame_rate_summary(
+        self.world.resource::<WindowInfo>().vsync,
+        self.config.target_fps
+      )
     );
 
     let event_loop = match EventLoop::<EngineEvent>::with_user_event().build() {
@@ -1320,7 +1340,8 @@ impl Engine {
       input.actions_mut().load_saved(saved);
     }
     input.set_player_deadzones(values.stick_deadzone, values.trigger_deadzone);
-    self.vsync = values.vsync;
+    // The renderer exists already: it is told after the frame
+    self.pending_vsync = Some(values.vsync);
     if !self.headless {
       let debug = &mut self.config.debug;
       debug.show_fps = values.show_fps;
@@ -1346,8 +1367,22 @@ impl Engine {
       return;
     }
     self.last_window_size = (width, height);
-    let mapping = ScreenMapping::new(self.config.presentation, (width, height), self.scale_factor);
+    let scale_factor = self.world.resource::<WindowInfo>().scale_factor;
+    let mapping = ScreenMapping::new(self.config.presentation, (width, height), scale_factor);
     self.apply_mapping(mapping);
+  }
+
+  /// The window's scale factor is now `scale_factor` (the GPU's set-up, or
+  /// the OS moved the window): `WindowInfo`, `Input` and the screen mapping
+  /// (with the UI space) follow
+  pub(crate) fn set_scale_factor(&mut self, scale_factor: f64) {
+    self.world.resource_mut::<WindowInfo>().scale_factor = scale_factor;
+    self
+      .world
+      .resource_mut::<Input>()
+      .set_scale_factor(scale_factor);
+    let (width, height) = self.last_window_size;
+    self.resize_window(width, height);
   }
 
   /// Follow a new screen mapping: the UI space, the renderer's targets
@@ -1357,9 +1392,10 @@ impl Engine {
     let Some(renderer) = &mut self.renderer else {
       return;
     };
-    self.ui_space = UiSpace::of(&mapping, self.config.ui_scale, self.config.ui_resolution);
-    renderer.set_mapping(mapping, self.ui_space.image);
+    let space = UiSpace::of(&mapping, self.requested_ui_scale, self.config.ui_resolution);
+    renderer.set_mapping(mapping, space.image);
     self.world.insert_resource(mapping);
+    self.set_ui_space(space);
   }
 
   /// Recompute the UI space for the current mapping (after a UI-scale
@@ -1367,8 +1403,15 @@ impl Engine {
   pub(super) fn refresh_ui_space(&mut self) {
     if let Some(renderer) = &self.renderer {
       let mapping = renderer.mapping();
-      self.ui_space = UiSpace::of(&mapping, self.config.ui_scale, self.config.ui_resolution);
+      let space = UiSpace::of(&mapping, self.requested_ui_scale, self.config.ui_resolution);
+      self.set_ui_space(space);
     }
+  }
+
+  /// The UI is now in `space`, and `WindowInfo` holds its scale
+  fn set_ui_space(&mut self, space: UiSpace) {
+    self.ui_space = space;
+    self.world.resource_mut::<WindowInfo>().ui_scale = space.px_scale;
   }
 
   /// How the world reaches the window.
@@ -1652,12 +1695,6 @@ impl Engine {
     let lighting = LightingRenderer::new(renderer.device(), format);
     let mapping = renderer.mapping();
 
-    self.scale_factor = scale_factor;
-    self.world.resource_mut::<WindowInfo>().scale_factor = scale_factor;
-    self
-      .world
-      .resource_mut::<Input>()
-      .set_scale_factor(scale_factor);
     self.world.insert_resource(Gpu {
       device: renderer.device_arc(),
       queue: renderer.queue_arc(),
@@ -1676,8 +1713,10 @@ impl Engine {
     self.batch = Some(batch);
     self.ui_renderer = Some(ui_renderer);
     self.lighting = Some(lighting);
+    // The renderer's mapping was made at this scale factor and size, and is
+    // made again from them
     self.last_window_size = mapping.physical_size();
-    self.apply_mapping(mapping);
+    self.set_scale_factor(scale_factor);
 
     // Enables puffin scope collection so F10 can open the profiler later
     // (a no-op without the `profiler` feature)

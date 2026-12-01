@@ -1388,7 +1388,7 @@ fn settings_changes_become_window_and_renderer_requests() {
     .start_scene(EmptyScene)
     .build_headless();
   // A HiDPI window, and the overlay a windowed run shows
-  engine.scale_factor = 2.0;
+  engine.world.resource_mut::<WindowInfo>().scale_factor = 2.0;
   engine.headless = false;
   {
     let mut settings = engine.world.resource_mut::<Settings>();
@@ -1502,12 +1502,12 @@ fn the_vsync_setting_picks_the_present_mode() {
   let mut engine = EngineBuilder::new()
     .start_scene(EmptyScene)
     .build_headless();
-  assert!(engine.vsync);
+  assert!(engine.world.resource::<WindowInfo>().vsync);
   engine.world.resource_mut::<Settings>().set_vsync(false);
   engine.apply_settings();
   assert_eq!(engine.pending_vsync, Some(false));
   engine.apply_headless_requests();
-  assert!(!engine.vsync);
+  assert!(!engine.world.resource::<WindowInfo>().vsync);
   assert_eq!(engine.pending_vsync, None);
 }
 
@@ -1550,6 +1550,114 @@ fn an_os_fullscreen_change_updates_settings_without_echo() {
   );
   engine.apply_settings();
   assert!(!engine.world.resource::<WindowRequest>().has_changes());
+}
+
+#[test]
+fn a_scale_factor_change_reaches_the_window_info_the_input_and_the_mapping_together() {
+  use crate::core::testing::HeadlessEngine;
+
+  // Resolution independent, where screen space is the window's logical pixels
+  let Some(mut headless) = HeadlessEngine::new_or_skip_with_scale_factor(
+    EngineBuilder::new()
+      .ui_scale(Some(3.0))
+      .start_scene(EmptyScene),
+    1.0,
+  ) else {
+    return;
+  };
+  let engine = headless.engine_mut();
+  let before = engine.world.resource::<ScreenMapping>().screen_size();
+  engine.set_scale_factor(2.0);
+
+  assert_eq!(engine.world.resource::<WindowInfo>().scale_factor, 2.0);
+  assert_eq!(engine.world.resource::<Input>().scale_factor(), 2.0);
+  // The same physical pixels are now half as many logical ones
+  let mapping = *engine.world.resource::<ScreenMapping>();
+  assert_eq!(mapping.scale(), 2.0);
+  assert_eq!(mapping.screen_size(), before / 2.0);
+  assert_eq!(
+    engine.renderer.as_ref().map(|renderer| renderer.mapping()),
+    Some(mapping)
+  );
+  assert_eq!(
+    engine.world.resource::<WindowInfo>().ui_scale,
+    engine.ui_space.px_scale
+  );
+  assert_eq!(engine.ui_space.px_scale, 3.0);
+}
+
+#[test]
+fn window_info_holds_the_ui_scale_in_effect() {
+  use crate::core::testing::HeadlessEngine;
+
+  let at = |ui_scale| {
+    HeadlessEngine::new_or_skip_with_scale_factor(
+      EngineBuilder::new()
+        .resolution(320, 200)
+        .ui_scale(ui_scale)
+        .start_scene(EmptyScene),
+      2.0,
+    )
+  };
+  let ui_scale = |engine: &HeadlessEngine| engine.world().resource::<WindowInfo>().ui_scale;
+  let Some(mut engine) = at(Some(4.0)) else {
+    return;
+  };
+  let Some(automatic) = at(None) else {
+    return;
+  };
+  engine.step().unwrap();
+  assert_eq!(ui_scale(&engine), 4.0);
+
+  engine.world_mut().resource_mut::<WindowRequest>().ui_scale = Some(Some(1.5));
+  engine.step().unwrap();
+  assert_eq!(ui_scale(&engine), 1.5);
+
+  engine.world_mut().resource_mut::<WindowRequest>().ui_scale = Some(None);
+  engine.step().unwrap();
+  assert_eq!(ui_scale(&engine), ui_scale(&automatic));
+  assert_eq!(
+    ui_scale(&engine),
+    2.0,
+    "a render pixel for each physical one"
+  );
+}
+
+#[test]
+fn window_info_holds_vsync_as_the_renderer_was_told() {
+  use crate::core::testing::HeadlessEngine;
+
+  let Some(mut engine) =
+    HeadlessEngine::new_or_skip(EngineBuilder::new().vsync(false).start_scene(EmptyScene))
+  else {
+    return;
+  };
+  assert!(!engine.world().resource::<WindowInfo>().vsync);
+  engine
+    .world_mut()
+    .resource_mut::<Settings>()
+    .set_vsync(true);
+  engine.step().unwrap();
+  assert!(engine.world().resource::<WindowInfo>().vsync);
+}
+
+#[test]
+fn window_info_holds_the_display_mode_after_a_change() {
+  let mut engine = EngineBuilder::new()
+    .start_scene(EmptyScene)
+    .build_headless();
+  assert_eq!(engine.config.display_mode, DisplayMode::Windowed);
+
+  engine.follow_os_window(DisplayMode::BorderlessFullscreen, None);
+  assert_eq!(
+    engine.world.resource::<WindowInfo>().display_mode,
+    DisplayMode::BorderlessFullscreen
+  );
+  assert_eq!(
+    engine.config.display_mode,
+    DisplayMode::Windowed,
+    "the build's mode"
+  );
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -2020,7 +2128,10 @@ fn the_browser_store_arriving_reads_the_settings_and_keeps_the_saves() {
   assert_eq!(settings.volume(VolumeKind::Music), 0.3);
   assert!(!settings.vsync());
   assert_eq!(engine.applied_settings.values, *settings.values());
-  assert!(!engine.vsync);
+  // The renderer is told after the frame, and then `WindowInfo`
+  assert_eq!(engine.pending_vsync, Some(false));
+  engine.apply_headless_requests();
+  assert!(!engine.world.resource::<WindowInfo>().vsync);
   assert_eq!(
     engine
       .world

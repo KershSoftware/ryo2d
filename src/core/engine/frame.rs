@@ -39,7 +39,7 @@ use crate::core::ui::nav::{NavInput, resolve_focus};
 use crate::core::ui::theme::{Theme, load_skin, refresh_skins, use_followed};
 use crate::core::ui::widgets::rebind::note_rebind;
 use crate::core::ui::{ThemeSound, ThemeSoundSource, UiContext, UiInput, UiTheme};
-use crate::core::window::WindowRequest;
+use crate::core::window::{WindowInfo, WindowRequest};
 use crate::profile_scope;
 
 /// The UI's direction actions: Up, Down, Left, Right
@@ -212,6 +212,7 @@ impl Engine {
       applied.trigger_deadzone = trigger;
     }
 
+    let scale_factor = self.world.resource::<WindowInfo>().scale_factor;
     let mut request = self.world.resource_mut::<WindowRequest>();
     if let Some(mode) = changes.display_mode {
       request.display_mode = Some(mode);
@@ -221,7 +222,7 @@ impl Engine {
     if let Some((width, height)) = changes.window_size
       && now.display_mode == DisplayMode::Windowed
     {
-      let size = winit::dpi::LogicalSize::new(width, height).to_physical::<u32>(self.scale_factor);
+      let size = winit::dpi::LogicalSize::new(width, height).to_physical::<u32>(scale_factor);
       request.width = Some(size.width);
       request.height = Some(size.height);
       applied.window_size = (width, height);
@@ -635,7 +636,7 @@ impl Engine {
     self.renderer.as_ref().map_or(1.0, |renderer| {
       let scale = renderer.mapping().scale();
       if scale.is_finite() && scale > 0.0 {
-        self.scale_factor as f32 / scale
+        self.world.resource::<WindowInfo>().scale_factor as f32 / scale
       } else {
         1.0
       }

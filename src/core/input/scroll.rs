@@ -57,6 +57,12 @@ impl Input {
     self.scale_factor = scale_factor;
   }
 
+  /// The scale factor `set_scale_factor` last set
+  #[cfg(test)]
+  pub(crate) fn scale_factor(&self) -> f64 {
+    self.scale_factor
+  }
+
   /// Handle mouse scroll (applied at once)
   pub(crate) fn handle_scroll(&mut self, delta: MouseScrollDelta) {
     match delta {
