@@ -11,14 +11,9 @@
 //! The result is the game's defaults. The player's settings file applies over
 //! the settings the game keeps, in `Settings` (`crate::core::settings`).
 
-use std::path::PathBuf;
-
-use crate::core::diagnostics::DebugConfig;
-
-use super::preferences::DisplayMode;
 use super::project::ProjectLayer;
+pub(crate) use super::project::{BuilderOverrides, ResolvedSettings};
 use crate::core::graphics::screen::Presentation;
-use crate::core::lighting::ShadowQuality;
 
 /// Engine default resolution.
 pub(crate) const DEFAULT_RESOLUTION: (u32, u32) = (1280, 720);
@@ -35,106 +30,10 @@ pub(crate) const DEFAULT_UI_VOLUME: f32 = 1.0;
 pub(crate) const DEFAULT_VOICE_VOLUME: f32 = 1.0;
 /// Engine default ambience volume.
 pub(crate) const DEFAULT_AMBIENCE_VOLUME: f32 = 1.0;
-const DEFAULT_TITLE: &str = "Ryo2D";
-
-/// Settings set through `EngineBuilder` calls; `None` = not set.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct BuilderOverrides {
-  pub title: Option<String>,
-  pub resolution: Option<(u32, u32)>,
-  pub pixel_art: Option<bool>,
-  pub window_size: Option<(u32, u32)>,
-  pub display_mode: Option<DisplayMode>,
-  pub vsync: Option<bool>,
-  pub shadow_quality: Option<ShadowQuality>,
-  pub show_fps: Option<bool>,
-  pub show_colliders: Option<bool>,
-  pub show_velocities: Option<bool>,
-  pub show_origins: Option<bool>,
-  pub background_fps: Option<u32>,
-  pub background_rendering: Option<bool>,
-  pub icon: Option<PathBuf>,
-  pub tiled_project: Option<String>,
-}
-
-/// Final value of every layered setting.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ResolvedSettings {
-  pub title: String,
-  /// The fit or pixel-art resolution, or (when no layer set one) the main
-  /// camera's design area
-  pub resolution: (u32, u32),
-  /// Whether a layer set `resolution`: the game then fits it to the window
-  pub resolution_set: bool,
-  /// Whether `resolution` is a pixel-art target
-  pub pixel_art: bool,
-  /// The window's logical size, when a layer picked one
-  pub window_size: Option<(u32, u32)>,
-  pub display_mode: DisplayMode,
-  pub vsync: bool,
-  pub shadow_quality: ShadowQuality,
-  pub master_volume: f32,
-  pub music_volume: f32,
-  pub sfx_volume: f32,
-  pub ui_volume: f32,
-  pub voice_volume: f32,
-  pub ambience_volume: f32,
-  /// The audio device's buffer in frames; `None`: the device's default
-  pub audio_buffer_frames: Option<u32>,
-  pub show_fps: bool,
-  pub show_colliders: bool,
-  pub show_velocities: bool,
-  pub show_origins: bool,
-  pub show_frame_timing: bool,
-  pub enable_profiler: bool,
-  pub disable_debug_keys: bool,
-  pub logger_window: bool,
-  pub dev_window_keys: bool,
-  pub dev_console: bool,
-  pub background_fps: u32,
-  pub background_rendering: bool,
-  pub icon: Option<PathBuf>,
-  /// The Tiled project's asset path; `None`: `project.tiled-project` at the
-  /// asset root
-  pub tiled_project: Option<String>,
-}
+/// Engine default window title.
+pub(crate) const DEFAULT_TITLE: &str = "Ryo2D";
 
 impl ResolvedSettings {
-  fn defaults() -> Self {
-    let debug = DebugConfig::default();
-    ResolvedSettings {
-      title: DEFAULT_TITLE.to_string(),
-      resolution: DEFAULT_RESOLUTION,
-      resolution_set: false,
-      pixel_art: false,
-      window_size: None,
-      display_mode: DisplayMode::Windowed,
-      vsync: true,
-      shadow_quality: ShadowQuality::default(),
-      master_volume: DEFAULT_MASTER_VOLUME,
-      music_volume: DEFAULT_MUSIC_VOLUME,
-      sfx_volume: DEFAULT_SFX_VOLUME,
-      ui_volume: DEFAULT_UI_VOLUME,
-      voice_volume: DEFAULT_VOICE_VOLUME,
-      ambience_volume: DEFAULT_AMBIENCE_VOLUME,
-      audio_buffer_frames: None,
-      show_fps: debug.show_fps,
-      show_colliders: debug.show_colliders,
-      show_velocities: debug.show_velocities,
-      show_origins: debug.show_origins,
-      show_frame_timing: debug.show_frame_timing,
-      enable_profiler: debug.enable_profiler,
-      disable_debug_keys: false,
-      logger_window: debug.logger_window,
-      dev_window_keys: debug.dev_window_keys,
-      dev_console: debug.dev_console,
-      background_fps: 0,
-      background_rendering: true,
-      icon: None,
-      tiled_project: None,
-    }
-  }
-
   /// How the world reaches the window: pixel art, a fit of the resolution a
   /// layer set, or resolution independent.
   pub(crate) fn presentation(&self) -> Presentation {
@@ -155,63 +54,16 @@ pub(crate) fn resolve_settings(
   builder: &BuilderOverrides,
 ) -> ResolvedSettings {
   let mut s = ResolvedSettings::defaults();
-
-  set(&mut s.title, project.title.clone());
-  set(&mut s.resolution, project.resolution);
-  set(&mut s.pixel_art, project.pixel_art);
-  set(&mut s.display_mode, project.display_mode);
-  set(&mut s.vsync, project.vsync);
-  set(&mut s.shadow_quality, project.shadow_quality);
-  set(&mut s.master_volume, project.master_volume);
-  set(&mut s.music_volume, project.music_volume);
-  set(&mut s.sfx_volume, project.sfx_volume);
-  set(&mut s.ui_volume, project.ui_volume);
-  set(&mut s.voice_volume, project.voice_volume);
-  set(&mut s.ambience_volume, project.ambience_volume);
+  s.layer_project(project);
+  // An empty Tiled project path in the project file is the default one; the
+  // builder's is kept as given
+  s.tiled_project = s.tiled_project.take().filter(|path| !path.is_empty());
+  s.layer_builder(builder);
   // 0 frames is no fixed buffer
-  s.audio_buffer_frames = project.audio_buffer_frames.filter(|&frames| frames > 0);
-  set(&mut s.show_fps, project.show_fps);
-  set(&mut s.show_colliders, project.show_colliders);
-  set(&mut s.show_velocities, project.show_velocities);
-  set(&mut s.show_origins, project.show_origins);
-  set(&mut s.show_frame_timing, project.show_frame_timing);
-  set(&mut s.enable_profiler, project.enable_profiler);
-  set(&mut s.disable_debug_keys, project.disable_debug_keys);
-  set(&mut s.logger_window, project.logger_window);
-  set(&mut s.dev_window_keys, project.dev_window_keys);
-  set(&mut s.dev_console, project.dev_console);
-  set(&mut s.background_fps, project.background_fps);
-  set(&mut s.background_rendering, project.background_rendering);
-  if project.icon.is_some() {
-    s.icon = project.icon.clone();
-  }
-  s.tiled_project = project
-    .tiled_project
-    .clone()
-    .filter(|path| !path.is_empty());
-
-  set(&mut s.title, builder.title.clone());
-  set(&mut s.resolution, builder.resolution);
+  s.audio_buffer_frames = s.audio_buffer_frames.filter(|&frames| frames > 0);
   s.resolution_set = project.resolution.is_some() || builder.resolution.is_some();
-  set(&mut s.pixel_art, builder.pixel_art);
-  if builder.window_size.is_some() {
-    s.window_size = builder.window_size;
-  }
-  set(&mut s.display_mode, builder.display_mode);
-  set(&mut s.vsync, builder.vsync);
-  set(&mut s.shadow_quality, builder.shadow_quality);
-  set(&mut s.show_fps, builder.show_fps);
-  set(&mut s.show_colliders, builder.show_colliders);
-  set(&mut s.show_velocities, builder.show_velocities);
-  set(&mut s.show_origins, builder.show_origins);
-  set(&mut s.background_fps, builder.background_fps);
-  set(&mut s.background_rendering, builder.background_rendering);
-  if builder.icon.is_some() {
-    s.icon = builder.icon.clone();
-  }
-  if builder.tiled_project.is_some() {
-    s.tiled_project = builder.tiled_project.clone();
-  }
+  // Only the builder picks the window's size
+  s.window_size = builder.window_size;
 
   s.master_volume = sanitize_volume(s.master_volume, DEFAULT_MASTER_VOLUME);
   s.music_volume = sanitize_volume(s.music_volume, DEFAULT_MUSIC_VOLUME);
@@ -242,8 +94,12 @@ pub(super) fn set<T>(target: &mut T, value: Option<T>) {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::core::config::project::sample_layers;
+  use crate::core::config::preferences::DisplayMode;
+  use crate::core::config::project::{layering_cases, sample_layers};
   use crate::core::config::workspace::Workspace;
+  use crate::core::diagnostics::DebugConfig;
+  use crate::core::lighting::ShadowQuality;
+  use std::path::PathBuf;
 
   #[test]
   fn out_of_range_volumes_are_clamped_and_non_finite_ones_default() {
@@ -286,6 +142,20 @@ mod tests {
       background_rendering: Some(false),
       icon: Some(PathBuf::from("builder.png")),
       tiled_project: Some("builder.tiled-project".to_string()),
+      // No builder call sets these
+      master_volume: None,
+      music_volume: None,
+      sfx_volume: None,
+      ui_volume: None,
+      voice_volume: None,
+      ambience_volume: None,
+      audio_buffer_frames: None,
+      show_frame_timing: None,
+      enable_profiler: None,
+      disable_debug_keys: None,
+      logger_window: None,
+      dev_window_keys: None,
+      dev_console: None,
     }
   }
 
@@ -497,6 +367,36 @@ tiled_project = "maps/game.tiled-project"
   }
 
   #[test]
+  fn every_table_setting_is_layered_default_then_project_then_builder() {
+    let none = BuilderOverrides::default;
+    for case in layering_cases() {
+      let name = case.name;
+      let neither = resolve_settings(&ProjectLayer::default(), &none());
+      assert!(
+        (case.is_default)(&neither),
+        "`{name}` isn't its default with no layer set"
+      );
+      let project = resolve_settings(&case.project_sample, &none());
+      assert!(
+        (case.is_sample)(&project),
+        "`{name}` isn't the project's value"
+      );
+      let builder = resolve_settings(&ProjectLayer::default(), &case.builder_sample);
+      assert!(
+        (case.is_sample)(&builder),
+        "`{name}` isn't the builder's value"
+      );
+      if let Some(builder_default) = &case.builder_default {
+        let both = resolve_settings(&case.project_sample, builder_default);
+        assert!(
+          (case.is_default)(&both),
+          "`{name}`: the builder's value doesn't win over the project's"
+        );
+      }
+    }
+  }
+
+  #[test]
   fn every_builder_override_reaches_the_resolved_settings() {
     // Listed field by field, so a new override can't be left out of the test
     let BuilderOverrides {
@@ -515,6 +415,19 @@ tiled_project = "maps/game.tiled-project"
       background_rendering,
       icon,
       tiled_project,
+      master_volume,
+      music_volume,
+      sfx_volume,
+      ui_volume,
+      voice_volume,
+      ambience_volume,
+      audio_buffer_frames,
+      show_frame_timing,
+      enable_profiler,
+      disable_debug_keys,
+      logger_window,
+      dev_window_keys,
+      dev_console,
     } = BuilderOverrides {
       title: Some("Builder".to_string()),
       resolution: Some((640, 480)),
@@ -531,6 +444,19 @@ tiled_project = "maps/game.tiled-project"
       background_rendering: Some(false),
       icon: Some(PathBuf::from("builder.png")),
       tiled_project: Some("builder.tiled-project".to_string()),
+      master_volume: Some(0.9),
+      music_volume: Some(0.8),
+      sfx_volume: Some(0.7),
+      ui_volume: Some(0.6),
+      voice_volume: Some(0.5),
+      ambience_volume: Some(0.4),
+      audio_buffer_frames: Some(512),
+      show_frame_timing: Some(!DebugConfig::default().show_frame_timing),
+      enable_profiler: Some(!DebugConfig::default().enable_profiler),
+      disable_debug_keys: Some(true),
+      logger_window: Some(!DebugConfig::default().logger_window),
+      dev_window_keys: Some(!DebugConfig::default().dev_window_keys),
+      dev_console: Some(!DebugConfig::default().dev_console),
     };
     let none = BuilderOverrides::default;
     let overrides = [
@@ -612,6 +538,97 @@ tiled_project = "maps/game.tiled-project"
         "tiled_project",
         BuilderOverrides {
           tiled_project,
+          ..none()
+        },
+      ),
+      (
+        "master_volume",
+        BuilderOverrides {
+          master_volume,
+          ..none()
+        },
+      ),
+      (
+        "music_volume",
+        BuilderOverrides {
+          music_volume,
+          ..none()
+        },
+      ),
+      (
+        "sfx_volume",
+        BuilderOverrides {
+          sfx_volume,
+          ..none()
+        },
+      ),
+      (
+        "ui_volume",
+        BuilderOverrides {
+          ui_volume,
+          ..none()
+        },
+      ),
+      (
+        "voice_volume",
+        BuilderOverrides {
+          voice_volume,
+          ..none()
+        },
+      ),
+      (
+        "ambience_volume",
+        BuilderOverrides {
+          ambience_volume,
+          ..none()
+        },
+      ),
+      (
+        "audio_buffer_frames",
+        BuilderOverrides {
+          audio_buffer_frames,
+          ..none()
+        },
+      ),
+      (
+        "show_frame_timing",
+        BuilderOverrides {
+          show_frame_timing,
+          ..none()
+        },
+      ),
+      (
+        "enable_profiler",
+        BuilderOverrides {
+          enable_profiler,
+          ..none()
+        },
+      ),
+      (
+        "disable_debug_keys",
+        BuilderOverrides {
+          disable_debug_keys,
+          ..none()
+        },
+      ),
+      (
+        "logger_window",
+        BuilderOverrides {
+          logger_window,
+          ..none()
+        },
+      ),
+      (
+        "dev_window_keys",
+        BuilderOverrides {
+          dev_window_keys,
+          ..none()
+        },
+      ),
+      (
+        "dev_console",
+        BuilderOverrides {
+          dev_console,
           ..none()
         },
       ),

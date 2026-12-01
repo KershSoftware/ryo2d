@@ -4,14 +4,16 @@
 //! reads them with `option_env!`. Build scripts can't import crate code, so
 //! this script includes the project table (`core/config/project_table.rs`),
 //! which the crate reads too, with a `project_settings!` of its own that keeps
-//! only the embed keys.
+//! only the embed keys (an entry's doc comment, default and sample are read
+//! and dropped).
 
 macro_rules! project_settings {
   (
     settings {
       $(
+        $(#[$attr:meta])*
         $field:ident : $ty:ty = $section:ident . $key:ident
-        $(, embed $embed:literal)? , sample $sample:expr ;
+        $(, embed $embed:literal)? , default $default:expr , sample $sample:expr ;
       )*
     }
     workspace_keys {

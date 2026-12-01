@@ -3,14 +3,20 @@
 //!
 //! Each setting is declared once, in `project_table.rs`. This module's
 //! `project_settings!` turns the table into [`ProjectLayer`] with its Ryo.toml
-//! reader and its embedded values, the list of embed keys and the known
-//! Ryo.toml keys; `src/build.rs` includes the same table with a macro of its
-//! own that keeps only the embed keys.
+//! reader and its embedded values, the resolved settings with their defaults
+//! and the builder's overrides (layered by `resolve.rs`), the list of embed
+//! keys and the known Ryo.toml keys; `src/build.rs` includes the same table
+//! with a macro of its own that keeps only the embed keys.
 
 use std::path::PathBuf;
 
 use super::preferences::{DisplayMode, parse_resolution};
+use super::resolve::{
+  DEFAULT_AMBIENCE_VOLUME, DEFAULT_MASTER_VOLUME, DEFAULT_MUSIC_VOLUME, DEFAULT_RESOLUTION,
+  DEFAULT_SFX_VOLUME, DEFAULT_TITLE, DEFAULT_UI_VOLUME, DEFAULT_VOICE_VOLUME,
+};
 use super::workspace::Workspace;
+use crate::core::diagnostics::DebugConfig;
 use crate::core::lighting::ShadowQuality;
 use crate::core::ui::file::vocab::edit_distance;
 
@@ -20,14 +26,68 @@ const RELEASE_MARKER: &str = "RYO_EMBED_RESOLUTION";
 /// How far (in edits) a misspelt key may be from the known key it suggests
 const SUGGESTION_DISTANCE: usize = 3;
 
+// The table's entries are read one at a time (`@entry`) into one shape:
+// the resolved type, the default, how a layer's value becomes the resolved
+// one (`$wrap`) and back (`$to_layer`), and whether the default is a value.
+// The last rule generates everything from that shape.
 macro_rules! project_settings {
+  (settings { $($entries:tt)* } $($rest:tt)*) => {
+    project_settings! { @entry [] [$($entries)*] $($rest)* }
+  };
+
+  // An entry whose resolved value is absent unless a layer sets it
   (
-    settings {
-      $(
-        $field:ident : $ty:ty = $section:ident . $key:ident
-        $(, embed $embed:literal)? , sample $sample:expr ;
-      )*
+    @entry [$($done:tt)*] [
+      $(#[$attr:meta])*
+      $field:ident : $ty:ty = $section:ident . $key:ident
+      $(, embed $embed:literal)? , default none , sample $sample:expr ;
+      $($more:tt)*
+    ]
+    $($rest:tt)*
+  ) => {
+    project_settings! {
+      @entry [
+        $($done)*
+        {
+          $(#[$attr])* $field : $ty => Option<$ty> = None, Some, std::convert::identity, false,
+          $section . $key [$($embed)?] $sample
+        }
+      ]
+      [$($more)*]
+      $($rest)*
     }
+  };
+
+  // An entry with a default value
+  (
+    @entry [$($done:tt)*] [
+      $(#[$attr:meta])*
+      $field:ident : $ty:ty = $section:ident . $key:ident
+      $(, embed $embed:literal)? , default $default:expr , sample $sample:expr ;
+      $($more:tt)*
+    ]
+    $($rest:tt)*
+  ) => {
+    project_settings! {
+      @entry [
+        $($done)*
+        {
+          $(#[$attr])* $field : $ty => $ty = $default, std::convert::identity, Some, true,
+          $section . $key [$($embed)?] $sample
+        }
+      ]
+      [$($more)*]
+      $($rest)*
+    }
+  };
+
+  (
+    @entry [$({
+      $(#[$attr:meta])*
+      $field:ident : $ty:ty => $resolved:ty = $default:expr, $wrap:expr, $to_layer:expr,
+      $default_is_value:literal, $section:ident . $key:ident [$($embed:literal)?] $sample:expr
+    })*]
+    []
     workspace_keys {
       $( $ws_section:ident . $ws_key:ident $(embed $ws_embed:literal)? ),* $(,)?
     }
@@ -37,7 +97,90 @@ macro_rules! project_settings {
     /// release. `None` = not provided.
     #[derive(Debug, Clone, Default, PartialEq)]
     pub(crate) struct ProjectLayer {
-      $( pub $field: Option<$ty>, )*
+      $( $(#[$attr])* pub $field: Option<$ty>, )*
+    }
+
+    /// Final value of every layered setting. Generated from the settings
+    /// table (`config/project_table.rs`): a field for each entry (an
+    /// `Option` for an entry whose default is `none`), and the two that are
+    /// not table values.
+    #[derive(Debug, Clone, PartialEq)]
+    pub(crate) struct ResolvedSettings {
+      $( $(#[$attr])* pub $field: $resolved, )*
+      /// Whether a layer set `resolution`: the game then fits it to the window
+      pub resolution_set: bool,
+      /// The window's logical size, when the builder picked one
+      pub window_size: Option<(u32, u32)>,
+    }
+
+    /// Settings set through `EngineBuilder` calls; `None` = not set.
+    /// Generated from the settings table (`config/project_table.rs`): a field
+    /// for each entry, and the window size, which only the builder sets.
+    #[derive(Debug, Clone, Default, PartialEq)]
+    pub(crate) struct BuilderOverrides {
+      $( $(#[$attr])* pub $field: Option<$ty>, )*
+      /// The window's logical size
+      pub window_size: Option<(u32, u32)>,
+    }
+
+    impl ResolvedSettings {
+      /// Every table setting at its default; `resolution_set` false and
+      /// `window_size` none
+      pub(super) fn defaults() -> Self {
+        ResolvedSettings {
+          $( $field: $default, )*
+          resolution_set: false,
+          window_size: None,
+        }
+      }
+
+      /// Take each value the project layer sets
+      pub(super) fn layer_project(&mut self, layer: &ProjectLayer) {
+        $(
+          if let Some(value) = &layer.$field {
+            self.$field = $wrap(value.clone());
+          }
+        )*
+      }
+
+      /// Take each table value the builder set (not the window size)
+      pub(super) fn layer_builder(&mut self, layer: &BuilderOverrides) {
+        $(
+          if let Some(value) = &layer.$field {
+            self.$field = $wrap(value.clone());
+          }
+        )*
+      }
+    }
+
+    /// For each entry, the layers that set it and checks of its resolved value
+    #[cfg(test)]
+    pub(crate) fn layering_cases() -> Vec<LayeringCase> {
+      vec![$(
+        LayeringCase {
+          name: stringify!($field),
+          project_sample: ProjectLayer {
+            $field: Some(sample(toml::Value::from($sample))),
+            ..ProjectLayer::default()
+          },
+          builder_sample: BuilderOverrides {
+            $field: Some(sample(toml::Value::from($sample))),
+            ..BuilderOverrides::default()
+          },
+          builder_default: if $default_is_value {
+            Some(BuilderOverrides {
+              $field: $to_layer(ResolvedSettings::defaults().$field),
+              ..BuilderOverrides::default()
+            })
+          } else {
+            None
+          },
+          is_default: |settings| settings.$field == ResolvedSettings::defaults().$field,
+          is_sample: |settings| {
+            settings.$field == $wrap(sample::<$ty>(toml::Value::from($sample)))
+          },
+        },
+      )*]
     }
 
     impl ProjectLayer {
@@ -171,9 +314,7 @@ impl ProjectLayer {
   pub(crate) fn for_release(workspace: &Workspace) -> Self {
     let mut layer = Self::from_workspace(workspace);
     layer.icon = None;
-    layer
-      .resolution
-      .get_or_insert(super::resolve::DEFAULT_RESOLUTION);
+    layer.resolution.get_or_insert(DEFAULT_RESOLUTION);
     layer
   }
 }
@@ -431,6 +572,23 @@ fn nearest_key<'a>(key: &str, known: impl Iterator<Item = &'a str>) -> Option<&'
 fn sample<T: TableValue>(value: toml::Value) -> T {
   T::from_toml(&value)
     .unwrap_or_else(|| panic!("the sample {value} doesn't read as its entry's type"))
+}
+
+/// One table entry's layering, for the test that checks every entry
+#[cfg(test)]
+pub(crate) struct LayeringCase {
+  pub name: &'static str,
+  /// The project layer setting only this entry, to its sample
+  pub project_sample: ProjectLayer,
+  /// The builder setting only this entry, to its sample
+  pub builder_sample: BuilderOverrides,
+  /// The builder setting only this entry, to its default; `None` for an
+  /// entry whose default is `none`
+  pub builder_default: Option<BuilderOverrides>,
+  /// Whether the resolved entry is its default
+  pub is_default: fn(&ResolvedSettings) -> bool,
+  /// Whether the resolved entry is its sample
+  pub is_sample: fn(&ResolvedSettings) -> bool,
 }
 
 #[cfg(test)]

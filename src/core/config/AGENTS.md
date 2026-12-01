@@ -7,8 +7,8 @@ The project's configuration, and the types that say which of the player's saved 
 | File | What |
 |------|------|
 | `workspace.rs` | `Workspace` (discovery, the save location, `from_toml_str`, the embedded workspace) and `WorkspaceConfig`: name, title, paths, `debug`, `release`, `tiled_project` and `[env]` (`env_json` gives it as JSON) |
-| `project.rs`, `project_table.rs` | `ProjectLayer` and the table that declares each project setting (Project Settings, below) |
-| `resolve.rs` | `resolve_settings` (pure): the layers into `ResolvedSettings`, and the engine's default values |
+| `project.rs`, `project_table.rs` | The table that declares each project setting, and what it generates: `ProjectLayer`, `ResolvedSettings` and `BuilderOverrides` (Project Settings, below) |
+| `resolve.rs` | `resolve_settings` (pure): the layers into `ResolvedSettings`, and the engine's default values the table names |
 | `preferences.rs` | `UserPreference`, `UserPreferenceFilter`, `DisplayMode`, `Resolution` and `parse_resolution` (all in the prelude) |
 | `project_file.rs` | `ProjectFile`, the Ryo.toml compiled into a game (Project File, below) |
 | `save_location.rs` | Where release saves go and the browser store's name (Save Location, below) |
@@ -31,9 +31,18 @@ Those are the game's defaults. `resolve_in` makes the player's `Settings` from t
 
 ## Project Settings
 
-Each project setting (a Ryo.toml key that becomes an engine setting) is declared once, as a line of `project_table.rs`: its `ProjectLayer` field and type, its section and key, its `RYO_EMBED_*` key (the logo has none) and a test sample unlike the default. The file is one `project_settings!` call, interpreted twice:
-- `project.rs` generates `ProjectLayer` (every field an `Option`), `from_toml` (a value of the wrong type or text warns and stays unset), `from_embedded` (`None` without `RYO_EMBED_RESOLUTION`, the release marker; a malformed value warns and stays unset), `to_embedded_env`, `EMBED_KEYS` and their compiled values (`compiled_embedded_value`), `KNOWN_KEYS` and the test samples. The field types implement `TableValue` (from a Ryo.toml value, to and from embedded text)
+Each project setting (a Ryo.toml key that becomes an engine setting) is declared once, as a line of `project_table.rs`: its field and type, its section and key, its `RYO_EMBED_*` key (the logo has none), its default (`default none`: the resolved value is an `Option`, absent unless a layer sets it; the debug switches' defaults are `DebugConfig::default()`'s, which follow the build's tools) and a test sample unlike the default. A doc comment on a line documents the setting's fields. The file is one `project_settings!` call, interpreted twice:
+- `project.rs` generates `ProjectLayer` (every field an `Option`), `ResolvedSettings` (a field per entry, plus `resolution_set` and `window_size`), `BuilderOverrides` (an `Option` per entry, plus `window_size`), `ResolvedSettings::defaults`, `layer_project` and `layer_builder` (each takes every value its layer sets), `from_toml` (a value of the wrong type or text warns and stays unset), `from_embedded` (`None` without `RYO_EMBED_RESOLUTION`, the release marker; a malformed value warns and stays unset), `to_embedded_env`, `EMBED_KEYS` and their compiled values (`compiled_embedded_value`), `KNOWN_KEYS` and the test samples. The macro reads the entries one at a time into one shape (`@entry`), as a `default none` entry generates different types; the field types implement `TableValue` (from a Ryo.toml value, to and from embedded text)
 - `src/build.rs` includes the same file with a `project_settings!` of its own that keeps only the embed keys, as build scripts can't import crate code
+
+`resolve_settings` is `defaults`, then `layer_project`, then `layer_builder` (`every_table_setting_is_layered_default_then_project_then_builder`: for every entry, no layer gives the default, either layer alone its value, and the builder at the default wins over the project), with these steps by hand:
+- An empty Tiled project path from the project is none (after `layer_project`); one from the builder is kept as given, `Some("")`
+- A buffer of 0 frames (`audio_buffer_frames`) is none, from either layer
+- `resolution_set` is whether either layer set the resolution
+- `window_size` is the builder's (no table entry)
+- The volumes are sanitised last: clamped to `0..=1`, a NaN or infinity the default (`out_of_range_volumes_are_clamped_and_non_finite_ones_default`)
+
+`BuilderOverrides` has a field for every entry, though only some have an `EngineBuilder` call (`self.overrides.<field> = Some(..)`); the rest stay `None`.
 
 `workspace_keys` lists the other keys of the known sections, which `Workspace::build_config` reads itself; `env` ships `[env]` as JSON.
 
@@ -41,7 +50,7 @@ Each project setting (a Ryo.toml key that becomes an engine setting) is declared
 
 `ProjectLayer::from_workspace` adds what a dev workspace fills in: the title's fallbacks (`[project] name`, then the folder's name), and the logo as a path from the root. `ryo2d build` embeds that layer (`embedded_config_env`, in `project.rs` beside its reader `from_embedded`; the command reaches it through `ryo2d::tooling`) and the special values: `RYO_EMBED_RESOLUTION` always (1280x720 when unset), `RYO_EMBED_PORTABLE`, `RYO_EMBED_SAVE_FOLDER` (computed) and `RYO_EMBED_ENV`. It embeds only the `[debug]` values the project set: a build with the tools (`ryo2d build --dev-tools`) then takes the engine's defaults for the rest, as a dev run does, and a build without them ignores them all (Builds, below). A setting the project leaves unset ships as nothing and resolves to the engine's default, as in dev; the build's cargo command removes every embed key it doesn't set (`release_build_command`), so a `RYO_EMBED_*` variable left in the shell never ships. `TILED_PROJECT` empty and `AUDIO_BUFFER_FRAMES` 0 still mean none.
 
-Adding a setting: its line in the table, a `ResolvedSettings` field that `resolve_settings` sets from the layer (and `BuilderOverrides` if it has a builder call), the copy in `EngineBuilder::resolve_in`, and `WorkspaceConfig::apply_project` if the public config shows it. `every_table_entry_reaches_the_resolved_settings` fails until `resolve_settings` uses it; the Ryo.toml reader, the embedding, `src/build.rs` and the misspelt-key check need nothing more.
+Adding a setting: its line in the table (which gives its `ResolvedSettings` and `BuilderOverrides` fields, its default and its layering), an `EngineBuilder` call if it has one, the copy in `EngineBuilder::resolve_in`, and `WorkspaceConfig::apply_project` if the public config shows it. The Ryo.toml reader, the embedding, the resolver, `src/build.rs` and the misspelt-key check need nothing more; `every_table_entry_reaches_the_resolved_settings` and the layering test check it.
 
 ## Project File
 
