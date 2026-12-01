@@ -58,7 +58,6 @@ fn main() -> EngineResult<()> {
   // scaled by whole numbers.
   EngineBuilder::new()
     .resolution(1280, 720)
-    .fixed_hz(60)
     .start_scene(GameScene)
     .build()
     .run()
