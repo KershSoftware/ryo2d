@@ -31,7 +31,7 @@ pub(crate) const DEFAULT_VOICE_VOLUME: f32 = 1.0;
 /// Engine default ambience volume.
 pub(crate) const DEFAULT_AMBIENCE_VOLUME: f32 = 1.0;
 /// Engine default window title.
-pub(crate) const DEFAULT_TITLE: &str = "Ryo2D";
+pub(super) const DEFAULT_TITLE: &str = "Ryo2D";
 
 impl ResolvedSettings {
   /// How the world reaches the window: pixel art, a fit of the resolution a

@@ -159,7 +159,7 @@ macro_rules! project_settings {
 
     /// For each entry, the layers that set it and checks of its resolved value
     #[cfg(test)]
-    pub(crate) fn layering_cases() -> Vec<LayeringCase> {
+    pub(super) fn layering_cases() -> Vec<LayeringCase> {
       vec![$(
         LayeringCase {
           name: stringify!($field),
@@ -612,7 +612,7 @@ fn sample<T: TableValue>(value: toml::Value) -> T {
 
 /// One table entry's layering, for the test that checks every entry
 #[cfg(test)]
-pub(crate) struct LayeringCase {
+pub(super) struct LayeringCase {
   pub name: &'static str,
   /// The project layer setting only this entry, to its sample
   pub project_sample: ProjectLayer,
