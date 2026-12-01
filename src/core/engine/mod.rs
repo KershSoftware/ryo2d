@@ -547,6 +547,12 @@ pub(crate) fn init_world_resources(
   world.insert_resource(crate::core::text::TextEffects::default());
   world.insert_resource(crate::core::ui::UiTheme::default());
   world.insert_resource(PhysicsPaused(false));
+  // Audio first, so that it is entered first and left last
+  crate::core::audio::register_scene_scope(world);
+  crate::core::particles::register_scene_scope(world);
+  crate::core::skeleton::register_scene_scope(world);
+  #[cfg(dev_tools)]
+  crate::core::console::register_scene_scope(world);
   // Shared by map landings and the map drawer from the first frame, so a
   // map spawned entering the first scene is padded off the frame too
   world.insert_resource(crate::core::tilemap::padded::PaddedCache::default());

@@ -74,7 +74,9 @@ pub(crate) use draw::bones_drawn;
 pub(crate) use draw::{Carrier, Drawn, MeshPart, Part, Parts, RegionQuad};
 pub use event::{SkeletonEvent, SkeletonTrackEvent};
 pub use ik::IkValues;
-pub(crate) use scope::{SkeletonStore, hold_scenes, in_scene, release_scene};
+pub(crate) use scope::{SkeletonStore, register_scene_scope};
+#[cfg(test)]
+pub(crate) use scope::{hold_scenes, in_scene};
 pub use skin::Skin;
 pub use socket::BoneSocket;
 pub(crate) use socket::skip_sockets;

@@ -5,20 +5,45 @@
 
 use super::store::ParticleStore;
 use crate::core::ecs::World;
+use crate::core::scene::{SceneScope, register_scene_scope as register_scene_scope_in};
+
+/// The scene stack's view of the particles: the emitters a scene's code
+/// adds are that scene's, held with it, and left to no scene as it exits
+pub(crate) fn register_scene_scope(world: &mut World) {
+  register_scene_scope_in(
+    world,
+    SceneScope {
+      enter,
+      leave,
+      hold: |world, holds| hold_scenes(world, holds.stopped.iter().copied()),
+      release: release_scene,
+    },
+  );
+}
+
+/// Scene `scope`'s code begins: the emitters it adds belong to that scene.
+/// The scope that was current; `None` in a world without a particle store
+fn enter(world: &mut World, scope: u64) -> Option<u64> {
+  world
+    .get_resource_mut::<ParticleStore>()
+    .and_then(|mut store| store.set_scope(Some(scope)))
+}
+
+/// The scene's code ended: `previous` is current again
+fn leave(world: &mut World, previous: Option<u64>) {
+  if let Some(mut store) = world.get_resource_mut::<ParticleStore>() {
+    store.set_scope(previous);
+  }
+}
 
 /// Run `f` as scene `scope`'s code: the emitters it adds belong to that
 /// scene, and are held with it. A world without a particle store just
 /// runs `f`
+#[cfg(test)]
 pub(crate) fn in_scene<R>(world: &mut World, scope: u64, f: impl FnOnce(&mut World) -> R) -> R {
-  let previous = world
-    .get_resource_mut::<ParticleStore>()
-    .map(|mut store| store.set_scope(Some(scope)));
+  let previous = enter(world, scope);
   let result = f(world);
-  if let Some(previous) = previous
-    && let Some(mut store) = world.get_resource_mut::<ParticleStore>()
-  {
-    store.set_scope(previous);
-  }
+  leave(world, previous);
   result
 }
 

@@ -42,7 +42,9 @@ pub(crate) use dispatch::run_line;
 #[cfg(all(dev_tools, test))]
 pub(crate) use registry::erase;
 #[cfg(dev_tools)]
-pub(crate) use registry::{ConsoleCommands, EngineHooks, Handler, valid_name};
+pub(crate) use registry::{
+  ConsoleCommands, EngineHooks, Handler, register_scene_scope, valid_name,
+};
 
 #[cfg(dev_tools)]
 use std::collections::VecDeque;

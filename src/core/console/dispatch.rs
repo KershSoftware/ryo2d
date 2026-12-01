@@ -14,7 +14,7 @@ use super::command::{Command, split};
 use super::registry::{ConsoleCommands, EngineHooks, ErasedSceneHandler, Handler};
 use crate::core::ecs::World;
 use crate::core::engine::SceneHost;
-use crate::core::scene::SceneAction;
+use crate::core::scene::{Applied as SceneApplied, SceneAction};
 
 /// Run `line` as if typed: the lines its command prints go to the console,
 /// then its error in red. A scene action it asks for is applied to the
@@ -83,9 +83,9 @@ pub(crate) fn run_line(world: &mut World, hooks: &mut EngineHooks<'_>, line: &st
     } else {
       let kind = action.kind();
       match apply(world, action) {
-        Applied::Done => {}
-        Applied::Quit => *hooks.quit = true,
-        Applied::Waiting => print(
+        SceneApplied::Done => {}
+        SceneApplied::Quit => *hooks.quit = true,
+        SceneApplied::Waiting => print(
           world,
           format!("{name}: a scene transition is running; its {kind} was dropped"),
           colors::ERROR,
@@ -129,35 +129,18 @@ fn run_scene(
   }
 }
 
-/// What applying an action came to
-enum Applied {
-  Done,
-  /// The game should quit: a quit, or a stack left empty
-  Quit,
-  /// A scene transition is running: the change was dropped, as the UI's is
-  Waiting,
-}
-
-/// Apply `action` to the stack, as a scene's `update` action is. A scene
-/// change waits out a running transition as the UI's does: only a quit gets
-/// through.
-fn apply(world: &mut World, action: SceneAction) -> Applied {
+/// Apply `action` to the stack, as a scene's `update` action is
+/// (`SceneManager::apply`). A scene change waits out a running transition
+/// as the UI's does: only a quit gets through. With no scene stack, a quit
+/// still quits.
+fn apply(world: &mut World, action: SceneAction) -> SceneApplied {
   let Some(mut host) = world.remove_non_send::<SceneHost>() else {
     return match action {
-      SceneAction::Quit => Applied::Quit,
-      _ => Applied::Done,
+      SceneAction::Quit => SceneApplied::Quit,
+      _ => SceneApplied::Done,
     };
   };
-  let scenes = &mut host.scenes;
-  let applied = if scenes.is_transitioning() && !matches!(action, SceneAction::Quit) {
-    Applied::Waiting
-  } else if scenes.handle_action(action, world) {
-    scenes.sync_pauses(world);
-    Applied::Done
-  } else {
-    scenes.sync_pauses(world);
-    Applied::Quit
-  };
+  let applied = host.scenes.apply(action, world);
   world.insert_non_send(host);
   applied
 }

@@ -3,21 +3,21 @@
 use std::any::Any;
 use std::time::Duration;
 
-use crate::core::audio;
 use crate::core::ecs::World;
 use crate::core::ecs::kernel::CheckChangeTicks;
 use crate::core::graphics::GpuRenderContext;
 use crate::core::input::Input;
 use crate::core::messages::SceneMessages;
-use crate::core::particles;
 use crate::core::schedule::SceneSchedules;
-use crate::core::skeleton;
 use crate::core::time::Time;
 use crate::core::ui::UiContext;
 use crate::profile_scope;
 
 use super::cleanup::execute_cleanup;
-use super::{PhysicsPaused, Scene, SceneAction, SceneCleanup, SceneContext, Transition};
+use super::{
+  Applied, MAX_SCENE_SCOPES, PhysicsPaused, Scene, SceneAction, SceneCleanup, SceneContext,
+  SceneHolds, SceneScopes, Transition,
+};
 
 /// A scene on the stack with what it owns: its systems, its message read
 /// positions and its console scope.
@@ -90,6 +90,9 @@ impl SceneSlot {
 pub struct SceneManager {
   /// Stack of scenes (back = top)
   scenes: Vec<SceneSlot>,
+  /// Each stacked scene's scope id, as `scenes` (changed only with it), so
+  /// the scenes held are a slice of it
+  scope_ids: Vec<u64>,
   /// Active transition state
   transition_state: Option<TransitionState>,
   /// Scope ids of the scenes that exited since `take_exited`
@@ -141,20 +144,22 @@ enum TransitionPhase {
   In,
 }
 
-/// Drop what a scene that exited owned in the world: the console commands
-/// it registered, and the voices it played: its loops, its paused or held
-/// one-shots and its one-shots with more than 2 s left (but on `ui`) stop
-/// with their fades, and the rest of its playing one-shots play to their
-/// end. The particle emitters and skeletons it added that outlive it belong
-/// to no scene.
+/// The scene scopes registered in `world`, taken by value so that none of
+/// the world is borrowed while they run; none in a world without them
+fn scene_scopes(world: &World) -> SceneScopes {
+  world
+    .get_resource::<SceneScopes>()
+    .copied()
+    .unwrap_or_default()
+}
+
+/// Drop what a scene that exited owned in the world: each registered scene
+/// scope releases it (the console commands it registered, the voices it
+/// played, the particle emitters and skeletons it added)
 fn release_scope(world: &mut World, scope_id: u64) {
-  #[cfg(dev_tools)]
-  if let Some(mut commands) = world.get_resource_mut::<crate::core::console::ConsoleCommands>() {
-    commands.clear_scope(scope_id);
+  for (_, scope) in scene_scopes(world).scopes() {
+    (scope.release)(world, scope_id);
   }
-  audio::release_scene(world, scope_id);
-  particles::release_scene(world, scope_id);
-  skeleton::release_scene(world, scope_id);
 }
 
 /// A scene change: a press buffered on one scene never acts on the next,
@@ -166,13 +171,22 @@ fn input_scene_changed(world: &mut World) {
   }
 }
 
-/// Run `f` as scene `scope`'s code: the voices it plays and the particle
-/// emitters and skeletons it adds are that scene's (`audio::in_scene`,
-/// `particles::in_scene`, `skeleton::in_scene`)
+/// Run `f` as scene `scope`'s code: what it plays, adds and registers is
+/// that scene's. Each registered scene scope is entered in the order
+/// registered and left in the reverse order; the scopes that were current
+/// are kept here, on the stack, as calls nest (a callback that changes
+/// scenes runs other scenes' callbacks inside it).
 fn in_scene<R>(world: &mut World, scope: u64, f: impl FnOnce(&mut World) -> R) -> R {
-  audio::in_scene(world, scope, |world| {
-    particles::in_scene(world, scope, |world| skeleton::in_scene(world, scope, f))
-  })
+  let scopes = scene_scopes(world);
+  let mut previous = [None; MAX_SCENE_SCOPES];
+  for (i, entered) in scopes.scopes() {
+    previous[i] = (entered.enter)(world, scope);
+  }
+  let result = f(world);
+  for (i, entered) in scopes.scopes().rev() {
+    (entered.leave)(world, previous[i]);
+  }
+  result
 }
 
 impl SceneManager {
@@ -187,6 +201,7 @@ impl SceneManager {
   pub fn new() -> Self {
     SceneManager {
       scenes: Vec::new(),
+      scope_ids: Vec::new(),
       transition_state: None,
       exited: Vec::new(),
       entries: 0,
@@ -194,11 +209,19 @@ impl SceneManager {
     }
   }
 
-  /// A slot for `scene`, with the next scope id
-  fn slot(&mut self, scene: Box<dyn Scene>) -> SceneSlot {
+  /// Stack a slot for `scene`, with the next scope id
+  fn push_slot(&mut self, scene: Box<dyn Scene>) {
     let scope_id = self.next_scope;
     self.next_scope += 1;
-    SceneSlot::new(scene, scope_id)
+    self.scenes.push(SceneSlot::new(scene, scope_id));
+    self.scope_ids.push(scope_id);
+  }
+
+  /// Take the top slot off the stack
+  fn pop_slot(&mut self) -> Option<SceneSlot> {
+    let slot = self.scenes.pop()?;
+    self.scope_ids.pop();
+    Some(slot)
   }
 
   /// How many scenes have been entered so far: a frame that raises it
@@ -216,8 +239,7 @@ impl SceneManager {
   /// Create a scene manager with an initial scene, entered by `enter_initial`.
   pub fn with_scene(scene: Box<dyn Scene>) -> Self {
     let mut manager = Self::new();
-    let slot = manager.slot(scene);
-    manager.scenes.push(slot);
+    manager.push_slot(scene);
     manager
   }
 
@@ -229,7 +251,7 @@ impl SceneManager {
 
   fn enter_top(&mut self, world: &mut World) {
     input_scene_changed(world);
-    self.sync_audio_holds(world);
+    self.sync_holds(world);
     let Some(top) = self.scenes.last_mut() else {
       return;
     };
@@ -300,8 +322,7 @@ impl SceneManager {
     if let Some(current) = self.scenes.last_mut() {
       current.call(world, |scene, ctx| scene.on_pause(ctx));
     }
-    let slot = self.slot(scene);
-    self.scenes.push(slot);
+    self.push_slot(scene);
     self.enter_top(world);
   }
 
@@ -313,13 +334,13 @@ impl SceneManager {
     world: &mut World,
     returned: Option<Box<dyn Any>>,
   ) -> Option<Box<dyn Scene>> {
-    let mut slot = self.scenes.pop()?;
+    let mut slot = self.pop_slot()?;
     slot.call(world, |scene, ctx| scene.on_exit(ctx));
     release_scope(world, slot.scope_id);
     self.exited.push(slot.scope_id);
     // The scenes below update again, and are heard as the new top resumes
     input_scene_changed(world);
-    self.sync_audio_holds(world);
+    self.sync_holds(world);
     if let Some(top) = self.scenes.last_mut() {
       top.call(world, |scene, ctx| scene.on_resume(ctx, returned));
     }
@@ -329,7 +350,7 @@ impl SceneManager {
   /// Replace the top scene: it exits, its cleanup runs, the new one enters.
   pub fn switch(&mut self, scene: Box<dyn Scene>, world: &mut World) {
     profile_scope!("cpu:scene_switch");
-    if let Some(mut current) = self.scenes.pop() {
+    if let Some(mut current) = self.pop_slot() {
       let cleanup = current.scene.cleanup_on_exit();
       current.call(world, |scene, ctx| scene.on_exit(ctx));
       release_scope(world, current.scope_id);
@@ -337,19 +358,18 @@ impl SceneManager {
       drop(current);
       execute_cleanup(cleanup, world);
     }
-    let slot = self.slot(scene);
-    self.scenes.push(slot);
+    self.push_slot(scene);
     self.enter_top(world);
   }
 
   /// Exit every scene, top to bottom.
   pub fn clear(&mut self, world: &mut World) {
-    while let Some(mut slot) = self.scenes.pop() {
+    while let Some(mut slot) = self.pop_slot() {
       slot.call(world, |scene, ctx| scene.on_exit(ctx));
       release_scope(world, slot.scope_id);
       self.exited.push(slot.scope_id);
     }
-    self.sync_audio_holds(world);
+    self.sync_holds(world);
   }
 
   /// Exit every scene, run the top scene's cleanup, then enter `scene`.
@@ -360,8 +380,7 @@ impl SceneManager {
       .map_or(SceneCleanup::NONE, |slot| slot.scene.cleanup_on_exit());
     self.clear(world);
     execute_cleanup(cleanup, world);
-    let slot = self.slot(scene);
-    self.scenes.push(slot);
+    self.push_slot(scene);
     self.enter_top(world);
   }
 
@@ -410,8 +429,26 @@ impl SceneManager {
     action
   }
 
+  /// Apply `action` and keep the pauses in step (`sync_pauses`). `Waiting`:
+  /// a transition is running and the change was dropped (`Quit` is never
+  /// dropped). `Quit`: the game should end (a quit, or a stack left empty).
+  /// The UI pass, the scenes' update and the console apply their actions
+  /// through this.
+  pub(crate) fn apply(&mut self, action: SceneAction, world: &mut World) -> Applied {
+    if self.is_transitioning() && !matches!(action, SceneAction::Continue | SceneAction::Quit) {
+      return Applied::Waiting;
+    }
+    let running = self.handle_action(action, world);
+    self.sync_pauses(world);
+    if running {
+      Applied::Done
+    } else {
+      Applied::Quit
+    }
+  }
+
   /// Apply a scene action. Returns `false` when the game should quit.
-  pub fn handle_action(&mut self, action: SceneAction, world: &mut World) -> bool {
+  fn handle_action(&mut self, action: SceneAction, world: &mut World) -> bool {
     match action {
       SceneAction::Continue => true,
       SceneAction::Push(scene) => {
@@ -741,23 +778,22 @@ impl SceneManager {
     if let Some(mut paused) = world.get_resource_mut::<PhysicsPaused>() {
       paused.0 = self.is_physics_paused();
     }
-    self.sync_audio_holds(world);
+    self.sync_holds(world);
   }
 
-  /// Tell the audio engine which scenes are not heard: those not updated
-  /// (below `update_from`), when the top scene `holds_audio_below`. Tell the
-  /// particle store and the skeleton store which scenes' emitters and
-  /// skeletons are frozen: those below `update_from`, whatever
-  /// `holds_audio_below` says. A scene transition holds none of them.
-  fn sync_audio_holds(&self, world: &mut World) {
-    let stopped = &self.scenes[..self.update_from()];
-    let unheard = match self.scenes.last() {
+  /// Tell each registered scene scope which scenes are held: those not
+  /// updated (below `update_from`) are stopped, and silenced too when the
+  /// top scene `holds_audio_below`. A scene transition holds none of them.
+  fn sync_holds(&self, world: &mut World) {
+    let stopped = &self.scope_ids[..self.update_from()];
+    let silenced = match self.scenes.last() {
       Some(top) if top.scene.holds_audio_below() => stopped,
       _ => &[],
     };
-    audio::hold_scenes(world, unheard.iter().map(|slot| slot.scope_id));
-    particles::hold_scenes(world, stopped.iter().map(|slot| slot.scope_id));
-    skeleton::hold_scenes(world, stopped.iter().map(|slot| slot.scope_id));
+    let holds = SceneHolds { stopped, silenced };
+    for (_, scope) in scene_scopes(world).scopes() {
+      (scope.hold)(world, &holds);
+    }
   }
 }
 
@@ -773,6 +809,7 @@ mod tests {
   use crate::core::ecs::kernel::{IntoScheduleConfigs, ScheduleSystem};
   use crate::core::ecs::{Allow, Component, Disabled, ResMut, Resource, Transform, World};
   use crate::core::messages::{register_message, update_messages};
+  use crate::core::scene::SceneScope;
   use crate::core::schedule::{Phase, SceneScheduleError};
   use std::sync::{Arc, Mutex};
 
@@ -3219,5 +3256,208 @@ mod tests {
     });
     let plain = outcome(fading, |log| SceneAction::Switch(Tagged::new(log, "c")));
     assert_eq!(with_none, plain);
+  }
+
+  #[test]
+  fn applying_an_action_keeps_the_pauses_in_step() {
+    let log: Shared = Arc::default();
+    let mut world = world();
+    let mut m = SceneManager::with_scene(rec(&log, "a"));
+    m.enter_initial(&mut world);
+    let paused = |world: &World| world.resource::<PhysicsPaused>().0;
+    assert_eq!(
+      m.apply(SceneAction::Push(rec(&log, "b")), &mut world),
+      Applied::Done
+    );
+    assert!(
+      paused(&world),
+      "an opaque scene over another pauses physics"
+    );
+    assert_eq!(m.apply(SceneAction::Pop, &mut world), Applied::Done);
+    assert!(!paused(&world));
+    assert_eq!(m.apply(SceneAction::Continue, &mut world), Applied::Done);
+    assert_eq!(m.apply(SceneAction::Quit, &mut world), Applied::Quit);
+    assert_eq!(m.len(), 1, "a quit leaves the stack as it was");
+    assert_eq!(
+      m.apply(SceneAction::Pop, &mut world),
+      Applied::Quit,
+      "a pop that leaves the stack empty ends the game"
+    );
+  }
+
+  #[test]
+  fn an_action_applied_during_a_transition_waits_unless_it_quits() {
+    let log: Shared = Arc::default();
+    let mut world = world();
+    let mut m = SceneManager::with_scene(rec(&log, "a"));
+    m.enter_initial(&mut world);
+    let fade = Transition::fade(Duration::from_millis(50));
+    assert_eq!(
+      m.apply(SceneAction::SwitchWith(rec(&log, "b"), fade), &mut world),
+      Applied::Done
+    );
+    assert!(m.is_transitioning());
+    assert_eq!(
+      m.apply(SceneAction::Switch(rec(&log, "c")), &mut world),
+      Applied::Waiting
+    );
+    assert_eq!(m.top_scope(), Some(1), "the change was dropped");
+    assert!(m.is_transitioning(), "the fade runs on");
+    assert_eq!(m.apply(SceneAction::Quit, &mut world), Applied::Quit);
+  }
+
+  /// What the test scope saw, and the scope it holds current
+  #[derive(Resource, Default)]
+  struct ScopeLog {
+    events: Vec<String>,
+    current: Option<u64>,
+  }
+
+  fn scope_log(world: &mut World) -> crate::core::ecs::Mut<'_, ScopeLog> {
+    world.get_resource_or_insert_with(ScopeLog::default)
+  }
+
+  /// A scope whose four functions note what they are given
+  fn test_scope() -> SceneScope {
+    SceneScope {
+      enter: |world, scope| {
+        let mut log = scope_log(world);
+        log.events.push(format!("enter {scope}"));
+        log.current.replace(scope)
+      },
+      leave: |world, previous| {
+        let mut log = scope_log(world);
+        log.events.push("leave".into());
+        log.current = previous;
+      },
+      hold: |world, holds| {
+        let event = format!("hold {:?} {:?}", holds.stopped, holds.silenced);
+        scope_log(world).events.push(event);
+      },
+      release: |world, scope| scope_log(world).events.push(format!("release {scope}")),
+    }
+  }
+
+  fn take_events(world: &mut World) -> Vec<String> {
+    std::mem::take(&mut scope_log(world).events)
+  }
+
+  #[test]
+  fn a_registered_scope_is_entered_left_held_and_released() {
+    let log: Shared = Arc::default();
+    let mut world = world();
+    world.resource_mut::<SceneScopes>().register(test_scope());
+    let mut m = SceneManager::with_scene(rec(&log, "a"));
+    m.enter_initial(&mut world);
+    assert_eq!(
+      take_events(&mut world),
+      ["hold [] []", "enter 1", "leave"],
+      "a's on_enter runs inside its scope"
+    );
+    m.apply(SceneAction::Push(rec(&log, "b")), &mut world);
+    assert_eq!(
+      take_events(&mut world),
+      [
+        "enter 1",
+        "leave",
+        "hold [1] [1]",
+        "enter 2",
+        "leave",
+        "hold [1] [1]"
+      ],
+      "a pauses in its scope, then b enters over it, holding a"
+    );
+    m.apply(SceneAction::Pop, &mut world);
+    assert_eq!(
+      take_events(&mut world),
+      [
+        "enter 2",
+        "leave",
+        "release 2",
+        "hold [] []",
+        "enter 1",
+        "leave",
+        "hold [] []"
+      ],
+      "b exits in its scope and is released; a resumes"
+    );
+    // A top scene that leaves the scenes below audible silences none
+    m.apply(SceneAction::Push(Box::new(Audible)), &mut world);
+    assert!(take_events(&mut world).contains(&"hold [1] []".to_string()));
+  }
+
+  /// A scene that stops the scenes below it but lets them be heard
+  struct Audible;
+
+  impl Scene for Audible {
+    fn holds_audio_below(&self) -> bool {
+      false
+    }
+  }
+
+  #[test]
+  fn a_scene_change_inside_a_callback_restores_the_scope_before_it() {
+    let log: Shared = Arc::default();
+    let mut world = world();
+    world.resource_mut::<SceneScopes>().register(test_scope());
+    let mut m = SceneManager::with_scene(rec(&log, "a"));
+    m.enter_initial(&mut world);
+    take_events(&mut world);
+    // Scope 9 stands for the callback that changes scenes: the push runs
+    // a's and b's callbacks inside it
+    let applied = in_scene(&mut world, 9, |world| {
+      let applied = m.apply(SceneAction::Push(rec(&log, "b")), world);
+      assert_eq!(
+        scope_log(world).current,
+        Some(9),
+        "the callback's scope is back"
+      );
+      applied
+    });
+    assert_eq!(applied, Applied::Done);
+    assert_eq!(
+      scope_log(&mut world).current,
+      None,
+      "and so is the one before it"
+    );
+    let events = take_events(&mut world);
+    assert_eq!(events.first().map(String::as_str), Some("enter 9"));
+    assert!(
+      events.contains(&"enter 2".to_string()),
+      "b entered in its scope"
+    );
+    assert_eq!(events.last().map(String::as_str), Some("leave"));
+  }
+
+  #[test]
+  fn a_scope_whose_resource_is_missing_does_nothing() {
+    let mut world = World::new();
+    crate::core::audio::register_scene_scope(&mut world);
+    crate::core::particles::register_scene_scope(&mut world);
+    crate::core::skeleton::register_scene_scope(&mut world);
+    #[cfg(dev_tools)]
+    crate::core::console::register_scene_scope(&mut world);
+    let scopes = *world.resource::<SceneScopes>();
+    let holds = SceneHolds {
+      stopped: &[1],
+      silenced: &[1],
+    };
+    let mut seen = 0;
+    for (_, scope) in scopes.scopes() {
+      assert_eq!((scope.enter)(&mut world, 1), None);
+      (scope.leave)(&mut world, Some(2));
+      (scope.hold)(&mut world, &holds);
+      (scope.release)(&mut world, 1);
+      seen += 1;
+    }
+    assert_eq!(seen, if cfg!(dev_tools) { 4 } else { 3 });
+    assert!(!world.contains_resource::<crate::core::audio::AudioEngine>());
+    assert!(!world.contains_resource::<crate::core::particles::ParticleStore>());
+    assert!(!world.contains_resource::<crate::core::skeleton::SkeletonStore>());
+    // And the manager runs a scene with none of them
+    let log: Shared = Arc::default();
+    let mut m = SceneManager::with_scene(rec(&log, "a"));
+    m.sync_pauses(&mut world);
+    assert_eq!(m.apply(SceneAction::Continue, &mut world), Applied::Done);
   }
 }

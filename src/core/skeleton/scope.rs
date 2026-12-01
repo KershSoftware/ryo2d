@@ -5,6 +5,7 @@
 
 use super::component::Skeleton;
 use crate::core::ecs::{Allow, Disabled, Resource, World};
+use crate::core::scene::{SceneScope, register_scene_scope as register_scene_scope_in};
 
 /// What the world keeps of its skeletons as a whole: the scene whose code
 /// runs, which a skeleton added now belongs to, the scenes held, how many
@@ -89,19 +90,43 @@ impl SkeletonStore {
   }
 }
 
+/// The scene stack's view of the skeletons: the skeletons a scene's code
+/// adds are that scene's, held with it, and left to no scene as it exits
+pub(crate) fn register_scene_scope(world: &mut World) {
+  register_scene_scope_in(
+    world,
+    SceneScope {
+      enter,
+      leave,
+      hold: |world, holds| hold_scenes(world, holds.stopped.iter().copied()),
+      release: release_scene,
+    },
+  );
+}
+
+/// Scene `scope`'s code begins: the skeletons it adds belong to that scene.
+/// The scope that was current; `None` in a world without a skeleton store
+fn enter(world: &mut World, scope: u64) -> Option<u64> {
+  world
+    .get_resource_mut::<SkeletonStore>()
+    .and_then(|mut store| store.scope.replace(scope))
+}
+
+/// The scene's code ended: `previous` is current again
+fn leave(world: &mut World, previous: Option<u64>) {
+  if let Some(mut store) = world.get_resource_mut::<SkeletonStore>() {
+    store.scope = previous;
+  }
+}
+
 /// Run `f` as scene `scope`'s code: the skeletons it adds belong to that
 /// scene, and are held with it. A world without a skeleton store just runs
 /// `f`
+#[cfg(test)]
 pub(crate) fn in_scene<R>(world: &mut World, scope: u64, f: impl FnOnce(&mut World) -> R) -> R {
-  let previous = world
-    .get_resource_mut::<SkeletonStore>()
-    .map(|mut store| store.scope.replace(scope));
+  let previous = enter(world, scope);
   let result = f(world);
-  if let Some(previous) = previous
-    && let Some(mut store) = world.get_resource_mut::<SkeletonStore>()
-  {
-    store.scope = previous;
-  }
+  leave(world, previous);
   result
 }
 

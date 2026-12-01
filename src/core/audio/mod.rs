@@ -28,9 +28,9 @@ pub(crate) use clip::{ClipData, DECODE_THRESHOLD, EncodedClip};
 pub use engine::AudioEngine;
 #[cfg(test)]
 pub(crate) use engine::Meter;
-pub(crate) use engine::{
-  HEADLESS_SEED, hold_scenes, in_scene, release_scene, stop_scene_music, unlock,
-};
+pub(crate) use engine::{HEADLESS_SEED, register_scene_scope, stop_scene_music, unlock};
+#[cfg(test)]
+pub(crate) use engine::{in_scene, release_scene};
 #[doc(hidden)]
 pub use log::{AudioLogEntry, AudioLogKind};
 pub(crate) use mix::OPEN_HZ;

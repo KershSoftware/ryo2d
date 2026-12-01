@@ -111,7 +111,7 @@ pub use effect::{
   SubEmitter,
 };
 pub use emitter::{EmitterFinished, ParticleEmitter};
-pub(crate) use scope::{hold_scenes, in_scene, release_scene};
+pub(crate) use scope::register_scene_scope;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use step::{StepState, run_particle_step, run_unscaled_step};
 pub(crate) use step::{step_particles, step_unscaled_particles};

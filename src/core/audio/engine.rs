@@ -5692,23 +5692,53 @@ impl Drop for EngineState {
   }
 }
 
-/// Run `f` as scene `scope`'s code (a callback, one of its systems, or its
-/// UI nodes' observers): the voices it plays belong to that scene, and all
-/// but its one-shots nearly over (or on `ui`) stop as it exits. The
-/// changes it made to voices are applied as it ends, so those made to a
-/// voice it started reach kira with the start. A world without an audio
-/// engine just runs `f`
-pub(crate) fn in_scene<R>(world: &mut World, scope: u64, f: impl FnOnce(&mut World) -> R) -> R {
-  let previous = world
+/// The scene stack's view of the audio engine: the voices a scene's code
+/// plays are that scene's, held while the stack does not hear it, and
+/// stopped or left to finish as it exits. Registered before the other
+/// scene scopes, so that it is left after them: what a callback queued is
+/// applied once their scopes are back
+pub(crate) fn register_scene_scope(world: &mut World) {
+  crate::core::scene::register_scene_scope(
+    world,
+    crate::core::scene::SceneScope {
+      enter: enter_scene,
+      leave: leave_scene,
+      hold: |world, holds| hold_scenes(world, holds.silenced.iter().copied()),
+      release: release_scene,
+    },
+  );
+}
+
+/// Scene `scope`'s code begins (a callback, one of its systems, or its UI
+/// nodes' observers): the voices it plays belong to that scene. The scope
+/// that was current; `None` in a world without an audio engine
+fn enter_scene(world: &mut World, scope: u64) -> Option<u64> {
+  world
     .get_resource_mut::<AudioEngine>()
-    .map(|mut engine| engine.set_scope(Some(scope)));
-  let result = f(world);
-  if let Some(previous) = previous {
-    apply_queued(world);
-    if let Some(mut engine) = world.get_resource_mut::<AudioEngine>() {
-      engine.set_scope(previous);
-    }
+    .and_then(|mut engine| engine.set_scope(Some(scope)))
+}
+
+/// The scene's code ended: the changes it made to voices are applied, so
+/// those made to a voice it started reach kira with the start, and then
+/// `previous` is current again
+fn leave_scene(world: &mut World, previous: Option<u64>) {
+  if !world.contains_resource::<AudioEngine>() {
+    return;
   }
+  apply_queued(world);
+  if let Some(mut engine) = world.get_resource_mut::<AudioEngine>() {
+    engine.set_scope(previous);
+  }
+}
+
+/// Run `f` as scene `scope`'s code: the voices it plays belong to that
+/// scene, and all but its one-shots nearly over (or on `ui`) stop as it
+/// exits. A world without an audio engine just runs `f`
+#[cfg(test)]
+pub(crate) fn in_scene<R>(world: &mut World, scope: u64, f: impl FnOnce(&mut World) -> R) -> R {
+  let previous = enter_scene(world, scope);
+  let result = f(world);
+  leave_scene(world, previous);
   result
 }
 

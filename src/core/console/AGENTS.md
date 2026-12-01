@@ -23,7 +23,7 @@ The console window (`mod.rs`, the `Console` world resource) and the commands typ
 
 Names are lower-cased when added and when looked up. A name has at most one run-long entry (a built-in or a builder command) at the bottom, then the scenes' entries by scope id; scope ids grow with each scene made, so the uppermost scene's entry answers whatever order they registered in, and the one below answers again when it leaves. A scope re-adding its own name replaces its entry, and a second run-long entry replaces the first: the engine adds the built-ins first, then applies the builder's `console_command` and `remove_console_command` calls in the order made, so a builder `help` replaces the built-in. `remove` (the builder's, or `ConsoleScope::remove`) takes every entry of the name. A name that is empty or has whitespace is refused with one warning naming it.
 
-A scene's entries go when its slot leaves the stack (pop, switch, reset, clear): `release_scope` (`scene/manager.rs`) calls `ConsoleCommands::clear_scope`, beside the audio and particle releases.
+A scene's entries go when its slot leaves the stack (pop, switch, reset, clear): the console's scene scope (`register_scene_scope`, `registry.rs`, registered with developer tools only) calls `ConsoleCommands::clear_scope` as the manager releases the scene, beside the audio, particle and skeleton scopes; it has nothing to make current or hold.
 
 ## How a line runs (`dispatch::run_line`)
 
@@ -32,7 +32,7 @@ A scene's entries go when its slot leaves the stack (pop, switch, reset, clear):
 3. `find` clones the spec and the handler (`Arc`s) out, so nothing of the registry is borrowed while the handler runs: a handler may add or remove commands, or pop its own scene.
 4. The handler runs (above). A scene entry whose scope has no slot prints an error and its scope's entries are removed.
 5. Its printed lines go to the console, then an `Err` text in red. A line the handler prints through `ctx.console().print` goes in at once, so it comes before the command's own lines, which are buffered in `Command` until the handler returns.
-6. A scene action it asked for goes through `SceneManager::handle_action` and `sync_pauses`, as `update`'s does: a builder's or a built-in's always, a scene's only from the top scene (a lower scene's is dropped with a red line, as `update` drops one). During a transition only `Quit` applies; a scene change asked for then is dropped with a red line. A stack left empty, or `cmd.quit()`, asks the engine to quit (`run_console_line` inserts `QuitRequested`, as a scene's quit does).
+6. A scene action it asked for goes through `SceneManager::apply`, as `update`'s does: a builder's or a built-in's always, a scene's only from the top scene (a lower scene's is dropped with a red line, as `update` drops one). During a transition only `Quit` applies; a scene change asked for then is dropped (`Applied::Waiting`) with a red line. With no scene stack, a quit still quits and anything else does nothing. A stack left empty, or `cmd.quit()`, asks the engine to quit (`run_console_line` inserts `QuitRequested`, as a scene's quit does).
 
 The console runs once a frame in `console_tick`, after `PreUpdate` and before the UI pass, on real time, so commands work while the game is paused. A closed console does no work a frame: `console_tick` and the UI pass only read it, so the resource is neither changed nor taken out of the world (`a_closed_console_does_no_per_frame_work`); its clock and scroll ease stand still until it opens.
 

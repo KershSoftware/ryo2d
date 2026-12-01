@@ -29,7 +29,7 @@ mod manager;
 use std::any::Any;
 use std::time::Duration;
 
-use crate::core::ecs::Resource;
+use crate::core::ecs::{Resource, World};
 use crate::core::graphics::GpuRenderContext;
 use crate::core::ui::UiContext;
 
@@ -447,6 +447,86 @@ pub trait Scene: Any + 'static {
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PhysicsPaused(pub bool);
 
+/// What applying a scene action came to ([`SceneManager::apply`])
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Applied {
+  /// Applied (or started, with a transition that takes time)
+  Done,
+  /// A transition is running: the change was dropped
+  Waiting,
+  /// The game should end: a quit, or a stack left empty
+  Quit,
+}
+
+/// How many subsystems can register a scene scope
+pub(crate) const MAX_SCENE_SCOPES: usize = 8;
+
+/// What a subsystem that owns things for each scene (the voices it plays,
+/// the emitters and skeletons it adds, the console commands it registers)
+/// gives the scene stack. Each function does nothing in a world without
+/// the subsystem's resource.
+#[derive(Clone, Copy)]
+pub(crate) struct SceneScope {
+  /// A callback of scene `scope` begins: make it current, and give back
+  /// what was current
+  pub enter: fn(&mut World, u64) -> Option<u64>,
+  /// The callback ended: put `previous` back
+  pub leave: fn(&mut World, Option<u64>),
+  /// The scenes that are stopped under the top one, and those whose sound
+  /// the top one holds
+  pub hold: fn(&mut World, &SceneHolds),
+  /// Scene `scope` left the stack
+  pub release: fn(&mut World, u64),
+}
+
+/// The scope ids of the scenes held, bottom to top
+pub(crate) struct SceneHolds<'a> {
+  /// The scenes the stack does not update (below the lowest that updates)
+  pub stopped: &'a [u64],
+  /// The scenes not heard: `stopped` when the top scene
+  /// [`holds_audio_below`](Scene::holds_audio_below), else none
+  pub silenced: &'a [u64],
+}
+
+/// The registered scene scopes, in the order registered: a fixed number of
+/// slots, `Copy`, so the manager takes it out of the world by value and
+/// holds no borrow of it while it calls them. A world without it has none.
+#[derive(Resource, Clone, Copy, Default)]
+pub(crate) struct SceneScopes {
+  slots: [Option<SceneScope>; MAX_SCENE_SCOPES],
+  len: usize,
+}
+
+impl SceneScopes {
+  /// Add `scope` after those registered: it is entered after them and left
+  /// before them
+  pub(crate) fn register(&mut self, scope: SceneScope) {
+    let Some(slot) = self.slots.get_mut(self.len) else {
+      log::error!("more than {MAX_SCENE_SCOPES} scene scopes registered; this one is ignored");
+      return;
+    };
+    *slot = Some(scope);
+    self.len += 1;
+  }
+
+  /// Each registered scope with its index, in the order registered
+  pub(crate) fn scopes(&self) -> impl DoubleEndedIterator<Item = (usize, SceneScope)> + '_ {
+    self
+      .slots
+      .iter()
+      .enumerate()
+      .filter_map(|(i, slot)| slot.map(|scope| (i, scope)))
+  }
+}
+
+/// Register `scope` in `world`'s [`SceneScopes`], adding the resource if
+/// it is missing
+pub(crate) fn register_scene_scope(world: &mut World, scope: SceneScope) {
+  world
+    .get_resource_or_insert_with(SceneScopes::default)
+    .register(scope);
+}
+
 /// Insert the resources scene callbacks and systems expect, for tests.
 #[cfg(test)]
 pub(crate) fn init_world_resources_for_tests(world: &mut crate::core::ecs::World) {
@@ -493,6 +573,12 @@ pub(crate) fn init_world_resources_for_tests(world: &mut crate::core::ecs::World
     crate::core::particles::PARTICLE_HEADLESS_SEED,
   ));
   world.insert_resource(crate::core::skeleton::SkeletonStore::default());
+  // Audio first, as the engine registers them
+  crate::core::audio::register_scene_scope(world);
+  crate::core::particles::register_scene_scope(world);
+  crate::core::skeleton::register_scene_scope(world);
+  #[cfg(dev_tools)]
+  crate::core::console::register_scene_scope(world);
   register_engine_messages(world);
 }
 

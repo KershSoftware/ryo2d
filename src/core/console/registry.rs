@@ -15,7 +15,9 @@ use super::command::{Command, CommandSpec, WorldHandler};
 use crate::core::capture::CaptureTarget;
 use crate::core::diagnostics::{DebugConfig, OverlayMode};
 use crate::core::ecs::{Resource, World};
-use crate::core::scene::{Scene, SceneContext};
+use crate::core::scene::{
+  Scene, SceneContext, SceneScope, register_scene_scope as register_scene_scope_in,
+};
 use crate::core::settings::apply::AppliedSettings;
 
 /// A built-in command's handler: the world and the engine's own state.
@@ -147,6 +149,26 @@ impl ConsoleCommands {
       .cloned()
       .collect()
   }
+}
+
+/// The scene stack's view of the console's commands: a scene's entries
+/// leave with it (`ConsoleCommands::clear_scope`). Its handlers run inside
+/// the scene's other scopes, so this one has nothing to make current or
+/// hold
+pub(crate) fn register_scene_scope(world: &mut World) {
+  register_scene_scope_in(
+    world,
+    SceneScope {
+      enter: |_, _| None,
+      leave: |_, _| {},
+      hold: |_, _| {},
+      release: |world, scope| {
+        if let Some(mut commands) = world.get_resource_mut::<ConsoleCommands>() {
+          commands.clear_scope(scope);
+        }
+      },
+    },
+  );
 }
 
 /// The engine's own state a built-in command may change; game commands

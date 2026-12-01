@@ -22,7 +22,7 @@ use crate::core::ecs::kernel::{CheckChangeTicks, DetectChanges};
 use crate::core::ecs::{On, Res, ResMut, Resource, World};
 use crate::core::input::{Binding, Input, InputEvent, PlayerEvent, PlayerJoined, PlayerPadLost};
 use crate::core::messages::update_messages;
-use crate::core::scene::SceneAction;
+use crate::core::scene::{Applied, SceneAction};
 use crate::core::schedule::Phase;
 use crate::core::settings::Settings;
 use crate::core::settings::apply::diff;
@@ -601,14 +601,13 @@ impl Engine {
       if matches!(action, SceneAction::Continue) {
         break;
       }
-      let (keep_running, top_changed) = with_host(&mut self.world, |world, host| {
+      let (applied, top_changed) = with_host(&mut self.world, |world, host| {
         let scenes = &mut host.scenes;
         let before = scenes.top_scope();
-        let keep_running = scenes.handle_action(action, world);
-        scenes.sync_pauses(world);
-        (keep_running, scenes.top_scope() != before)
+        let applied = scenes.apply(action, world);
+        (applied, scenes.top_scope() != before)
       });
-      if !keep_running {
+      if applied == Applied::Quit {
         self.world.insert_resource(QuitRequested);
         break;
       }
@@ -1257,10 +1256,9 @@ pub(crate) fn scene_update_system(world: &mut World) {
   with_host(world, |world, host| {
     let scenes = &mut host.scenes;
     let action = scenes.update(world);
-    if !scenes.handle_action(action, world) {
+    if scenes.apply(action, world) == Applied::Quit {
       world.insert_resource(QuitRequested);
     }
-    scenes.sync_pauses(world);
   });
 }
 
