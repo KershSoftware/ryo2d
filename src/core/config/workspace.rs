@@ -645,6 +645,9 @@ impl WorkspaceConfig {
     set(&mut debug.enable_profiler, project.enable_profiler);
     set(&mut debug.logger_window, project.logger_window);
     set(&mut debug.dev_window_keys, project.dev_window_keys);
+    set(&mut debug.ui_cache, project.ui_cache);
+    set(&mut debug.ui_fragments, project.ui_fragments);
+    set(&mut debug.ui_retain, project.ui_retain);
 
     // Empty is no project: the default one
     self.tiled_project = project
@@ -654,9 +657,10 @@ impl WorkspaceConfig {
   }
 }
 
-/// Log a Ryo.toml warning, once a run: games read the workspace again (a
-/// menu that calls `Workspace::discover`), and one misspelt key needs one line.
-fn warn_once(message: String) {
+/// Log a Ryo.toml warning (or the resolver's, of a value it changed), once a
+/// run: games read the workspace again (a menu that calls
+/// `Workspace::discover`), and one misspelt key needs one line.
+pub(super) fn warn_once(message: String) {
   static WARNED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
   let first = WARNED
     .get_or_init(Default::default)

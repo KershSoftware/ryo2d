@@ -44,7 +44,7 @@ EngineBuilder::new()
 
 `UserPreferenceFilter::all()`, `none()`, `only(..)`, or an array, `Vec` or slice of `UserPreference` (`MasterVolume`, `MusicVolume`, `SfxVolume`, `UiVolume`, `VoiceVolume`, `AmbienceVolume`, `Resolution`, `DisplayMode`, `Vsync`, `ShowFps`, `ShadowQuality`, `Bindings`, `Deadzones`). Repeated calls combine. `Resolution` is the player's window size; the game's own resolution (the pixel-art target or design area) always comes from `Ryo.toml` and the builder. A setting the game does not keep still changes for the session.
 
-The fixed update rate is builder-only: `EngineBuilder::fixed_hz(hz)` (default 60). There is no Ryo.toml key for it.
+Every builder call that is a setting has a `Ryo.toml` key, and the call wins over it: `.fixed_hz(hz)` over `[system] fixed_hz`, `.target_fps(..)`, `.resizable(..)`, `.ui_scale(Some(..))`, `.ui_resolution(..)`, `.particle_budget(..)`, `.ui_cache(..)`, `.ui_fragments(..)`, `.ui_retain(..)` over theirs (below). `.ui_scale(None)` sets nothing, leaving the scale to `Ryo.toml`. Only the window size (`.window_size(w, h)`) has no key. A value from `Ryo.toml` is treated as the builder's call treats its argument, with one warning naming the key: `fixed_hz = 0` is 1, and a `ui_scale` that is not a positive number is the automatic scale.
 
 ## Ryo.toml
 
@@ -75,6 +75,12 @@ ambience_volume = 1.0
 show_fps = false
 target_background_fps = 0   # unfocused frame rate, 0 = target_fps
 background_rendering = true # keep presenting while unfocused
+target_fps = 60             # the frame rate cap while vsync is off
+fixed_hz = 60               # fixed updates (Scene::update, physics) a second, at least 1
+resizable = true            # the player can resize the window
+# ui_scale = 2.0            # render pixels per UI unit (default: automatic, UI units = screen units)
+ui_resolution = "render"    # render | window: the UI image at the render size (pixel art too) or the window's pixels
+particle_budget = 20000     # the most particles alive at once, over every emitter
 
 [tilemap]
 # tiled_project = "tiled/game.tiled-project"  # class and enum types of Tiled maps (default: project.tiled-project at the asset root)
@@ -89,6 +95,9 @@ disable_debug_keys = false  # true: F1-F5 do nothing (F5, borderless, is the one
 enable_profiler = false     # profiler scopes on from the start; ryo2d dev builds the profiler in (F10 opens it)
 logger_window = false       # open the logger window at start (F9 toggles it)
 # dev_window_keys = true    # F9, F10 and F12 (default: true with the tools)
+ui_cache = true             # false: UI node trees built every frame (the same output, slower), for chasing a UI bug
+ui_fragments = true         # false: unchanged UI subtrees laid out and resolved every frame
+ui_retain = true            # false: the whole UI drawn every frame (the same pixels, slower)
 
 [release]                   # read by `ryo2d build`, and by the web build for its save store
 # logo = "assets/icon.png"
@@ -110,8 +119,8 @@ difficulty = "normal"
 
 - A key that a known section (`[project]`, `[paths]`, `[system]`, `[debug]`, `[release]`, `[tilemap]`) does not have warns once at startup, naming the nearest known key. A value of the wrong type warns and is ignored. `[env]` and the game's own sections are free-form.
 - A `Ryo.toml` that cannot be read or is not TOML stops the game: `Engine::run` returns `EngineError::Project(ProjectError)` before any window opens (logged once with its causes), and a `main` that returns `EngineResult<()>` prints it and exits with code 1. Until then nothing is written to disk: no save folder, `system.json` or log file is made under the defaults the engine fell back to.
-- `audio_buffer_frames`, `resolution`, `pixel_art` and the background settings are the project's only: the player does not keep them.
-- `[debug]` holds the developer tools' switches, for a build with the tools (`cargo run`, `ryo2d dev`, `ryo2d build --dev-tools`). Unset, `console` and `dev_window_keys` are on and the rest off. A game built with plain `ryo2d build` has no tools and ignores the section (without a warning), but for `disable_debug_keys`, which still turns F5 off.
+- `audio_buffer_frames`, `resolution`, `pixel_art`, the background settings, `target_fps`, `fixed_hz`, `resizable`, `ui_scale`, `ui_resolution` and `particle_budget` are the project's only: the player does not keep them. (The UI scale a game sets while running, `ctx.screen().set_ui_scale`, lasts the session.)
+- `[debug]` holds the developer tools' switches, for a build with the tools (`cargo run`, `ryo2d dev`, `ryo2d build --dev-tools`). Unset, `console`, `dev_window_keys` and the three `ui_*` switches are on and the rest off. A game built with plain `ryo2d build` has no tools and ignores the section (without a warning), but for `disable_debug_keys`, which still turns F5 off; the `ui_*` switches then stay on, though the builder's `.ui_cache(..)`, `.ui_fragments(..)` and `.ui_retain(..)` still set them.
 
 ## The Web: `ryo2d::project!()`
 

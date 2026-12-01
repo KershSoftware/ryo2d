@@ -27,7 +27,7 @@ use winit::window::Window;
 use crate::core::asset::{AssetLoader, AssetServer, AssetSource, DiskSource, insert_registry};
 use crate::core::audio::{AudioEngine, VolumeKind, audio_system, default_mixer};
 use crate::core::capture::{AutoCaptureConfig, CaptureReport, CaptureState};
-use crate::core::config::{DisplayMode, ProjectFile, UserPreference};
+use crate::core::config::{DisplayMode, ProjectFile, ResolvedSettings, UserPreference};
 use crate::core::console::{Command, CommandSpec};
 use crate::core::cursor::CursorRequest;
 use crate::core::diagnostics::{
@@ -115,64 +115,40 @@ type WebStartup = crate::core::saves::browser::StartupGate<
   Box<Result<WebStore, crate::core::saves::SaveError>>,
 >;
 
-/// Configuration for the engine
+/// The engine's configuration as the build resolved it, never changed
+/// after the build
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
-  pub title: String,
-  pub width: u32,
-  pub height: u32,
-  pub target_fps: u32,
-  /// Fixed updates per second (the fixed timestep is `1 / fixed_hz`)
-  pub fixed_hz: u32,
+  /// Every project setting as resolved (the engine's defaults, then
+  /// Ryo.toml, then the builder): the title, the resolution, the frame
+  /// rates, the UI's scale and resolution, the particle budget, ...
+  pub settings: ResolvedSettings,
   /// The debug switches the build resolved; the engine keeps its own live
   /// copy, which the function keys, the console and the settings change
   pub debug: DebugConfig,
-  /// How the world reaches the window (`width`x`height` is the canvas in
+  /// How the world reaches the window (the resolution is the canvas in
   /// [`Presentation::Fit`] and the target in [`Presentation::PixelArt`])
   pub presentation: Presentation,
-  /// The window's initial logical size; `None` picks one from the resolution
+  /// The window's initial logical size, the player's when the game keeps
+  /// it; `None` picks one from the resolution
   pub window_size: Option<(u32, u32)>,
-  /// Whether the player can resize the window (default `true`)
-  pub resizable: bool,
-  /// Display mode (windowed, fullscreen, borderless)
+  /// The display mode the window opens in, the player's when the game
+  /// keeps it
   pub display_mode: DisplayMode,
-  /// Path to window icon (PNG). If None, uses embedded Ryo2D logo.
+  /// Path to window icon (PNG), after the launch's overrides (an icon.png
+  /// beside the game). If None, uses embedded Ryo2D logo.
   pub icon_path: Option<std::path::PathBuf>,
-  /// Render pixels per UI unit. `None` (the default) keeps UI units equal to
-  /// screen units at any display scale; `Some(2.0)` draws the UI twice as
-  /// big as one render pixel per unit would.
-  pub ui_scale: Option<f32>,
-  /// What resolution the UI image has (default `UiResolution::Render`)
-  pub ui_resolution: UiResolution,
-  /// Target FPS when the window is unfocused. 0 = use target_fps. Default: 0.
-  pub target_background_fps: u32,
-  /// Whether to keep drawing when the window is unfocused (the game keeps
-  /// running either way). Default: true.
-  pub background_rendering: bool,
-  /// The most particles alive at once, over every emitter (default
-  /// [`DEFAULT_PARTICLE_BUDGET`](crate::core::particles::DEFAULT_PARTICLE_BUDGET))
-  pub particle_budget: u32,
 }
 
 impl Default for EngineConfig {
   fn default() -> Self {
     EngineConfig {
-      title: String::from("Ryo2D"),
-      width: 1280,
-      height: 720,
-      target_fps: 60,
-      fixed_hz: 60,
+      settings: ResolvedSettings::defaults(),
       debug: DebugConfig::default(),
       presentation: Presentation::default(),
       window_size: None,
-      resizable: true,
       display_mode: DisplayMode::default(),
       icon_path: None,
-      ui_scale: None,
-      ui_resolution: UiResolution::default(),
-      target_background_fps: 0,
-      background_rendering: true,
-      particle_budget: crate::core::particles::DEFAULT_PARTICLE_BUDGET,
     }
   }
 }
@@ -315,8 +291,9 @@ pub struct Engine {
   ui_images: crate::core::ui::image_sizes::ImageSizes,
   /// The UI space; `set_ui_space` changes it
   ui_space: UiSpace,
-  /// The UI scale the builder or a `WindowRequest` asked for (`None`: the
-  /// automatic scale), which the UI space is computed at
+  /// The UI scale the build (Ryo.toml or the builder) or a `WindowRequest`
+  /// asked for (`None`: the automatic scale), which the UI space is
+  /// computed at
   requested_ui_scale: Option<f32>,
   /// UI render retention: what the UI image holds
   ui_retain: crate::core::render::ui_retain::UiRetain,
@@ -537,14 +514,17 @@ pub(crate) fn init_world_resources(
   particle_seed: u64,
   vsync: bool,
 ) {
-  let (w, h) = (config.width, config.height);
-  world.insert_resource(Time::new(config.fixed_hz));
+  let (w, h) = config.settings.resolution;
+  world.insert_resource(Time::new(config.settings.fixed_hz));
   world.insert_resource(Input::new());
   world.insert_resource(ScreenMapping::new(config.presentation, (w, h), 1.0));
   spawn_main_camera(world, glam::Vec2::new(w as f32, h as f32));
   insert_registry(world, registry);
   world.insert_resource(audio);
-  world.insert_resource(ParticleStore::new(config.particle_budget, particle_seed));
+  world.insert_resource(ParticleStore::new(
+    config.settings.particle_budget,
+    particle_seed,
+  ));
   world.insert_resource(crate::core::skeleton::SkeletonStore::default());
   world.insert_resource(EffectsManager::new());
   world.insert_resource(crate::core::render::Look::default());
@@ -701,8 +681,6 @@ impl Engine {
       config,
       initial_scene,
       settings,
-      audio_buffer_frames,
-      tiled_project,
       #[cfg(dev_tools)]
       game_name,
       #[cfg(dev_tools)]
@@ -733,7 +711,7 @@ impl Engine {
       crate::core::logging::headless_run();
     }
 
-    let initial_size = (config.width, config.height);
+    let initial_size = config.settings.resolution;
     // A project that could not be used keeps nothing on disk, as headless
     // runs do: the run ends before its first frame
     let keeps_files = !headless && project_error.is_none();
@@ -793,11 +771,11 @@ impl Engine {
     let debug_keys_enabled = !debug.disable_debug_keys && !headless;
     let initial_overlay_mode =
       OverlayMode::from_flags(debug.show_fps, debug.show_frame_timing, debug.show_stats);
-    let requested_ui_scale = config.ui_scale;
+    let requested_ui_scale = config.settings.ui_scale;
     let initial_ui_space = UiSpace::of(
       &ScreenMapping::new(config.presentation, initial_size, 1.0),
       requested_ui_scale,
-      config.ui_resolution,
+      config.settings.ui_resolution,
     );
 
     // The built-ins, then the builder's console calls in the order made: a
@@ -828,7 +806,7 @@ impl Engine {
     let mut world = World::new();
     // On the device, or silently on kira's mock backend when headless or
     // when the device fails to open, at the player's volume settings
-    let mut audio_engine = AudioEngine::open(!headless, audio_buffer_frames);
+    let mut audio_engine = AudioEngine::open(!headless, config.settings.audio_buffer_frames);
     // A headless run picks clips and draws gains and pitches the same way
     // each time, so its captures and tests repeat
     if headless {
@@ -871,13 +849,13 @@ impl Engine {
     if let Some(writer) = settings_writer {
       world.insert_resource(writer);
     }
-    if let Some(project) = tiled_project {
+    if let Some(project) = &config.settings.tiled_project {
       let server = world.resource::<AssetServer>();
       server.register_loader(crate::core::tilemap::TiledMapLoader::with_project(
         project.clone(),
       ));
       server.register_loader(crate::core::tilemap::TiledTilesetLoader::with_project(
-        project,
+        project.clone(),
       ));
     }
     // The game's mixer builds the bus tree once it loads; without one, the
@@ -1073,13 +1051,14 @@ impl Engine {
       self.debug_keys_enabled,
     );
 
-    log::info!("Initializing {}...", self.config.title);
-    log::info!("Resolution: {}x{}", self.config.width, self.config.height);
+    log::info!("Initializing {}...", self.config.settings.title);
+    let (width, height) = self.config.settings.resolution;
+    log::info!("Resolution: {width}x{height}");
     log::info!(
       "Frame rate: {}",
       frame_rate_summary(
         self.world.resource::<WindowInfo>().vsync,
-        self.config.target_fps
+        self.config.settings.target_fps
       )
     );
 
@@ -1186,9 +1165,9 @@ impl Engine {
     }
     log::info!(
       "{} at {}x{}, no window",
-      self.config.title,
-      self.config.width,
-      self.config.height
+      self.config.settings.title,
+      self.config.settings.resolution.0,
+      self.config.settings.resolution.1
     );
     if !self.capture.exits_after_last() {
       log::info!("no RYO_CAPTURE_EXIT=1 with RYO_CAPTURE_FRAMES: running until the scene quits");
@@ -1271,12 +1250,12 @@ impl Engine {
     let version = env!("CARGO_PKG_VERSION");
 
     println!();
-    println!("  {} | Ryo2D v{}", config.title, version);
+    println!("  {} | Ryo2D v{}", config.settings.title, version);
     println!(
       "  {}x{} | {}",
-      config.width,
-      config.height,
-      frame_rate_summary(vsync, config.target_fps)
+      config.settings.resolution.0,
+      config.settings.resolution.1,
+      frame_rate_summary(vsync, config.settings.target_fps)
     );
     println!();
     if debug.dev_console {
@@ -1449,7 +1428,11 @@ impl Engine {
     let Some(renderer) = &mut self.renderer else {
       return;
     };
-    let space = UiSpace::of(&mapping, self.requested_ui_scale, self.config.ui_resolution);
+    let space = UiSpace::of(
+      &mapping,
+      self.requested_ui_scale,
+      self.config.settings.ui_resolution,
+    );
     renderer.set_mapping(mapping, space.image);
     self.world.insert_resource(mapping);
     self.set_ui_space(space);
@@ -1460,7 +1443,11 @@ impl Engine {
   pub(super) fn refresh_ui_space(&mut self) {
     if let Some(renderer) = &self.renderer {
       let mapping = renderer.mapping();
-      let space = UiSpace::of(&mapping, self.requested_ui_scale, self.config.ui_resolution);
+      let space = UiSpace::of(
+        &mapping,
+        self.requested_ui_scale,
+        self.config.settings.ui_resolution,
+      );
       self.set_ui_space(space);
     }
   }
@@ -1497,7 +1484,7 @@ impl Engine {
 
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn game_size(&self) -> (u32, u32) {
-    (self.config.width, self.config.height)
+    self.config.settings.resolution
   }
 
   #[cfg(not(target_arch = "wasm32"))]
@@ -1787,7 +1774,7 @@ impl Engine {
     log::info!("Engine initialized successfully!");
     log::info!(
       "Game loop using fixed timestep: {}Hz updates",
-      self.config.fixed_hz
+      self.config.settings.fixed_hz
     );
   }
 
@@ -1887,9 +1874,6 @@ impl Drop for Engine {
 
 /// Builder pattern for Engine configuration
 pub struct EngineBuilder {
-  /// Builder-only settings (target FPS, fixed rate, window mode, ...).
-  /// Settings other sources can also set live in `overrides`.
-  config: EngineConfig,
   /// Settings set by builder calls, layered over project values in `resolve`
   overrides: crate::core::config::resolve::BuilderOverrides,
   initial_scene: Option<Box<dyn Scene>>,
@@ -1929,7 +1913,6 @@ impl EngineBuilder {
   pub fn new() -> Self {
     crate::core::logging::ensure();
     EngineBuilder {
-      config: EngineConfig::default(),
       overrides: Default::default(),
       initial_scene: None,
       #[cfg(dev_tools)]
@@ -1965,8 +1948,10 @@ impl EngineBuilder {
   }
 
   /// Cap the frame rate when vsync is off.
+  ///
+  /// Overrides Ryo.toml (`[system] target_fps`, default 60).
   pub fn target_fps(mut self, fps: u32) -> Self {
-    self.config.target_fps = fps;
+    self.overrides.target_fps = Some(fps);
     self
   }
 
@@ -2011,8 +1996,10 @@ impl EngineBuilder {
 
   /// Fixed updates per second (default 60): `Scene::update`, physics and
   /// every `FixedUpdate` system run at this rate. Clamped to at least 1.
+  ///
+  /// Overrides Ryo.toml (`[system] fixed_hz`).
   pub fn fixed_hz(mut self, hz: u32) -> Self {
-    self.config.fixed_hz = hz.max(1);
+    self.overrides.fixed_hz = Some(hz.max(1));
     self
   }
 
@@ -2044,8 +2031,10 @@ impl EngineBuilder {
   }
 
   /// Whether the player can resize the window (default `true`).
+  ///
+  /// Overrides Ryo.toml (`[system] resizable`).
   pub fn resizable(mut self, resizable: bool) -> Self {
-    self.config.resizable = resizable;
+    self.overrides.resizable = Some(resizable);
     self
   }
 
@@ -2058,13 +2047,16 @@ impl EngineBuilder {
     self
   }
 
-  /// Render pixels per UI unit; `None` (the default) keeps UI units equal
-  /// to screen units at any display scale. `Some(2.0)` draws the UI, rects
+  /// Render pixels per UI unit. Automatic by default: UI units equal to
+  /// screen units at any display scale. `Some(2.0)` draws the UI, rects
   /// and text alike, twice as big as one render pixel per unit would; mouse
   /// positions are converted to match. A value that is not a positive
-  /// number is warned about and treated as `None`.
+  /// number is warned about and treated as automatic.
+  ///
+  /// `Some` overrides Ryo.toml (`[system] ui_scale`); `None` leaves the
+  /// scale to it (automatic when it sets none).
   pub fn ui_scale(mut self, scale: Option<f32>) -> Self {
-    self.config.ui_scale = scale;
+    self.overrides.ui_scale = scale;
     self
   }
 
@@ -2072,17 +2064,20 @@ impl EngineBuilder {
   /// [`DEFAULT_PARTICLE_BUDGET`](crate::core::particles::DEFAULT_PARTICLE_BUDGET),
   /// 20,000). A safety cap, not a quality setting: a spawn past it is
   /// dropped, with one warning per effect, and live particles are never cut
-  /// short.
+  /// short. Overrides Ryo.toml (`[system] particle_budget`).
   pub fn particle_budget(mut self, max: u32) -> Self {
-    self.config.particle_budget = max;
+    self.overrides.particle_budget = Some(max);
     self
   }
 
   /// Whether UI node trees replay their unchanged subtrees instead of
   /// building them every frame (default true). Off, they draw and behave
   /// the same, slower: for ruling caching out when chasing a UI bug.
+  ///
+  /// Overrides Ryo.toml (`[debug] ui_cache`, which a build without the
+  /// developer tools ignores; this call it does not).
   pub fn ui_cache(mut self, on: bool) -> Self {
-    self.config.debug.ui_cache = on;
+    self.overrides.ui_cache = Some(on);
     self
   }
 
@@ -2091,8 +2086,11 @@ impl EngineBuilder {
   /// (default true; only while `ui_cache` is on). Off, unchanged subtrees
   /// are replayed and resolved every frame: the same output, slower. For
   /// ruling fragments out when chasing a UI bug.
+  ///
+  /// Overrides Ryo.toml (`[debug] ui_fragments`, which a build without the
+  /// developer tools ignores; this call it does not).
   pub fn ui_fragments(mut self, on: bool) -> Self {
-    self.config.debug.ui_fragments = on;
+    self.overrides.ui_fragments = Some(on);
     self
   }
 
@@ -2100,16 +2098,21 @@ impl EngineBuilder {
   /// reuses the glyphs of unchanged texts (default true). Off, the whole UI
   /// is built and drawn every frame: the same pixels, slower. For ruling
   /// retention out when chasing a rendering bug.
+  ///
+  /// Overrides Ryo.toml (`[debug] ui_retain`, which a build without the
+  /// developer tools ignores; this call it does not).
   pub fn ui_retain(mut self, on: bool) -> Self {
-    self.config.debug.ui_retain = on;
+    self.overrides.ui_retain = Some(on);
     self
   }
 
   /// What resolution the UI image has: `UiResolution::Render` (the default)
   /// draws the UI at the render size, so in pixel-art mode it is pixel art
   /// too; `UiResolution::Window` draws it at the window's resolution.
+  ///
+  /// Overrides Ryo.toml (`[system] ui_resolution`, `"render"` or `"window"`).
   pub fn ui_resolution(mut self, resolution: UiResolution) -> Self {
-    self.config.ui_resolution = resolution;
+    self.overrides.ui_resolution = Some(resolution);
     self
   }
 
@@ -2587,7 +2590,7 @@ impl EngineBuilder {
       },
     };
 
-    let settings = resolve_settings(&project, &self.overrides);
+    let settings = resolve_settings(&project.for_this_build(), &self.overrides);
     // Only the console names the game
     #[cfg(not(dev_tools))]
     let _ = (game_name, game_version);
@@ -2629,17 +2632,16 @@ impl EngineBuilder {
       writer
     });
 
-    let mut config = self.config;
-    apply_debug_settings(&mut config.debug, &settings, player.show_fps());
-    config.presentation = settings.presentation();
-    config.window_size = Some(player.window_size());
-    config.title = settings.title;
-    config.width = settings.resolution.0;
-    config.height = settings.resolution.1;
-    config.display_mode = player.display_mode();
-    config.target_background_fps = settings.background_fps;
-    config.background_rendering = settings.background_rendering;
-    config.icon_path = settings.icon;
+    let mut debug = DebugConfig::default();
+    apply_debug_settings(&mut debug, &settings, player.show_fps());
+    let mut config = EngineConfig {
+      debug,
+      presentation: settings.presentation(),
+      window_size: Some(player.window_size()),
+      display_mode: player.display_mode(),
+      icon_path: settings.icon.clone(),
+      settings,
+    };
 
     let exe = std::env::current_exe().ok();
     apply_launch_overrides(
@@ -2653,8 +2655,6 @@ impl EngineBuilder {
       initial_scene,
       settings: player,
       settings_writer,
-      audio_buffer_frames: settings.audio_buffer_frames,
-      tiled_project: settings.tiled_project,
       #[cfg(dev_tools)]
       game_name,
       #[cfg(dev_tools)]
@@ -2693,8 +2693,8 @@ impl EngineBuilder {
     )
     .map(|workspace| ProjectLayer::from_workspace(&workspace))
     .unwrap_or_default();
-    let settings = resolve_settings(&project, &self.overrides);
-    let mut config = self.config;
+    let settings = resolve_settings(&project.for_this_build(), &self.overrides);
+    let mut config = EngineConfig::default();
     apply_debug_settings(&mut config.debug, &settings, settings.show_fps);
     apply_launch_overrides(&mut config, profiler_requested, None);
     config.debug
@@ -2738,6 +2738,9 @@ fn apply_debug_settings(
   debug.logger_window = settings.logger_window;
   debug.dev_window_keys = settings.dev_window_keys;
   debug.dev_console = settings.dev_console;
+  debug.ui_cache = settings.ui_cache;
+  debug.ui_fragments = settings.ui_fragments;
+  debug.ui_retain = settings.ui_retain;
 }
 
 /// A console call made on the builder, applied over the built-ins in order
@@ -2757,10 +2760,6 @@ struct ResolvedBuild {
   /// Writes the settings file, over the file as read (`None`: the game keeps
   /// no settings, and the file is neither read nor written)
   settings_writer: Option<SettingsWriter>,
-  /// The audio device's buffer in frames; `None`: the device's default
-  audio_buffer_frames: Option<u32>,
-  /// The Tiled project's asset path (`None`: the default)
-  tiled_project: Option<String>,
   /// The game's name and version, for the console
   #[cfg(dev_tools)]
   game_name: Option<String>,

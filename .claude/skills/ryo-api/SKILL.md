@@ -503,21 +503,21 @@ EngineBuilder::new()
 |---|---|
 | `new()` / `Default` | |
 | `title(impl Into<String>)`, `resolution(w: u32, h: u32)`, `icon(impl Into<PathBuf>)` | window |
-| `fixed_hz(u32)` | fixed steps per second (default 60, min 1) |
-| `target_fps(u32)` | cap when vsync is off |
+| `fixed_hz(u32)` | fixed steps per second (default 60, min 1; `[system] fixed_hz`) |
+| `target_fps(u32)` | cap when vsync is off (default 60; `[system] target_fps`) |
 | `vsync(bool)` | default `true` |
 | `shadow_quality(ShadowQuality)` | the game's default shadow quality (default `ShadowQuality::High`; over Ryo.toml's `[system] shadow_quality`); the player's saved choice wins when kept |
 | `background_fps(u32)`, `background_rendering(bool)` | unfocused behaviour |
-| `pixel_art(w: u32, h: u32)`, `window_size(w: u32, h: u32)`, `resizable(bool)`, `display_mode(DisplayMode)`, `ui_scale(Option<f32>)`, `ui_resolution(UiResolution)` | presentation; `ui_scale(None)` (default) keeps UI units equal to screen units, `Some(s)` is `s` render pixels per UI unit; `UiResolution::Render` (default) or `Window` |
+| `pixel_art(w: u32, h: u32)`, `window_size(w: u32, h: u32)`, `resizable(bool)`, `display_mode(DisplayMode)`, `ui_scale(Option<f32>)`, `ui_resolution(UiResolution)` | presentation; the UI scale is automatic by default (UI units equal to screen units), `Some(s)` is `s` render pixels per UI unit (one that is not a positive number warns and is automatic), `None` sets nothing (Ryo.toml's `[system] ui_scale` decides); `UiResolution::Render` (default) or `Window` (`[system] ui_resolution = "render"` or `"window"`); `[system] resizable` |
 | `ui_theme(Theme)` | the starting UI theme (default `Theme::dark()`) |
-| `particle_budget(u32)` | the most particles alive at once, over every emitter (default `DEFAULT_PARTICLE_BUDGET`, 20,000); a spawn past it is dropped, with one warning per effect |
+| `particle_budget(u32)` | the most particles alive at once, over every emitter (default `DEFAULT_PARTICLE_BUDGET`, 20,000; `[system] particle_budget`); a spawn past it is dropped, with one warning per effect |
 | `asset_loader(impl AssetLoader)` | a loader for the game's own asset type, registering the type too; for an extension an engine loader of the same type takes, the game's wins |
 | `asset_source(impl AssetSource)` | read assets from this source instead of the project's `assets/` folder (a test's `MemorySource`) |
 | `tiled_project(&str)` | the Tiled project (an asset path) whose class and enum types Tiled maps use; over `[tilemap] tiled_project`, default `project.tiled-project` at the asset root |
 | `hot_reload(bool)` | whether a saved asset file reloads while the game runs; default on in debug builds with a window, off in release and headless ones |
-| `ui_cache(bool)` | whether node trees replay their unchanged nodes instead of building them (default `true`); `false` builds every node every frame, the same UI slower, to rule caching out of a UI bug (also `DebugConfig::ui_cache`, the console's `ui:cache on\|off`) |
-| `ui_fragments(bool)` | whether node trees keep the layout and resolved output of their unchanged subtrees and copy them (default `true`; only while `ui_cache` is on); `false` replays and resolves every unchanged subtree every frame, the same UI slower, to rule the copies out of a UI bug (also `DebugConfig::ui_fragments`, the console's `ui:fragments on\|off`) |
-| `ui_retain(bool)` | whether the renderer keeps the UI image while the UI is unchanged and reuses unchanged texts' glyphs (default `true`); `false` draws the whole UI every frame, the same pixels slower, to rule retention out of a rendering bug (also `DebugConfig::ui_retain`, the console's `ui:retain on\|off`) |
+| `ui_cache(bool)` | whether node trees replay their unchanged nodes instead of building them (default `true`); `false` builds every node every frame, the same UI slower, to rule caching out of a UI bug (also `[debug] ui_cache`, `DebugConfig::ui_cache`, the console's `ui:cache on\|off`) |
+| `ui_fragments(bool)` | whether node trees keep the layout and resolved output of their unchanged subtrees and copy them (default `true`; only while `ui_cache` is on); `false` replays and resolves every unchanged subtree every frame, the same UI slower, to rule the copies out of a UI bug (also `[debug] ui_fragments`, `DebugConfig::ui_fragments`, the console's `ui:fragments on\|off`) |
+| `ui_retain(bool)` | whether the renderer keeps the UI image while the UI is unchanged and reuses unchanged texts' glyphs (default `true`); `false` draws the whole UI every frame, the same pixels slower, to rule retention out of a rendering bug (also `[debug] ui_retain`, `DebugConfig::ui_retain`, the console's `ui:retain on\|off`) |
 | `show_colliders(bool)`, `show_fps(bool)`, `show_velocities(bool)`, `show_origins(bool)` | debug overlays |
 | `with_user_preferences(impl Into<UserPreferenceFilter>)` | which player settings `system.json` keeps (the others last for the session); repeated calls combine |
 | `save_versions<T: 'static>(SaveVersions<T>)` | a saved type's current version and its upgrade steps; a gap panics here, at the call |
@@ -531,7 +531,9 @@ EngineBuilder::new()
 | `start_scene(impl Scene + 'static)` | first scene |
 | `build(self) -> Engine`, then `Engine::run(self) -> EngineResult<()>` | |
 
-Settings resolve in order: engine defaults, `Ryo.toml` (or values embedded by `ryo2d build`, or the `project` file), builder calls, then the player's `system.json` values for the settings `with_user_preferences` keeps.
+Settings resolve in order: engine defaults, `Ryo.toml` (or values embedded by `ryo2d build`, or the `project` file), builder calls, then the player's `system.json` values for the settings `with_user_preferences` keeps. Every builder call that is a setting has a `Ryo.toml` key and wins over it; only `window_size` has none. A build without the developer tools ignores `[debug]` (the `ui_*` switches stay on), but not the builder's `ui_cache`, `ui_fragments` and `ui_retain`.
+
+The result is `ryo2d::core::engine::EngineConfig` (not in the prelude; the engine's, read-only after the build): `settings: ResolvedSettings` (`ryo2d::core::config::ResolvedSettings`: a public field for each `Ryo.toml` key, `title`, `resolution: (u32, u32)`, `target_fps`, `fixed_hz`, `resizable`, `ui_scale: Option<f32>`, `ui_resolution`, `particle_budget`, `background_fps`, ..., plus `resolution_set` and `window_size`), `debug: DebugConfig` (the switches the run begins with), `presentation: Presentation`, `window_size: Option<(u32, u32)>` and `display_mode: DisplayMode` (the player's when kept), `icon_path: Option<PathBuf>`.
 
 The resolution model: `resolution(w, h)` (or `[system] resolution` in `Ryo.toml`) fixes screen space at `w`x`h` units: the UI, the mouse and `ctx.screen().size()` use it, and the main camera's `Projection::Fit` shows exactly that world area. The frame renders at the window's physical resolution, scaled by any factor to fit the window and centred with bars where the aspect ratios differ (`Presentation::Fit`), so it fills a full-screen window and stays sharp. `pixel_art(w, h)` instead renders into a `w`x`h` target scaled by a whole number, centred with bars, nearest sampling, sprites snapped to whole target pixels. With neither, the game is resolution-independent: the world renders at the window's physical size, the main camera keeps 1280x720 world units in view (a wider window shows more world), and screen space is the window in logical pixels. `window_size(w, h)` sets the window's starting logical size (by default the resolution, shrunk to fit 1280x720 when larger; for pixel art the largest whole multiple that fits 1280x720).
 

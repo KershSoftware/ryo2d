@@ -39,11 +39,82 @@ fn builder_only_fields_survive_resolve() {
     .ui_scale(Some(2.0))
     .start_scene(EmptyScene)
     .resolve_in(None, false);
-  assert_eq!(r.config.target_fps, 144);
-  assert_eq!(r.config.fixed_hz, 120);
-  assert!(!r.config.resizable);
+  assert_eq!(r.config.settings.target_fps, 144);
+  assert_eq!(r.config.settings.fixed_hz, 120);
+  assert!(!r.config.settings.resizable);
   assert_eq!(r.config.window_size, Some((800, 600)));
-  assert_eq!(r.config.ui_scale, Some(2.0));
+  assert_eq!(r.config.settings.ui_scale, Some(2.0));
+}
+
+/// A Ryo.toml that sets every setting that was once the builder's alone to
+/// a value unlike its default
+const BUILDER_SETTINGS_TOML: &str = "[system]\ntarget_fps = 144\nfixed_hz = 120\n\
+  resizable = false\nui_scale = 1.5\nui_resolution = \"window\"\nparticle_budget = 1234\n\n\
+  [debug]\nui_cache = false\nui_fragments = false\nui_retain = false\n";
+
+#[test]
+fn the_builder_only_settings_are_project_settings() {
+  let (_dir, ws) = temp_workspace(BUILDER_SETTINGS_TOML, None);
+  let r = EngineBuilder::new()
+    .start_scene(EmptyScene)
+    .resolve_in(Some(&ws), true);
+  let s = &r.config.settings;
+  assert_eq!((s.target_fps, s.fixed_hz), (144, 120));
+  assert!(!s.resizable);
+  assert_eq!(s.ui_scale, Some(1.5));
+  assert_eq!(s.ui_resolution, UiResolution::Window);
+  assert_eq!(s.particle_budget, 1234);
+  // A build without the developer tools ignores `[debug]`: they stay on
+  let debug = &r.config.debug;
+  assert_eq!(
+    (debug.ui_cache, debug.ui_fragments, debug.ui_retain),
+    (!crate::DEV_TOOLS, !crate::DEV_TOOLS, !crate::DEV_TOOLS)
+  );
+
+  // The builder's calls win
+  let r = EngineBuilder::new()
+    .target_fps(30)
+    .fixed_hz(50)
+    .resizable(true)
+    .ui_scale(Some(2.0))
+    .ui_resolution(UiResolution::Render)
+    .particle_budget(99)
+    .ui_cache(true)
+    .ui_fragments(true)
+    .ui_retain(true)
+    .start_scene(EmptyScene)
+    .resolve_in(Some(&ws), true);
+  let s = &r.config.settings;
+  assert_eq!((s.target_fps, s.fixed_hz), (30, 50));
+  assert!(s.resizable);
+  assert_eq!(s.ui_scale, Some(2.0));
+  assert_eq!(s.ui_resolution, UiResolution::Render);
+  assert_eq!(s.particle_budget, 99);
+  let debug = &r.config.debug;
+  assert!(debug.ui_cache && debug.ui_fragments && debug.ui_retain);
+}
+
+#[test]
+fn an_engine_runs_at_the_rate_its_project_file_sets() {
+  let (_dir, ws) = temp_workspace("[system]\nfixed_hz = 30\n", None);
+  let engine = EngineBuilder::new()
+    .start_scene(EmptyScene)
+    .discovered(Ok(ws))
+    .build_headless();
+  let step = engine.world.resource::<Time>().fixed.timestep();
+  assert!((step - 1.0 / 30.0).abs() < 1e-6, "a step of {step} s");
+}
+
+#[test]
+#[cfg(dev_tools)]
+fn a_project_file_s_ui_switches_reach_the_running_engine() {
+  let (_dir, ws) = temp_workspace("[debug]\nui_cache = false\n", None);
+  let engine = EngineBuilder::new()
+    .start_scene(EmptyScene)
+    .discovered(Ok(ws))
+    .build_headless();
+  assert!(!engine.debug.ui_cache);
+  assert!(engine.debug.ui_fragments && engine.debug.ui_retain);
 }
 
 #[test]
@@ -96,7 +167,7 @@ fn missing_preference_keys_fall_through_to_builder_and_project() {
     .with_user_preferences(crate::core::config::UserPreferenceFilter::all())
     .start_scene(EmptyScene)
     .resolve_in(Some(&ws), false);
-  assert_eq!((r.config.width, r.config.height), (800, 600));
+  assert_eq!(r.config.settings.resolution, (800, 600));
   assert_eq!(r.config.display_mode, DisplayMode::BorderlessFullscreen);
   assert!(!r.settings.vsync());
   assert_eq!(r.settings.volume(VolumeKind::Master), 0.3);
@@ -130,7 +201,7 @@ fn the_player_file_overrides_the_project_for_kept_settings_only() {
   assert_eq!(r.config.display_mode, DisplayMode::Windowed);
   // The player's window size sizes the window; the game keeps its resolution
   assert_eq!(r.config.window_size, Some((1600, 900)));
-  assert_eq!((r.config.width, r.config.height), (800, 600));
+  assert_eq!(r.config.settings.resolution, (800, 600));
 
   // Settings outside the filter come from the builder and Ryo.toml
   let r = resolve(UserPreferenceFilter::only([UserPreference::MasterVolume]));
@@ -188,7 +259,7 @@ fn saved_720p_survives_a_different_ryo_toml_resolution() {
     .start_scene(EmptyScene)
     .resolve_in(Some(&ws), false);
   assert_eq!(r.config.window_size, Some((1280, 720)));
-  assert_eq!((r.config.width, r.config.height), (1920, 1080));
+  assert_eq!(r.config.settings.resolution, (1920, 1080));
   let raw = std::fs::read_to_string(dir.path().join("data/system.json")).unwrap();
   assert!(raw.contains("1280x720"));
 }
@@ -242,6 +313,8 @@ fn the_audio_buffer_setting_resolves_from_ryo_toml() {
     EngineBuilder::new()
       .start_scene(EmptyScene)
       .resolve_in(Some(&ws), true)
+      .config
+      .settings
       .audio_buffer_frames
   };
   assert_eq!(resolve("[system]\naudio_buffer_frames = 256\n"), Some(256));
@@ -257,7 +330,7 @@ fn the_tiled_project_path_comes_from_the_builder_then_ryo_toml_then_the_default(
     if let Some(path) = builder {
       b = b.tiled_project(path);
     }
-    b.resolve_in(Some(&ws), true).tiled_project
+    b.resolve_in(Some(&ws), true).config.settings.tiled_project
   };
   let toml = "[tilemap]\ntiled_project = \"maps/game.tiled-project\"\n";
   assert_eq!(
@@ -493,7 +566,7 @@ fn first_run_writes_no_settings_file_until_a_setting_changes() {
     .with_user_preferences(all())
     .start_scene(EmptyScene)
     .resolve_in(Some(&ws), false);
-  assert_eq!((r.config.width, r.config.height), (800, 600));
+  assert_eq!(r.config.settings.resolution, (800, 600));
   assert_eq!(r.settings.volume(VolumeKind::Master), 0.3);
   assert!(
     !dir.path().join("data/system.json").exists(),
@@ -571,8 +644,8 @@ fn builder_debug_and_background_settings_survive_ryo_toml() {
   assert_eq!(r.config.debug.show_colliders, crate::DEV_TOOLS);
   assert_eq!(r.config.debug.show_velocities, crate::DEV_TOOLS);
   assert_eq!(r.config.debug.show_origins, crate::DEV_TOOLS);
-  assert_eq!(r.config.target_background_fps, 30);
-  assert!(!r.config.background_rendering);
+  assert_eq!(r.config.settings.background_fps, 30);
+  assert!(!r.config.settings.background_rendering);
 }
 
 #[test]
@@ -585,12 +658,12 @@ fn ryo_toml_settings_apply_without_builder_calls() {
   let r = EngineBuilder::new()
     .start_scene(EmptyScene)
     .resolve_in(Some(&ws), false);
-  assert_eq!(r.config.title, "From Toml");
+  assert_eq!(r.config.settings.title, "From Toml");
   // A tool's switch, on only with the tools
   assert_eq!(r.config.debug.show_colliders, crate::DEV_TOOLS);
   assert!(r.config.debug.show_fps);
   assert!(r.config.debug.disable_debug_keys);
-  assert_eq!(r.config.target_background_fps, 5);
+  assert_eq!(r.config.settings.background_fps, 5);
 }
 
 #[test]
@@ -600,7 +673,7 @@ fn builder_title_beats_ryo_toml_even_when_it_is_the_engine_default() {
     .title("Ryo2D")
     .start_scene(EmptyScene)
     .resolve_in(Some(&ws), false);
-  assert_eq!(r.config.title, "Ryo2D");
+  assert_eq!(r.config.settings.title, "Ryo2D");
 }
 
 #[test]
@@ -640,7 +713,7 @@ fn a_damaged_settings_file_is_set_aside_and_the_backup_used() {
     .with_user_preferences(all())
     .start_scene(EmptyScene)
     .resolve_in(Some(&ws), false);
-  assert_eq!((r.config.width, r.config.height), (800, 600));
+  assert_eq!(r.config.settings.resolution, (800, 600));
   assert_eq!(
     std::fs::read_to_string(dir.path().join("data/system.json.damaged")).unwrap(),
     "not json"
@@ -660,7 +733,7 @@ fn unusable_save_dir_falls_back_to_project_settings() {
     .with_user_preferences(crate::core::config::UserPreferenceFilter::all())
     .start_scene(EmptyScene)
     .resolve_in(Some(&ws), false);
-  assert_eq!((r.config.width, r.config.height), (800, 600));
+  assert_eq!(r.config.settings.resolution, (800, 600));
   assert_eq!(r.settings.volume(VolumeKind::Master), 0.3);
 }
 
@@ -726,8 +799,8 @@ fn engine_builder_chains() {
 
   assert_eq!(builder.overrides.title.as_deref(), Some("Chained"));
   assert_eq!(builder.overrides.resolution, Some((640, 480)));
-  assert_eq!(builder.config.target_fps, 30);
-  assert_eq!(builder.config.fixed_hz, 50);
+  assert_eq!(builder.overrides.target_fps, Some(30));
+  assert_eq!(builder.overrides.fixed_hz, Some(50));
 }
 
 #[test]
@@ -907,32 +980,37 @@ fn a_paced_offscreen_run_takes_its_wall_time_and_keeps_its_game_time() {
 
 #[test]
 fn engine_config_has_sensible_defaults() {
-  let config = EngineConfig::default();
-  assert_eq!(config.title, "Ryo2D");
-  assert_eq!(config.width, 1280);
-  assert_eq!(config.height, 720);
-  assert_eq!(config.target_fps, 60);
-  assert_eq!(config.fixed_hz, 60);
+  let settings = EngineConfig::default().settings;
+  assert_eq!(settings.title, "Ryo2D");
+  assert_eq!(settings.resolution, (1280, 720));
+  assert_eq!(settings.target_fps, 60);
+  assert_eq!(settings.fixed_hz, 60);
+  assert_eq!(
+    settings.particle_budget,
+    crate::core::particles::DEFAULT_PARTICLE_BUDGET
+  );
+  assert_eq!(settings.ui_scale, None);
+  assert_eq!(settings.ui_resolution, UiResolution::Render);
 }
 
 #[test]
 fn engine_builder_sets_fps() {
   let builder = EngineBuilder::new().target_fps(144);
-  assert_eq!(builder.config.target_fps, 144);
+  assert_eq!(builder.overrides.target_fps, Some(144));
 }
 
 #[test]
 fn engine_builder_sets_fixed_hz_at_least_one() {
   let builder = EngineBuilder::new().fixed_hz(120);
-  assert_eq!(builder.config.fixed_hz, 120);
-  assert_eq!(EngineBuilder::new().fixed_hz(0).config.fixed_hz, 1);
+  assert_eq!(builder.overrides.fixed_hz, Some(120));
+  assert_eq!(EngineBuilder::new().fixed_hz(0).overrides.fixed_hz, Some(1));
 }
 
 #[test]
 fn the_default_is_resolution_independent_and_resizable() {
   let config = EngineConfig::default();
   assert_eq!(config.presentation, Presentation::ResolutionIndependent);
-  assert!(config.resizable);
+  assert!(config.settings.resizable);
   assert_eq!(config.window_size, None);
 }
 
@@ -958,7 +1036,7 @@ fn a_resolution_fits_the_window() {
       height: 1080
     }
   );
-  assert_eq!((r.config.width, r.config.height), (1920, 1080));
+  assert_eq!(r.config.settings.resolution, (1920, 1080));
 }
 
 #[test]
@@ -982,7 +1060,7 @@ fn pixel_art_sets_the_presentation_and_the_resolution() {
       height: 180
     }
   );
-  assert_eq!((r.config.width, r.config.height), (320, 180));
+  assert_eq!(r.config.settings.resolution, (320, 180));
 }
 
 // ===========================================================================
@@ -991,9 +1069,9 @@ fn pixel_art_sets_the_presentation_and_the_resolution() {
 
 #[test]
 fn engine_config_background_defaults() {
-  let config = EngineConfig::default();
-  assert_eq!(config.target_background_fps, 0);
-  assert!(config.background_rendering);
+  let settings = EngineConfig::default().settings;
+  assert_eq!(settings.background_fps, 0);
+  assert!(settings.background_rendering);
 }
 
 // ===========================================================================
@@ -1317,8 +1395,8 @@ fn a_project_file_gives_the_project_values_where_there_is_no_ryo_toml() {
     .project(crate::core::config::ProjectFile::from_toml(FILE_TOML))
     .start_scene(EmptyScene)
     .resolve_in(None, false);
-  assert_eq!((r.config.width, r.config.height), (1600, 900));
-  assert_eq!(r.config.title, "File Game");
+  assert_eq!(r.config.settings.resolution, (1600, 900));
+  assert_eq!(r.config.settings.title, "File Game");
   assert_eq!(r.store_name, "File Game");
   // The dev window keys follow the build's tools, as they do in a release
   // of the same Ryo.toml
@@ -1345,7 +1423,7 @@ fn a_workspace_without_a_ryo_toml_leaves_the_project_file_to_decide() {
     .project(crate::core::config::ProjectFile::from_toml(FILE_TOML))
     .start_scene(EmptyScene)
     .resolve_in(Some(&ws), false);
-  assert_eq!((r.config.width, r.config.height), (1600, 900));
+  assert_eq!(r.config.settings.resolution, (1600, 900));
 }
 
 #[test]
@@ -1358,8 +1436,8 @@ fn a_dev_build_prefers_the_ryo_toml_on_disk() {
     .project(crate::core::config::ProjectFile::from_toml(FILE_TOML))
     .start_scene(EmptyScene)
     .resolve_in(Some(&ws), false);
-  assert_eq!((r.config.width, r.config.height), (800, 600));
-  assert_eq!(r.config.title, "Disk Game");
+  assert_eq!(r.config.settings.resolution, (800, 600));
+  assert_eq!(r.config.settings.title, "Disk Game");
 }
 
 /// Turns the music down in its update
@@ -3708,7 +3786,7 @@ mod failures {
         "[project]\ntitle = \"Folderless\"\n",
       ))
       .resolve_discovered(true);
-    assert_eq!(resolved.config.title, "Folderless");
+    assert_eq!(resolved.config.settings.title, "Folderless");
     let mut engine = builder()
       .discovered(Err(folder_gone()))
       .project(ProjectFile::from_toml("title = \n"))

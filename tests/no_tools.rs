@@ -139,6 +139,18 @@ fn a_project_cannot_switch_tools_on() {
 }
 
 #[test]
+fn a_project_s_ui_switches_keep_their_defaults() {
+  // `[debug]` is ignored without the tools: the UI caches stay on
+  let debug = ryo2d::testing::resolved_debug(
+    "[debug]\nui_cache = false\nui_fragments = false\nui_retain = false\n",
+    false,
+  );
+  assert!(debug.ui_cache, "UI cache");
+  assert!(debug.ui_fragments, "UI fragments");
+  assert!(debug.ui_retain, "UI retention");
+}
+
+#[test]
 fn a_launch_cannot_switch_the_profiler_on() {
   // As `ryo2d dev --profiler` launches a game (`RYO_PROFILER_AUTO_OPEN`)
   let debug = ryo2d::testing::resolved_debug("[debug]\nenable_profiler = true\n", true);

@@ -14,6 +14,7 @@ pub(crate) mod resolve;
 pub(crate) mod save_location;
 pub mod workspace;
 
+pub use project::ResolvedSettings;
 pub use project_file::ProjectFile;
 
 pub use workspace::{CONFIG_FILENAME, ProjectError, ReleaseConfig, Workspace, WorkspaceConfig};

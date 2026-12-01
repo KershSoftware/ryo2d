@@ -1076,7 +1076,7 @@ impl Engine {
     let Some(start) = self.world.resource::<Time>().frame_start() else {
       return;
     };
-    let target = Duration::from_secs_f64(1.0 / f64::from(self.config.target_fps.max(1)));
+    let target = Duration::from_secs_f64(1.0 / f64::from(self.config.settings.target_fps.max(1)));
     let elapsed = start.elapsed();
     if elapsed >= target {
       return;

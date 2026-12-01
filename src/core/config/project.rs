@@ -18,6 +18,8 @@ use super::resolve::{
 use super::workspace::Workspace;
 use crate::core::diagnostics::DebugConfig;
 use crate::core::lighting::ShadowQuality;
+use crate::core::particles::DEFAULT_PARTICLE_BUDGET;
+use crate::core::render::UiResolution;
 use crate::core::ui::file::vocab::edit_distance;
 
 /// The key `ryo2d build` always embeds, which marks a binary it built
@@ -100,12 +102,14 @@ macro_rules! project_settings {
       $( $(#[$attr])* pub $field: Option<$ty>, )*
     }
 
-    /// Final value of every layered setting. Generated from the settings
-    /// table (`config/project_table.rs`): a field for each entry (an
-    /// `Option` for an entry whose default is `none`), and the two that are
-    /// not table values.
+    /// Every project setting as the build resolved it: the engine's
+    /// defaults, then the project's `Ryo.toml` (or the values a release
+    /// build embedded from it), then the `EngineBuilder` calls. A field for
+    /// each `Ryo.toml` key (an `Option` for a setting with no default), and
+    /// the two that are not keys. These are the game's defaults; the
+    /// player's settings apply over some of them (`Settings`).
     #[derive(Debug, Clone, PartialEq)]
-    pub(crate) struct ResolvedSettings {
+    pub struct ResolvedSettings {
       $( $(#[$attr])* pub $field: $resolved, )*
       /// Whether a layer set `resolution`: the game then fits it to the window
       pub resolution_set: bool,
@@ -126,7 +130,7 @@ macro_rules! project_settings {
     impl ResolvedSettings {
       /// Every table setting at its default; `resolution_set` false and
       /// `window_size` none
-      pub(super) fn defaults() -> Self {
+      pub(crate) fn defaults() -> Self {
         ResolvedSettings {
           $( $field: $default, )*
           resolution_set: false,
@@ -307,6 +311,24 @@ impl ProjectLayer {
 }
 
 impl ProjectLayer {
+  /// The layer as this build takes it. A build without the developer tools
+  /// ignores the project's `[debug]` (its tool switches are turned off
+  /// later, in `DebugConfig::switch_tools_off`), so the UI switches keep
+  /// their defaults; the builder's calls still set them.
+  pub(crate) fn for_this_build(self) -> Self {
+    if cfg!(dev_tools) {
+      return self;
+    }
+    ProjectLayer {
+      ui_cache: None,
+      ui_fragments: None,
+      ui_retain: None,
+      ..self
+    }
+  }
+}
+
+impl ProjectLayer {
   /// A workspace's project values as a release build has them (what
   /// `ryo2d build` embeds): the resolution is always set, and the icon is
   /// not a value (a release finds icon.png beside the game). The `[debug]`
@@ -455,6 +477,20 @@ impl TableValue for ShadowQuality {
 
   fn from_embedded(text: &str) -> Option<Self> {
     ShadowQuality::from_config_name(text)
+  }
+
+  fn to_embedded(&self) -> String {
+    self.config_name().to_string()
+  }
+}
+
+impl TableValue for UiResolution {
+  fn from_toml(value: &toml::Value) -> Option<Self> {
+    value.as_str().and_then(UiResolution::from_config_name)
+  }
+
+  fn from_embedded(text: &str) -> Option<Self> {
+    UiResolution::from_config_name(text)
   }
 
   fn to_embedded(&self) -> String {
@@ -772,7 +808,7 @@ mod tests {
   #[test]
   fn the_embed_keys_are_unique() {
     let unique: std::collections::HashSet<&str> = EMBED_KEYS.iter().copied().collect();
-    assert_eq!(EMBED_KEYS.len(), 29);
+    assert_eq!(EMBED_KEYS.len(), 38);
     assert_eq!(unique.len(), EMBED_KEYS.len());
     assert!(EMBED_KEYS.iter().all(|key| key.starts_with("RYO_EMBED_")));
     assert_eq!(compiled_embedded_value("RYO_EMBED_NOT_A_KEY"), None);

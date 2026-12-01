@@ -43,6 +43,25 @@ pub enum UiResolution {
   Window,
 }
 
+impl UiResolution {
+  /// A UI resolution from its config name (`render`, `window`), ignoring case.
+  pub(crate) fn from_config_name(name: &str) -> Option<UiResolution> {
+    match name.to_lowercase().as_str() {
+      "render" => Some(Self::Render),
+      "window" => Some(Self::Window),
+      _ => None,
+    }
+  }
+
+  /// The name a config file gives this resolution (the one `from_config_name` reads).
+  pub(crate) const fn config_name(self) -> &'static str {
+    match self {
+      Self::Render => "render",
+      Self::Window => "window",
+    }
+  }
+}
+
 /// UI units, the UI image and the scale between them
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct UiSpace {

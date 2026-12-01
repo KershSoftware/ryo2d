@@ -48,17 +48,53 @@ impl ResolvedSettings {
   }
 }
 
-/// Layer project values and builder calls over the engine defaults.
+/// Layer project values and builder calls over the engine defaults. A
+/// value a layer gives that the engine cannot take is changed as the
+/// builder's call would change it, and warned of once a run.
 pub(crate) fn resolve_settings(
   project: &ProjectLayer,
   builder: &BuilderOverrides,
+) -> ResolvedSettings {
+  resolve_settings_with(project, builder, &mut super::workspace::warn_once)
+}
+
+/// [`resolve_settings`], telling `warn` of each value it changed.
+pub(crate) fn resolve_settings_with(
+  project: &ProjectLayer,
+  builder: &BuilderOverrides,
+  warn: &mut dyn FnMut(String),
 ) -> ResolvedSettings {
   let mut s = ResolvedSettings::defaults();
   s.layer_project(project);
   // An empty Tiled project path in the project file is the default one; the
   // builder's is kept as given
   s.tiled_project = s.tiled_project.take().filter(|path| !path.is_empty());
+  // The project's values, treated as the builder's calls treat theirs
+  if s.fixed_hz == 0 {
+    warn("Ryo.toml: [system] fixed_hz = 0 is below 1, using 1".to_string());
+    s.fixed_hz = 1;
+  }
+  s.ui_scale = valid_ui_scale(
+    s.ui_scale,
+    |scale| {
+      format!(
+        "Ryo.toml: [system] ui_scale = {scale} is not a positive number, using the automatic scale"
+      )
+    },
+    warn,
+  );
   s.layer_builder(builder);
+  if builder.ui_scale.is_some() {
+    s.ui_scale = valid_ui_scale(
+      s.ui_scale,
+      |scale| {
+        format!(
+          "EngineBuilder::ui_scale: {scale} is not a positive number, using the automatic scale"
+        )
+      },
+      warn,
+    );
+  }
   // 0 frames is no fixed buffer
   s.audio_buffer_frames = s.audio_buffer_frames.filter(|&frames| frames > 0);
   s.resolution_set = project.resolution.is_some() || builder.resolution.is_some();
@@ -73,6 +109,22 @@ pub(crate) fn resolve_settings(
   s.ambience_volume = sanitize_volume(s.ambience_volume, DEFAULT_AMBIENCE_VOLUME);
 
   s
+}
+
+/// A UI scale the engine can draw at: one that is not a positive number is
+/// none (the automatic scale), and `warn` is told what `message` says of it
+fn valid_ui_scale(
+  scale: Option<f32>,
+  message: impl FnOnce(f32) -> String,
+  warn: &mut dyn FnMut(String),
+) -> Option<f32> {
+  match scale {
+    Some(scale) if !(scale.is_finite() && scale > 0.0) => {
+      warn(message(scale));
+      None
+    }
+    scale => scale,
+  }
 }
 
 /// Clamp a volume to `0.0..=1.0`; NaN and infinities fall back to `default`.
@@ -99,6 +151,7 @@ mod tests {
   use crate::core::config::workspace::Workspace;
   use crate::core::diagnostics::DebugConfig;
   use crate::core::lighting::ShadowQuality;
+  use crate::core::render::UiResolution;
   use std::path::PathBuf;
 
   #[test]
@@ -142,6 +195,15 @@ mod tests {
       background_rendering: Some(false),
       icon: Some(PathBuf::from("builder.png")),
       tiled_project: Some("builder.tiled-project".to_string()),
+      target_fps: Some(30),
+      fixed_hz: Some(50),
+      resizable: Some(true),
+      ui_scale: Some(2.0),
+      ui_resolution: Some(UiResolution::Render),
+      particle_budget: Some(99),
+      ui_cache: Some(true),
+      ui_fragments: Some(true),
+      ui_retain: Some(true),
       // No builder call sets these
       master_volume: None,
       music_volume: None,
@@ -188,6 +250,15 @@ mod tests {
       background_rendering: Some(true),
       icon: Some(PathBuf::from("project.png")),
       tiled_project: Some("project.tiled-project".to_string()),
+      target_fps: Some(144),
+      fixed_hz: Some(120),
+      resizable: Some(false),
+      ui_scale: Some(1.5),
+      ui_resolution: Some(UiResolution::Window),
+      particle_budget: Some(1234),
+      ui_cache: Some(false),
+      ui_fragments: Some(false),
+      ui_retain: Some(false),
     }
   }
 
@@ -354,6 +425,56 @@ tiled_project = "maps/game.tiled-project"
     );
   }
 
+  /// The settings a Ryo.toml's text resolves to with no builder call, and
+  /// the warnings resolving them gave
+  fn resolve_text(text: &str) -> (ResolvedSettings, Vec<String>) {
+    let ws = Workspace::from_toml_str(
+      text,
+      std::path::Path::new("game/Ryo.toml"),
+      PathBuf::from("game"),
+    )
+    .unwrap();
+    let mut warnings = Vec::new();
+    let settings = resolve_settings_with(
+      &ProjectLayer::from_workspace(&ws),
+      &BuilderOverrides::default(),
+      &mut |warning| warnings.push(warning),
+    );
+    (settings, warnings)
+  }
+
+  #[test]
+  fn a_project_value_is_treated_as_the_builder_call_treats_it() {
+    // `EngineBuilder::fixed_hz` takes at least 1
+    let (s, warnings) = resolve_text("[system]\nfixed_hz = 0\n");
+    assert_eq!(s.fixed_hz, 1);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("[system] fixed_hz"), "{warnings:?}");
+    // A UI scale that is not a positive number is the automatic one
+    for value in ["0.0", "-1.0", "nan"] {
+      let (s, warnings) = resolve_text(&format!("[system]\nui_scale = {value}\n"));
+      assert_eq!(s.ui_scale, None, "ui_scale = {value}");
+      assert_eq!(warnings.len(), 1, "{warnings:?}");
+      assert!(warnings[0].contains("[system] ui_scale"), "{warnings:?}");
+    }
+    // As is the builder's, with a warning
+    let mut warnings = Vec::new();
+    let s = resolve_settings_with(
+      &ProjectLayer::default(),
+      &BuilderOverrides {
+        ui_scale: Some(-2.0),
+        ..BuilderOverrides::default()
+      },
+      &mut |warning| warnings.push(warning),
+    );
+    assert_eq!(s.ui_scale, None);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    // A value nothing changes warns of nothing
+    let (s, warnings) = resolve_text("[system]\nfixed_hz = 30\nui_scale = 1.5\n");
+    assert_eq!((s.fixed_hz, s.ui_scale), (30, Some(1.5)));
+    assert_eq!(warnings, Vec::<String>::new());
+  }
+
   #[test]
   fn every_table_entry_reaches_the_resolved_settings() {
     let defaults = resolve_settings(&ProjectLayer::default(), &BuilderOverrides::default());
@@ -428,6 +549,15 @@ tiled_project = "maps/game.tiled-project"
       logger_window,
       dev_window_keys,
       dev_console,
+      target_fps,
+      fixed_hz,
+      resizable,
+      ui_scale,
+      ui_resolution,
+      particle_budget,
+      ui_cache,
+      ui_fragments,
+      ui_retain,
     } = BuilderOverrides {
       title: Some("Builder".to_string()),
       resolution: Some((640, 480)),
@@ -457,6 +587,15 @@ tiled_project = "maps/game.tiled-project"
       logger_window: Some(!DebugConfig::default().logger_window),
       dev_window_keys: Some(!DebugConfig::default().dev_window_keys),
       dev_console: Some(!DebugConfig::default().dev_console),
+      target_fps: Some(30),
+      fixed_hz: Some(50),
+      resizable: Some(false),
+      ui_scale: Some(2.0),
+      ui_resolution: Some(UiResolution::Window),
+      particle_budget: Some(99),
+      ui_cache: Some(false),
+      ui_fragments: Some(false),
+      ui_retain: Some(false),
     };
     let none = BuilderOverrides::default;
     let overrides = [
@@ -629,6 +768,51 @@ tiled_project = "maps/game.tiled-project"
         "dev_console",
         BuilderOverrides {
           dev_console,
+          ..none()
+        },
+      ),
+      (
+        "target_fps",
+        BuilderOverrides {
+          target_fps,
+          ..none()
+        },
+      ),
+      ("fixed_hz", BuilderOverrides { fixed_hz, ..none() }),
+      (
+        "resizable",
+        BuilderOverrides {
+          resizable,
+          ..none()
+        },
+      ),
+      ("ui_scale", BuilderOverrides { ui_scale, ..none() }),
+      (
+        "ui_resolution",
+        BuilderOverrides {
+          ui_resolution,
+          ..none()
+        },
+      ),
+      (
+        "particle_budget",
+        BuilderOverrides {
+          particle_budget,
+          ..none()
+        },
+      ),
+      ("ui_cache", BuilderOverrides { ui_cache, ..none() }),
+      (
+        "ui_fragments",
+        BuilderOverrides {
+          ui_fragments,
+          ..none()
+        },
+      ),
+      (
+        "ui_retain",
+        BuilderOverrides {
+          ui_retain,
           ..none()
         },
       ),

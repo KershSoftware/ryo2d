@@ -709,7 +709,7 @@ impl Engine {
     self.skip_present = !should_present(
       self.window_occluded,
       throttle,
-      self.config.background_rendering,
+      self.config.settings.background_rendering,
     );
     let outcome = self.frame(None);
     self.skip_present = false;
@@ -719,10 +719,10 @@ impl Engine {
     }
     self.after_frame(frame_start);
 
-    let fps = if throttle && self.config.target_background_fps > 0 {
-      self.config.target_background_fps
+    let fps = if throttle && self.config.settings.background_fps > 0 {
+      self.config.settings.background_fps
     } else {
-      self.config.target_fps
+      self.config.settings.target_fps
     };
     let target = Duration::from_secs_f64(1.0 / f64::from(fps.max(1)));
     let elapsed = frame_start.elapsed();
@@ -746,16 +746,16 @@ impl ApplicationHandler<EngineEvent> for Engine {
     }
     let (width, height) = initial_window_size(
       self.config.presentation,
-      (self.config.width, self.config.height),
+      self.config.settings.resolution,
       self.config.window_size,
     );
 
     let display_mode = self.world.resource::<WindowInfo>().display_mode;
     // Hidden until the first frame is presented, to avoid a white flash
     let window_attrs = WindowAttributes::default()
-      .with_title(&self.config.title)
+      .with_title(&self.config.settings.title)
       .with_inner_size(winit::dpi::LogicalSize::new(width, height))
-      .with_resizable(self.config.resizable)
+      .with_resizable(self.config.settings.resizable)
       .with_decorations(display_mode != DisplayMode::BorderlessFullscreen)
       .with_visible(false);
     // On the web the window is a canvas appended to the page, sized by the
