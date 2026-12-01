@@ -354,32 +354,21 @@ fn engine_builder_ui_scale_config() {
   let _builder = EngineBuilder::new()
     .title("Test")
     .resolution(800, 600)
-    .ui_scale(Some(2.0));
+    .ui_scale(2.0);
   // Builder pattern works - can't easily test build() without a window
-}
-
-/// Test that ui_scale None means auto-detect
-#[test]
-fn engine_builder_ui_scale_auto() {
-  // Test that ui_scale can be set to auto-detect
-  let _builder = EngineBuilder::new()
-    .title("Test")
-    .resolution(800, 600)
-    .ui_scale(None); // UI units equal screen units at any display scale
-  // Builder pattern works
 }
 
 /// Test that various ui_scale values are valid
 #[test]
 fn ui_scale_values_valid() {
   // One render pixel per UI unit
-  let _builder1 = EngineBuilder::new().ui_scale(Some(1.0));
+  let _builder1 = EngineBuilder::new().ui_scale(1.0);
 
   // Two (a big UI)
-  let _builder2 = EngineBuilder::new().ui_scale(Some(2.0));
+  let _builder2 = EngineBuilder::new().ui_scale(2.0);
 
   // Fractional
-  let _builder3 = EngineBuilder::new().ui_scale(Some(1.5));
+  let _builder3 = EngineBuilder::new().ui_scale(1.5);
 
   // All configurations accepted by builder
 }

@@ -1088,10 +1088,11 @@ fn pad_drag(ui_scale: Option<f32>, x: f32, y: f32) -> Option<(f32, f32)> {
     offset: std::sync::Arc::clone(&offset),
     seen: std::sync::Arc::clone(&seen),
   };
-  let builder = EngineBuilder::new()
-    .resolution(100, 75)
-    .ui_scale(ui_scale)
-    .start_scene(scene);
+  let builder = EngineBuilder::new().resolution(100, 75).start_scene(scene);
+  let builder = match ui_scale {
+    Some(scale) => builder.ui_scale(scale),
+    None => builder,
+  };
   let mut engine = HeadlessEngine::new_or_skip_with_scale_factor(builder, 2.0)?;
   engine.resize(400, 300);
   engine.mouse_move_window(x, y);

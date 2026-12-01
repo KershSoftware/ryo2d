@@ -69,7 +69,10 @@ impl Look {
   fn pair(self, page: usize) -> Option<PixelPair> {
     let mut pair = PixelPair::fragments(move || {
       let builder = ui_demo::demo().start_page(page).engine_builder();
-      let builder = builder.ui_scale(self.scale);
+      let builder = match self.scale {
+        Some(scale) => builder.ui_scale(scale),
+        None => builder,
+      };
       match self.window {
         Some(_) => builder.ui_resolution(UiResolution::Window),
         None => builder,

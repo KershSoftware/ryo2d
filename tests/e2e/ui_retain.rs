@@ -339,10 +339,13 @@ fn a_scrolling_list_matches_and_reuses_its_moving_texts() {
   // the pointer over the list's top rows (screen units)
   for (scale, pointer) in [(None, (520.0, 238.0)), (Some(1.25), (490.0, 207.5))] {
     let make = move || {
-      EngineBuilder::new()
+      let builder = EngineBuilder::new()
         .resolution(1280, 720)
-        .ui_scale(scale)
-        .start_scene(SettingsScreen)
+        .start_scene(SettingsScreen);
+      match scale {
+        Some(scale) => builder.ui_scale(scale),
+        None => builder,
+      }
     };
     let Some(mut pair) = PixelPair::new(make) else {
       return;

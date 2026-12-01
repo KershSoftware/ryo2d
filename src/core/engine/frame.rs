@@ -3254,7 +3254,7 @@ mod tests {
     // Two render pixels a UI unit: a 700 x 500 UI over 1400 x 1000 screen units
     let mut e = EngineBuilder::new()
       .resolution(1400, 1000)
-      .ui_scale(Some(2.0))
+      .ui_scale(2.0)
       .start_scene(Idle)
       .build_headless();
     e.init_gpu(WgpuRenderer::new_offscreen(device, queue, 1400, 1000), 1.0);

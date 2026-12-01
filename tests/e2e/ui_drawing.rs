@@ -173,7 +173,7 @@ fn a_bad_ui_scale_still_draws() {
     draw: |ui: &mut UiContext| ui.draw_rect(Rect::new(10.0, 10.0, 20.0, 20.0), Color::WHITE),
     world: None,
   };
-  let Some(frame) = frame(None, |b| b.ui_scale(Some(f32::NAN)), scene) else {
+  let Some(frame) = frame(None, |b| b.ui_scale(f32::NAN), scene) else {
     return;
   };
   assert_eq!(frame.get_pixel(20, 20).0, [255, 255, 255, 255]);

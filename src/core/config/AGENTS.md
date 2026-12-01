@@ -42,7 +42,7 @@ Each project setting (a Ryo.toml key that becomes an engine setting) is declared
 - A buffer of 0 frames (`audio_buffer_frames`) is none, from either layer
 - `resolution_set` is whether either layer set the resolution
 - `window_size` is the builder's (no table entry)
-- The project's values are treated as the builder's calls treat theirs, after `layer_project`, each change warned once a run naming the key: `fixed_hz` 0 is 1 (`EngineBuilder::fixed_hz` clamps the same way), and a `ui_scale` that is not a positive number (0, negative, NaN, infinite) is none, the automatic scale; the builder's `ui_scale` is checked the same way after `layer_builder`, with its own warning (`a_project_value_is_treated_as_the_builder_call_treats_it`)
+- The project's values are treated as the builder's calls treat theirs, after `layer_project`, each change warned once a run naming the key: `fixed_hz` 0 is 1 (`EngineBuilder::fixed_hz` clamps the same way), and a `ui_scale` that is not a positive number (0, negative, NaN, infinite) is none, the automatic scale; the builder's `ui_scale` (`EngineBuilder::ui_scale(f32)`, which always sets the override; a game that wants the file's scale or the automatic one does not call it) is checked the same way after `layer_builder`, with its own warning, and an invalid one is the automatic scale over the file's (`a_project_value_is_treated_as_the_builder_call_treats_it`)
 - The volumes are sanitised last: clamped to `0..=1`, a NaN or infinity the default (`out_of_range_volumes_are_clamped_and_non_finite_ones_default`)
 
 `BuilderOverrides` has a field for every entry, though only some have an `EngineBuilder` call (`self.overrides.<field> = Some(..)`); the rest stay `None`.

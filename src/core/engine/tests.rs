@@ -36,7 +36,7 @@ fn builder_only_fields_survive_resolve() {
     .fixed_hz(120)
     .resizable(false)
     .window_size(800, 600)
-    .ui_scale(Some(2.0))
+    .ui_scale(2.0)
     .start_scene(EmptyScene)
     .resolve_in(None, false);
   assert_eq!(r.config.settings.target_fps, 144);
@@ -76,7 +76,7 @@ fn the_builder_only_settings_are_project_settings() {
     .target_fps(30)
     .fixed_hz(50)
     .resizable(true)
-    .ui_scale(Some(2.0))
+    .ui_scale(2.0)
     .ui_resolution(UiResolution::Render)
     .particle_budget(99)
     .ui_cache(true)
@@ -1654,9 +1654,7 @@ fn a_scale_factor_change_reaches_the_window_info_the_input_and_the_mapping_toget
 
   // Resolution independent, where screen space is the window's logical pixels
   let Some(mut headless) = HeadlessEngine::new_or_skip_with_scale_factor(
-    EngineBuilder::new()
-      .ui_scale(Some(3.0))
-      .start_scene(EmptyScene),
+    EngineBuilder::new().ui_scale(3.0).start_scene(EmptyScene),
     1.0,
   ) else {
     return;
@@ -1686,14 +1684,15 @@ fn a_scale_factor_change_reaches_the_window_info_the_input_and_the_mapping_toget
 fn window_info_holds_the_ui_scale_in_effect() {
   use crate::core::testing::HeadlessEngine;
 
-  let at = |ui_scale| {
-    HeadlessEngine::new_or_skip_with_scale_factor(
-      EngineBuilder::new()
-        .resolution(320, 200)
-        .ui_scale(ui_scale)
-        .start_scene(EmptyScene),
-      2.0,
-    )
+  let at = |ui_scale: Option<f32>| {
+    let builder = EngineBuilder::new()
+      .resolution(320, 200)
+      .start_scene(EmptyScene);
+    let builder = match ui_scale {
+      Some(scale) => builder.ui_scale(scale),
+      None => builder,
+    };
+    HeadlessEngine::new_or_skip_with_scale_factor(builder, 2.0)
   };
   let ui_scale = |engine: &HeadlessEngine| engine.world().resource::<WindowInfo>().ui_scale();
   let Some(mut engine) = at(Some(4.0)) else {

@@ -199,9 +199,6 @@ impl DemoPage for DpiScalingPage {
 fn main() {
   Demo::new("DPI Scaling")
     .resolution(800, 600)
-    .configure(|b| {
-      b.ui_scale(None) // UI units equal screen units at any DPI
-    })
     .page(DpiScalingPage::new)
     .run();
 }

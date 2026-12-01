@@ -2086,16 +2086,16 @@ impl EngineBuilder {
     self
   }
 
-  /// Render pixels per UI unit. Automatic by default: UI units equal to
-  /// screen units at any display scale. `Some(2.0)` draws the UI, rects
-  /// and text alike, twice as big as one render pixel per unit would; mouse
-  /// positions are converted to match. A value that is not a positive
-  /// number is warned about and treated as automatic.
+  /// Render pixels per UI unit. `2.0` draws the UI, rects and text alike,
+  /// twice as big as one render pixel per unit would; mouse positions are
+  /// converted to match.
   ///
-  /// `Some` overrides Ryo.toml (`[system] ui_scale`); `None` leaves the
-  /// scale to it (automatic when it sets none).
-  pub fn ui_scale(mut self, scale: Option<f32>) -> Self {
-    self.overrides.ui_scale = scale;
+  /// Overrides Ryo.toml (`[system] ui_scale`). Not called, the scale is the
+  /// file's, and automatic when it sets none: UI units equal to screen
+  /// units at any display scale. A value that is not a positive finite
+  /// number is warned about and treated as automatic, still over the file.
+  pub fn ui_scale(mut self, scale: f32) -> Self {
+    self.overrides.ui_scale = Some(scale);
     self
   }
 
