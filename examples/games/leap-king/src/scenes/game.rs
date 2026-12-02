@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use ryo2d::prelude::*;
+use ryo2d::rand;
 
 use crate::components::*;
 use crate::constants::*;

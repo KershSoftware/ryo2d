@@ -9,6 +9,7 @@
 //! Runs on the demo-kit shell; the weights and trails are settings.
 
 use demo_kit::prelude::*;
+use ryo2d::rand;
 
 const INITIAL_BOIDS: usize = 50;
 const BOID_SPEED: f32 = 120.0;

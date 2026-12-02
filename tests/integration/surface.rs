@@ -762,7 +762,6 @@ const LOWER_CASE: &[(&str, &str)] = &[
   ("profile_function", "macro"),
   ("profile_scope", "macro"),
   ("bevy_ecs", "the crate the derives expand to"),
-  ("rand", "crate"),
   ("steering", "module of steering functions"),
   ("pass_ids", "module of pass names"),
   ("widgets", "module of the UI's builder types"),

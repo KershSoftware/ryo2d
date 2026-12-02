@@ -50,8 +50,8 @@
 //! ## What a game names
 //!
 //! A game reaches the engine through [`prelude`], [`testing`] (native builds),
-//! [`logging`], the log and profiler macros, [`project!`] and [`wgpu`]. The
-//! engine's modules are private, so their paths do not resolve:
+//! [`logging`], the log and profiler macros, [`project!`], [`wgpu`] and
+//! [`rand`]. The engine's modules are private, so their paths do not resolve:
 //!
 //! ```compile_fail,E0603
 //! use ryo2d::core::scene::Scene;
@@ -122,6 +122,13 @@ pub use puffin;
 /// The GPU types the engine renders with. Custom [`RenderPass`](prelude::RenderPass)es
 /// use these (`ryo2d::wgpu`), so a game needs no `wgpu` dependency of its own.
 pub use wgpu;
+
+/// The random number crate the engine and its optional crates use
+/// (`ryo2d::rand`), so a game needs no `rand` dependency of its own, and one
+/// that uses `ryo2d-inventory`'s loot tables has the version their signatures
+/// take. It is a root and not part of the prelude: a game with its own `rand`
+/// of another version keeps its own.
+pub use rand;
 
 /// The ECS crate behind the prelude, re-exported under its own name only so
 /// the derive macros in the prelude resolve from a game crate. Never name it.
@@ -417,8 +424,8 @@ pub mod prelude {
 
   pub use crate::DEV_TOOLS;
 
-  // Common utilities re-exported for convenience
-  pub use rand;
+  // The random number trait, for `gen_range` and the rest on a generator; the
+  // crate itself is `ryo2d::rand`, outside the prelude
   pub use rand::Rng;
 }
 

@@ -1,6 +1,7 @@
 //! Game Scene - Main gameplay
 
 use ryo2d::prelude::*;
+use ryo2d::rand;
 
 use super::GameOverScene;
 use crate::components::*;

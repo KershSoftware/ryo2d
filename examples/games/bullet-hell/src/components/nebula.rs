@@ -5,6 +5,7 @@
 //! Attacks with MLRS-style rockets that arc up then lock briefly on the player.
 
 use ryo2d::prelude::*;
+use ryo2d::rand;
 
 /// Spawn duration for nebula fade-in effect
 pub const NEBULA_SPAWN_DURATION: f32 = 2.0;

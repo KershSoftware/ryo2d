@@ -4,6 +4,7 @@ use crate::components::*;
 use crate::*;
 use rand::Rng;
 use ryo2d::prelude::*;
+use ryo2d::rand;
 
 use super::GameScene;
 

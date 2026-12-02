@@ -1,6 +1,7 @@
 //! Menu scene with single player, host, and join options
 
 use ryo2d::prelude::*;
+use ryo2d::rand;
 
 use crate::constants::*;
 use crate::look::use_game_look;

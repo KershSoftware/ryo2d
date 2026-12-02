@@ -2,6 +2,7 @@
 
 use crate::constants::{TURRET_BURST_SIZE, TURRET_SPAWN_DURATION};
 use ryo2d::prelude::*;
+use ryo2d::rand;
 
 #[derive(Component, Debug, Clone, Copy)]
 pub struct Turret {

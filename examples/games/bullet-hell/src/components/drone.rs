@@ -1,6 +1,7 @@
 //! Drone enemy component - flies diagonally and fires lasers
 
 use ryo2d::prelude::*;
+use ryo2d::rand;
 
 /// Spawn duration for drone fade-in effect
 pub const DRONE_SPAWN_DURATION: f32 = 2.5;
