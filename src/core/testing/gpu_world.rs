@@ -788,7 +788,7 @@ fn text_scaled_to_zero_is_quietly_skipped_and_a_broken_one_warned_once() {
   };
   engine.step_frames(3).unwrap();
   assert_eq!(
-    engine.engine.text_warned.len(),
+    engine.engine.text_warned_count(),
     1,
     "one warning, for the non-finite text alone"
   );
@@ -1463,7 +1463,7 @@ fn a_tiny_image_too_small_to_repeat_warns_once() {
   };
   crate::core::tilemap::test_util::step_until_maps_land(&mut engine);
   engine.step_frames(4).unwrap();
-  assert_eq!(engine.engine.tile_drawer.too_small_warnings(), 1);
+  assert_eq!(engine.engine.tile_drawer().too_small_warnings(), 1);
   let frame = engine.frame().unwrap();
   let row: Vec<bool> = (0..1024).map(|x| frame.get_pixel(x, 32).0 == RED).collect();
   let covered = row.iter().filter(|&&c| c).count();

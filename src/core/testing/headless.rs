@@ -830,7 +830,7 @@ impl HeadlessEngine {
   /// chunks draw)
   #[doc(hidden)]
   pub fn tile_draws(&self) -> Vec<(Entity, IVec2, u16, u32, u32)> {
-    self.engine.tile_drawer.chunk_draws().collect()
+    self.engine.tile_drawer().chunk_draws().collect()
   }
 
   /// One frame's settings work with nothing changed: the engine's change

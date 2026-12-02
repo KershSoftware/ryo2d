@@ -22,6 +22,7 @@ use builder::ResolvedBuild;
 #[cfg(any(target_arch = "wasm32", test))]
 use builder::{apply_settings_file, read_settings_file};
 pub use config::EngineConfig;
+use extract::DrawState;
 use frozen::Frozen;
 use gpu::GpuState;
 use std::collections::{BTreeMap, HashMap};
@@ -178,55 +179,10 @@ pub struct Engine {
   gpu: Option<GpuState>,
   world: World,
   schedules: EngineSchedules,
-  entity_drawer: EntityDrawer,
-  pub(crate) tile_drawer: crate::core::render::tiles::TileDrawer,
-  /// The engine's particles, one run per emitter (its query kept)
-  particle_drawer: crate::core::particles::ParticleDrawer,
-  // Text layout (synced with `Fonts`), the glyph rasterizer for that
-  // registry and the text warnings already given
+  /// What drawing a frame keeps from one frame to the next
+  draw: DrawState,
+  // Text layout, synced with `Fonts`
   text: TextEngine,
-  glyph_raster: GlyphRasterizer,
-  pub(crate) text_warned: std::collections::HashSet<u64>,
-  // Each camera's uniform buffer, kept across frames
-  camera_uniforms: crate::core::graphics::camera_gpu::CameraUniforms,
-  // The frame's cameras in render order (reused across frames), the
-  // texture cameras left out for want of their target, and those already
-  // warned about
-  camera_draws: Vec<crate::core::render::CameraDraw>,
-  // Extraction's buffers, emptied and refilled each frame (borrowed items
-  // are recycled into the frame's lifetime)
-  camera_globals: Vec<(
-    crate::core::ecs::Entity,
-    crate::core::graphics::camera_gpu::CameraGlobals,
-  )>,
-  lights: Vec<crate::core::lighting::FrameLight>,
-  /// The lights' query, made the first frame
-  light_query: Option<crate::core::ecs::kernel::QueryState<extract::LightItem>>,
-  /// The occluders' query, made the first lit frame
-  occluder_query: Option<crate::core::ecs::kernel::QueryState<extract::OccluderItem>>,
-  parallax: Vec<crate::core::graphics::SpriteInstance>,
-  poly_points: Vec<crate::core::render::batch::PolyPoint>,
-  targetless_cameras: Vec<crate::core::ecs::Entity>,
-  warned_targetless: std::collections::HashSet<crate::core::ecs::Entity>,
-  draw_list: DrawList,
-  batch_collector: BatchCollector,
-  /// Where the renderer has read the images' events to (their `Removed`
-  /// free textures, their `Modified` start new ones), and the freed and
-  /// changed ids of a frame (reused)
-  image_events: crate::core::ecs::kernel::MessageCursor<
-    crate::core::asset::AssetEvent<crate::core::graphics::Image>,
-  >,
-  freed_images: Vec<crate::core::asset::AssetId<crate::core::graphics::Image>>,
-  changed_images: Vec<crate::core::asset::AssetId<crate::core::graphics::Image>>,
-  /// Where the renderer has read the shaders' events to (their `Removed`
-  /// free pipelines), and the freed ids of a frame (reused)
-  shader_events: crate::core::ecs::kernel::MessageCursor<
-    crate::core::asset::AssetEvent<crate::core::ecs::Shader>,
-  >,
-  freed_shaders: Vec<crate::core::asset::AssetId<crate::core::ecs::Shader>>,
-  /// The checker drawn in place of an image that is not loaded (debug
-  /// builds), added at startup
-  missing_image: crate::core::asset::Handle<crate::core::graphics::Image>,
   // UI: the frame's recorded draws and the UI space they are in
   ui_commands: UiCommands,
   /// What the UI sizes images by, brought in line with the world's store
@@ -844,30 +800,32 @@ impl Engine {
       gpu: None,
       world,
       schedules,
-      entity_drawer: EntityDrawer::default(),
-      tile_drawer: Default::default(),
-      particle_drawer: Default::default(),
+      draw: DrawState {
+        entities: EntityDrawer::default(),
+        tiles: Default::default(),
+        particles: Default::default(),
+        glyph_raster: GlyphRasterizer::new(),
+        text_warned: Default::default(),
+        camera_uniforms: Default::default(),
+        camera_draws: Vec::new(),
+        camera_globals: Vec::new(),
+        lights: Vec::new(),
+        light_query: None,
+        occluder_query: None,
+        parallax: Vec::new(),
+        poly_points: Vec::new(),
+        targetless_cameras: Vec::new(),
+        warned_targetless: Default::default(),
+        list: DrawList::default(),
+        batch_collector: BatchCollector::new(),
+        image_events: Default::default(),
+        freed_images: Vec::new(),
+        changed_images: Vec::new(),
+        shader_events: Default::default(),
+        freed_shaders: Vec::new(),
+        missing_image,
+      },
       text: TextEngine::new(),
-      glyph_raster: GlyphRasterizer::new(),
-      text_warned: Default::default(),
-      camera_uniforms: Default::default(),
-      camera_draws: Vec::new(),
-      camera_globals: Vec::new(),
-      lights: Vec::new(),
-      light_query: None,
-      occluder_query: None,
-      parallax: Vec::new(),
-      poly_points: Vec::new(),
-      targetless_cameras: Vec::new(),
-      warned_targetless: Default::default(),
-      draw_list: DrawList::default(),
-      batch_collector: BatchCollector::new(),
-      image_events: Default::default(),
-      freed_images: Vec::new(),
-      changed_images: Vec::new(),
-      shader_events: Default::default(),
-      freed_shaders: Vec::new(),
-      missing_image,
       ui_commands: UiCommands::default(),
       ui_images: Default::default(),
       ui_space: initial_ui_space,
@@ -1630,12 +1588,12 @@ impl Engine {
     run_particle_step(&mut self.world, step);
     run_unscaled_step(&mut self.world, unscaled);
     if let Some(gpu) = self.gpu.as_mut() {
-      self.particle_drawer.collect(
+      self.draw.particles.collect(
         &mut self.world,
-        &mut self.draw_list,
+        &mut self.draw.list,
         &mut gpu.sprites,
         0.0,
-        &self.camera_draws,
+        &self.draw.camera_draws,
       );
     }
   }
@@ -1807,7 +1765,19 @@ impl Engine {
   /// The last frame's draw list, in draw order
   #[cfg(test)]
   pub(crate) fn draw_list(&self) -> &DrawList {
-    &self.draw_list
+    &self.draw.list
+  }
+
+  /// The tile drawer, for the tests of how tile layers draw
+  #[cfg(not(target_arch = "wasm32"))]
+  pub(crate) fn tile_drawer(&self) -> &crate::core::render::tiles::TileDrawer {
+    &self.draw.tiles
+  }
+
+  /// How many distinct text warnings the draw has given
+  #[cfg(test)]
+  pub(crate) fn text_warned_count(&self) -> usize {
+    self.draw.text_warned.len()
   }
 
   /// The lighting renderer, once the GPU is ready
@@ -1822,7 +1792,7 @@ impl Engine {
   pub(crate) fn camera_gpu_entries(&self) -> usize {
     let images = self.renderer().map_or(0, WgpuRenderer::camera_image_count);
     let lights = self.lighting().map_or(0, LightingRenderer::camera_count);
-    self.camera_uniforms.len() + images + lights
+    self.draw.camera_uniforms.len() + images + lights
   }
 }
 
