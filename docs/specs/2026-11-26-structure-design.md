@@ -262,3 +262,53 @@ Measured before planning: the prelude exports 717 names; 104 `ryo2d::core::` pat
 - **The other direction of goal 9** is held by what already compiles every skill example against the prelude, by a test that no skill, example, crate, test, bench, template or architecture page names an engine module path (log targets are listed exceptions), and by one reading of the skill's signature lists at the end of this half.
 - `ryo2d::core` and `ryo2d::ecs` failing to resolve are compile-fail examples in the crate's own docs.
 - A test that only compiles shows each newly exported type can be written in a signature.
+
+## Part 3, second half: details settled at planning
+
+Settled on 2026-12-02 against main 55bfc432, after the first half landed. The calls are mine. Three decisions of the first half changed while it was built, and the code and the module notes are their record: the crate `rand` left the prelude and is the root `ryo2d::rand`; `right_stick_x` stays; and the file formats that nine loaders documented are on the asset types.
+
+What is left of part 3 is built as two plans that merge one after the other:
+
+- **The layers** (this section): goal 6.
+- **The lints, the documentation and the dependencies** (settled when the layers have landed): goal 7's two lints, goal 8's dependencies, and the modules' overviews back in published rustdoc, each on its area's main type or in the crate docs, which the owner chose at the first half's merge.
+
+Measured before planning: 295 imports between the 41 modules of `src/core`, one cycle of 35 modules, 42 pairs that import each other. No edge was added or removed by the first half.
+
+### The layers
+
+Four layers, lowest first. A module may name a module of its own layer or a lower one. Naming a higher one is an upward dependency, and needs a line in the list of named exceptions.
+
+- **Foundation**: what every other layer is written with and that needs nothing above it: `hash`, `logging`, `profiler`, `error`, `time`, `schedule`, `state_machine`, `ecs`, `messages`, and two new small modules, `types` and `scene_scope`.
+- **Platform**: what talks to the machine and holds what a frame is drawn with: `clipboard`, `config`, `window`, `windows`, `cursor`, `input`, `input_script`, `asset`, `audio`, `graphics`, `render`, `shaders`, `capture`.
+- **Features**: what a game builds with: `text`, `ui`, `trail`, `lighting`, `particles`, `skeleton`, `tilemap`, `physics`, `navigation`, `gameplay`, `systems`, `saves`, `settings`, `diagnostics`, `network`.
+- **The scene and the engine**: `scene`, `console`, `engine`, `testing`.
+
+Rules:
+
+- **Imports inside a layer are free.** Removing every cycle is a non-goal; `graphics` and `render` name each other 67 times and are one layer.
+- **Test code may reach anywhere.** The rule is about what ships: a module's tests may build a whole engine.
+- **The layers and the exceptions are written once, in `src/core/AGENTS.md`, and the test reads them from there.** A module in no layer, a module in two, an upward dependency not on the list, and a listed exception that no import needs any more each fail the test. So the list can only shrink, and a new module has to be given a layer.
+- **Each exception says why it stands and what would remove it.** After this plan about two dozen remain, of three kinds: the renderer naming the features it draws (`render` to `ui`, `text`, `tilemap`, `trail`, `skeleton`, `lighting`); loaders and settings that live beside the platform and name a feature's types (`asset` to `skeleton`, `ui`, `particles`, `text`; `config` to `diagnostics`, `lighting`, `particles`, `ui`; `graphics` to `text` and `physics`; `windows` to `text`); and the drawable components that still live in `ecs` (`ecs` to `asset`, `graphics`, `render`, `shaders`, `particles`, `skeleton`). Part 4's moves (a loader beside its type, the juice components out of `ecs`) remove most of the last two kinds.
+
+### What moves
+
+- **`Color` and `Rect` are in `types`**, a foundation module, and no longer in the UI's. Ten modules named `ui` only for them. The prelude exports them as before.
+- **Each module registers its own messages.** A module that owns message types has one function that registers them; the engine's set-up holds the one list that calls those functions. The `messages` module keeps the mechanism and the six messages of the tween, knockback and squash components, and stops naming ten other modules.
+- **Each module registers its own asset types and loaders**, the same way: one function for each owner (`graphics`, `ecs`, `text`, `ui`, `audio`, `tilemap`, `particles`, `skeleton`), and the list that calls them, with the asset server, in the engine's set-up. The loaders' files stay where they are; moving each beside its type is part 4's.
+- **`PhysicsPaused` is physics'**, where its one reader is.
+- **What a module clears when a scene ends is registered through `scene_scope`**, a foundation module: `SceneScope`, `SceneScopes`, `SceneHolds` and `register_scene_scope` leave `scene`, which three lower modules named only for them. (Five modules already have a child called `scope`, so the new module is not called that.)
+- **`EngineError` and `EngineResult` are the engine's.** The `error` module keeps `ErrorReport`, the one thing lower modules use, and stops naming `graphics` and `config`. `GpuError` stays with the GPU and `ProjectError` with the project file, which is where the design wanted them.
+- **The developer console is in the top layer**: it runs scenes and reads the engine.
+
+### Nothing is made in another order
+
+A resource is an entity in bevy_ecs 0.20, so the order in which the engine's set-up inserts resources decides every later entity's id. Registering a message or an asset type inserts resources. So:
+
+- **The lists keep today's order exactly**: the 31 message types in the order `register_engine_messages` has them (physics' six; the six of the tween, knockback and squash components; then particles, skeleton, gameplay, text, the UI, tile maps, saves, settings, input), and the sixteen asset types with their loaders in the order `insert_registry` has them. Each owner's types are already together in both lists, so giving each owner a function reorders nothing.
+- **A type that moves is inserted where it was.** `PhysicsPaused`, `SceneScopes` and the rest are inserted by the same line of the set-up as before.
+- **It is checked, not assumed**: a test lists the engine world's entities in the order they were made, each with the names of what it holds (from a table of the engine's own types, since bevy_ecs is built without its type names); the list is written out before and after each task that touches a registration, and must be the same list; and the demo tour is compared with main's at the end.
+
+### Held by tests
+
+- **One reader of source for the tests.** The surface's tests have two lexers with different rules for comments, strings and character literals. They become one, in a file the layering test shares, with the gaps the first half recorded closed.
+- **The layering test** reads every non-test file of `src/core`, finds the modules it names (`use` trees over several lines, `crate::core::..` and `super::..` paths, `$crate::core::..` inside a macro), leaves out test-only code (a file declared under `cfg(test)`, and an item, field or statement that carries it), and checks the four things above against the notes. Its reader is tested on fixtures of its own.
