@@ -2,14 +2,15 @@
 //!
 //! The layers and the named exceptions to them are written once, in the core's
 //! module notes (`src/core/AGENTS.md`, "Layers" and "Upward dependencies"),
-//! and read from there. The imports are read from source: `imports_of` finds
-//! the modules a file names in code that ships, and its tests (`reader`) are
-//! its specification.
+//! and read from there. The imports are read from source: `module_files`
+//! finds the files the build compiles (those a `mod` declares or an `include!`
+//! brings in), `imports_of` finds the modules a file names in code that ships,
+//! and its tests (`reader`) are its specification.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
-use crate::source::{Token, files_under, repo_file, tokens};
+use crate::source::{Token, files_under, repo_file, tokens, tokens_and_literals};
 
 /// The notes that hold the layers and the exceptions
 const NOTES: &str = "src/core/AGENTS.md";
@@ -33,69 +34,177 @@ fn imports_of(path: &str, source: &str) -> Vec<Import> {
   read_file(path, source).imports
 }
 
-/// `imports_of` over every file of `src/core` that is not test-only
+/// `imports_of` over every file of `src/core` that ships, each read as part
+/// of its module
 fn engine_imports() -> Vec<Import> {
   static IMPORTS: OnceLock<Vec<Import>> = OnceLock::new();
   IMPORTS
     .get_or_init(|| {
-      let files = shipping_files();
+      let files = module_files(Reading::Shipping);
       assert!(
         files.len() > 300,
         "only {} files of src/core ship; is the module tree read right?",
         files.len()
       );
-      files
+      let imports: Vec<Import> = files
         .iter()
-        .flat_map(|file| imports_of(file, &repo_file(file)))
-        .collect()
+        .flat_map(|file| {
+          read_as(
+            &file.path,
+            &file.module,
+            &repo_file(&file.path),
+            Reading::Shipping,
+          )
+          .imports
+        })
+        .collect();
+      let pairs: BTreeSet<(&str, &str)> = imports
+        .iter()
+        .map(|import| (import.from.as_str(), import.to.as_str()))
+        .collect();
+      assert!(
+        pairs.len() > 250,
+        "only {} pairs of modules name each other in src/core; is the reader finding the \
+         imports?",
+        pairs.len()
+      );
+      imports
     })
     .clone()
 }
 
-/// What one file holds that the layering reads
-struct FileRead {
-  imports: Vec<Import>,
-  /// The files it declares with `mod name;` in code that ships, each as the
-  /// module path from the file's own module (inline modules, then the name)
-  modules: Vec<Vec<String>>,
+/// How a file is read
+#[derive(Clone, Copy, PartialEq)]
+enum Reading {
+  /// The imports, module declarations and included files of the code that
+  /// ships, test-only code left out
+  Shipping,
+  /// The module declarations and included files of all the code, test-only
+  /// code too, and no imports
+  Everything,
 }
 
-/// The files of `src/core` that ship: those `src/core/mod.rs` declares, and
-/// those they declare, with no test-only `cfg` on the way
-fn shipping_files() -> Vec<String> {
+/// What one file holds that the layering reads
+#[derive(Default)]
+struct FileRead {
+  imports: Vec<Import>,
+  /// The files it declares with `mod name;`, each as the module path from
+  /// the file's own module (inline modules, then the name)
+  modules: Vec<Vec<String>>,
+  /// The files it brings in with `include!`, each as its path from the root
+  /// and the module the `include!` is in
+  included: Vec<(String, Vec<String>)>,
+}
+
+/// A file of `src/core` the build compiles, and the module its code is part of
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct SourceFile {
+  path: String,
+  module: Vec<String>,
+  /// Brought in by `include!`, not declared by `mod`
+  included: bool,
+}
+
+/// The files of `src/core` the build compiles: `src/core/mod.rs`, the files
+/// it declares with `mod` or brings in with `include!`, and theirs. Read for
+/// what ships, a `mod` declaration under a test-only `cfg` is not followed.
+fn module_files(reading: Reading) -> Vec<SourceFile> {
   let mut files = Vec::new();
-  let mut pending = vec!["src/core/mod.rs".to_string()];
+  let mut pending = vec![SourceFile {
+    path: "src/core/mod.rs".to_string(),
+    module: Vec::new(),
+    included: false,
+  }];
   while let Some(file) = pending.pop() {
-    let read = read_file(&file, &repo_file(&file));
-    let folder = match file.strip_suffix("/mod.rs") {
+    let read = read_as(&file.path, &file.module, &repo_file(&file.path), reading);
+    if file.included && !read.modules.is_empty() {
+      panic!(
+        "{} is brought in by `include!` and declares `mod {}`: the layering test cannot tell \
+         which file that declaration opens; declare the module in a file of its own",
+        file.path,
+        read.modules[0].join("::")
+      );
+    }
+    let folder = match file.path.strip_suffix("/mod.rs") {
       Some(folder) => folder.to_string(),
-      None => file.trim_end_matches(".rs").to_string(),
+      None => file.path.trim_end_matches(".rs").to_string(),
     };
     for module in read.modules {
       let base = format!("{folder}/{}", module.join("/"));
       let candidates = [format!("{base}.rs"), format!("{base}/mod.rs")];
       let found = candidates
         .iter()
-        .find(|candidate| {
-          std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join(candidate)
-            .is_file()
-        })
+        .find(|candidate| is_repo_file(candidate))
         .unwrap_or_else(|| {
           panic!(
-            "{file} declares `mod {}`, but neither {} nor {} exists: the layering test \
-             reads no `#[path]`, so a module it cannot find is a gap in its reader",
+            "{} declares `mod {}`, but neither {} nor {} exists: a module the layering test \
+             cannot find is a gap in its reader",
+            file.path,
             module.join("::"),
             candidates[0],
             candidates[1]
           )
         });
-      pending.push(found.clone());
+      pending.push(SourceFile {
+        path: found.clone(),
+        module: module_path(found),
+        included: false,
+      });
+    }
+    for (path, module) in read.included {
+      assert!(
+        is_repo_file(&path),
+        "{} brings in {path} with `include!`, and there is no such file",
+        file.path
+      );
+      pending.push(SourceFile {
+        path,
+        module,
+        included: true,
+      });
     }
     files.push(file);
   }
   files.sort();
   files
+}
+
+/// Whether `path`, from the root, is a file
+fn is_repo_file(path: &str) -> bool {
+  std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    .join(path)
+    .is_file()
+}
+
+/// The path from the root of `relative`, written in the file at `path`
+/// (`include!` reads a path from the folder of the file it is in)
+fn beside(path: &str, relative: &str) -> String {
+  let mut parts: Vec<&str> = path.split('/').collect();
+  parts.pop();
+  for part in relative.split('/') {
+    match part {
+      "." | "" => {}
+      ".." => {
+        parts.pop();
+      }
+      _ => parts.push(part),
+    }
+  }
+  parts.join("/")
+}
+
+/// What the string literal `literal` holds, for a plain or raw string
+/// (`"a"`, `r#"a"#`); `None` for any other token
+fn string_contents(literal: &str) -> Option<&str> {
+  if let Some(inner) = literal.strip_prefix('"') {
+    return inner.strip_suffix('"');
+  }
+  let raw = literal.strip_prefix('r')?;
+  let hashes = &raw[..raw.len() - raw.trim_start_matches('#').len()];
+  raw[hashes.len()..]
+    .strip_prefix('"')?
+    .strip_suffix(hashes)?
+    .strip_suffix('"')
 }
 
 /// The module path of the file at `path` under `src/core`: `src/core/ui/widgets/button.rs`
@@ -117,7 +226,7 @@ fn root_macros() -> &'static BTreeMap<String, String> {
   static MACROS: OnceLock<BTreeMap<String, String>> = OnceLock::new();
   MACROS.get_or_init(|| {
     let mut macros = BTreeMap::new();
-    for file in files_under("src/core", &[".rs"]) {
+    for file in files_under("src/core", &[".rs"], &[]) {
       let read = tokens(&repo_file(&file));
       for (at, token) in read.iter().enumerate() {
         if token.text != "macro_export" {
@@ -139,23 +248,22 @@ fn root_macros() -> &'static BTreeMap<String, String> {
   })
 }
 
-/// Reads the file at `path`: its imports in code that ships, sorted by line,
-/// one for each module a line names, and its `mod` declarations
+/// Reads the file at `path` for what ships: its imports, sorted by line, one
+/// for each module a line names, its `mod` declarations and its included files
 fn read_file(path: &str, source: &str) -> FileRead {
-  let own = module_path(path);
-  let mut read = FileRead {
-    imports: Vec::new(),
-    modules: Vec::new(),
-  };
+  read_as(path, &module_path(path), source, Reading::Shipping)
+}
+
+/// Reads the file at `path` as part of the module `own`: its own module, or,
+/// for a file brought in by `include!`, the module of the `include!`
+fn read_as(path: &str, own: &[String], source: &str, reading: Reading) -> FileRead {
+  let mut read = FileRead::default();
+  let mut reader = Reader::new(path, own, source, reading);
+  reader.read(&mut read);
   // The module list belongs to no module
   if own.is_empty() {
-    let mut reader = Reader::new(path, &[], source);
-    reader.read(&mut read);
     read.imports.clear();
-    return read;
   }
-  let mut reader = Reader::new(path, &own, source);
-  reader.read(&mut read);
   read.imports.retain(|import| import.to != import.from);
   read
     .imports
@@ -178,17 +286,20 @@ enum Holds {
 struct Reader<'a> {
   path: &'a str,
   own: &'a [String],
+  reading: Reading,
+  /// The file's tokens, its string and character literals among them
   tokens: Vec<Token>,
   /// One entry for each open `{`: the inline module it opens, if any
   braces: Vec<Option<String>>,
 }
 
 impl<'a> Reader<'a> {
-  fn new(path: &'a str, own: &'a [String], source: &str) -> Self {
+  fn new(path: &'a str, own: &'a [String], source: &str, reading: Reading) -> Self {
     Self {
       path,
       own,
-      tokens: tokens(source),
+      reading,
+      tokens: tokens_and_literals(source),
       braces: Vec::new(),
     }
   }
@@ -202,11 +313,13 @@ impl<'a> Reader<'a> {
   }
 
   fn read(&mut self, out: &mut FileRead) {
+    let shipping = self.reading == Reading::Shipping;
     let mut at = 0;
     while at < self.tokens.len() {
       match self.text(at) {
         "#" => {
-          if let Some(resume) = self.past_test_only(at) {
+          self.refuse_path_attribute(at);
+          if shipping && let Some(resume) = self.past_test_only(at) {
             at = resume;
             continue;
           }
@@ -224,12 +337,23 @@ impl<'a> Reader<'a> {
           module.push(self.text(at + 1).to_string());
           out.modules.push(module);
         }
-        "crate" if self.text(at + 1) == "::" && !self.after_path(at) => {
+        "include" if self.text(at + 1) == "!" && !self.after_path(at) => self.include(at, out),
+        "crate" if shipping && self.text(at + 1) == "::" && !self.after_path(at) => {
           self.crate_path(at + 2, out);
         }
-        "super" if self.text(at + 1) == "::" && !self.after_path(at) => {
+        "super" if shipping && self.text(at + 1) == "::" && !self.after_path(at) => {
           self.super_path(at, out);
         }
+        // `self::super::..` is `super::..`
+        "self"
+          if shipping
+            && self.text(at + 1) == "::"
+            && self.text(at + 2) == "super"
+            && !self.after_path(at) =>
+        {
+          self.super_path(at + 2, out);
+        }
+        "serde" if shipping && self.text(at + 1) == "(" => self.serde_paths(at + 1, out),
         _ => {}
       }
       at += 1;
@@ -239,6 +363,62 @@ impl<'a> Reader<'a> {
   /// Whether the token at `at` continues a path (`a::crate`)
   fn after_path(&self, at: usize) -> bool {
     at > 0 && self.text(at - 1) == "::"
+  }
+
+  /// Panics on a `#[path = ..]` attribute at the `#` at `at`: the walk opens
+  /// `name.rs` or `name/mod.rs` for a `mod name;`, which would be the wrong file
+  fn refuse_path_attribute(&self, at: usize) {
+    let open = if self.text(at + 1) == "!" {
+      at + 2
+    } else {
+      at + 1
+    };
+    if self.text(open) == "[" && self.text(open + 1) == "path" && self.text(open + 2) == "=" {
+      panic!(
+        "{}: a `#[path]` attribute: the layering test follows `mod name;` to `name.rs` or \
+         `name/mod.rs` and would read another file than the build; declare the module \
+         without `path`",
+        self.place(at)
+      );
+    }
+  }
+
+  /// The `include!` at `at`: the file its one string names, from the folder
+  /// of this file, is read as part of the module the `include!` is in
+  fn include(&self, at: usize, out: &mut FileRead) {
+    let contents = string_contents(self.text(at + 3)).filter(|_| {
+      matches!(self.text(at + 2), "(" | "[" | "{") && matches!(self.text(at + 4), ")" | "]" | "}")
+    });
+    let Some(relative) = contents else {
+      panic!(
+        "{}: an `include!` whose argument is not one string: the layering test cannot tell \
+         which file it brings in, and would not read it",
+        self.place(at)
+      );
+    };
+    out
+      .included
+      .push((beside(self.path, relative), self.current_module()));
+  }
+
+  /// The paths in the strings of the `serde(..)` attribute whose group opens
+  /// at `open`: `default`, `with`, `serialize_with` and the rest compile to a
+  /// call of the path the string holds
+  fn serde_paths(&self, open: usize, out: &mut FileRead) {
+    for at in open..self.group_end(open) {
+      let Some(path) = string_contents(self.text(at)) else {
+        continue;
+      };
+      if path.starts_with("crate::") || path.starts_with("super::") {
+        let module = self.current_module();
+        let mut inner = Reader::new(self.path, &module, path, Reading::Shipping);
+        let line = self.tokens[at].line;
+        for token in &mut inner.tokens {
+          token.line = line;
+        }
+        inner.read(out);
+      }
+    }
   }
 
   /// The module named by the token at `at`
@@ -270,11 +450,12 @@ impl<'a> Reader<'a> {
   fn crate_path(&self, root: usize, out: &mut FileRead) {
     let name = self.text(root);
     match name {
-      "core" => {
-        if self.text(root + 1) == "::" {
-          self.modules_at(root + 2, out);
-        }
-      }
+      "core" => match self.text(root + 1) {
+        "::" => self.modules_at(root + 2, out),
+        // `pub(in crate::core)`
+        ")" => {}
+        _ => self.refuse_core_binding(root),
+      },
       "{" => {
         for element in self.group_elements(root) {
           self.crate_path(element, out);
@@ -298,6 +479,16 @@ impl<'a> Reader<'a> {
     }
   }
 
+  /// Panics on the core's root bound to a name (`use crate::core;`, `as c`,
+  /// `{self, ..}`), at the token at `at`
+  fn refuse_core_binding(&self, at: usize) -> ! {
+    panic!(
+      "{}: the core's root bound to a name in code that ships: after it `core::engine::X` is \
+       a path the layering test does not see; name each module by its `crate::core::` path",
+      self.place(at)
+    )
+  }
+
   /// A path starting with `super::` at `at`, resolved from the current module
   fn super_path(&self, at: usize, out: &mut FileRead) {
     let mut ups = 0;
@@ -305,6 +496,15 @@ impl<'a> Reader<'a> {
     while self.text(next) == "super" && self.text(next + 1) == "::" {
       ups += 1;
       next += 2;
+    }
+    if self.text(next) == "{"
+      && (next..self.group_end(next)).any(|inside| self.text(inside) == "super")
+    {
+      panic!(
+        "{}: a `super` inside a group under `super::`: the layering test resolves a `super::` \
+         path from where it starts; write each such path on its own",
+        self.place(at)
+      );
     }
     let depth = self.current_module().len();
     if ups == depth {
@@ -320,19 +520,34 @@ impl<'a> Reader<'a> {
   }
 
   /// The modules of `src/core` named at `at`: a name, or a group of paths
-  /// each starting with one (`self` in a group is `core` itself)
+  /// each starting with one
   fn modules_at(&self, at: usize, out: &mut FileRead) {
     if self.text(at) == "{" {
       for element in self.group_elements(at) {
-        if self.text(element) != "self" {
-          self.import(element, out);
-        }
+        self.module_at(element, out);
       }
-    } else if self
-      .text(at)
-      .starts_with(|c: char| c.is_alphabetic() || c == '_')
-    {
-      self.import(at, out);
+    } else {
+      self.module_at(at, out);
+    }
+  }
+
+  /// The module of `src/core` named by the first segment of a path, at `at`
+  fn module_at(&self, at: usize, out: &mut FileRead) {
+    match self.text(at) {
+      "{" => self.modules_at(at, out),
+      "*" => panic!(
+        "{}: a glob of the core's root in code that ships: the layering test cannot tell which \
+         modules it brings in; name each module by its path",
+        self.place(at)
+      ),
+      "self" => self.refuse_core_binding(at),
+      "$" => panic!(
+        "{}: a module's name built by a macro (`$`): the layering test cannot tell which module \
+         the path reaches; write the module's name in the path",
+        self.place(at)
+      ),
+      name if name.starts_with(|c: char| c.is_alphabetic() || c == '_') => self.import(at, out),
+      _ => {}
     }
   }
 
@@ -454,9 +669,9 @@ impl<'a> Reader<'a> {
     } else {
       Holds::Maybe
     };
-    // `feature = "x"`: the string is not a token
+    // `feature = "x"`: past the string
     let past = if self.text(at + 1) == "=" {
-      at + 2
+      at + 3
     } else {
       at + 1
     };
@@ -475,9 +690,10 @@ impl<'a> Reader<'a> {
     at
   }
 
-  /// The index past the item, field, statement or expression starting at
-  /// `start`: at its `;` or `,`, before the bracket closing what holds it, or
-  /// after the block that ends it (and an `if`'s `else` blocks)
+  /// The index past the item, field, statement, match arm or expression
+  /// starting at `start`: at its `;` or `,`, before the bracket closing what
+  /// holds it, or after the block that ends it (and an `if`'s `else` blocks,
+  /// or a match arm's comma)
   fn item_end(&self, start: usize) -> usize {
     let mut first = start;
     if self.text(first) == "pub" {
@@ -492,11 +708,22 @@ impl<'a> Reader<'a> {
       "const" | "static" => matches!(self.text(first + 1), "fn" | "unsafe" | "async"),
       _ => self.text(first + 1) == "!",
     };
-    // Angle brackets of generics, so a comma inside them ends nothing
+    // A header's generics, or a statement's type, may hold a comma inside
+    // angle brackets; a field, an argument or an expression ends at its first
+    // comma outside brackets, where a `<` may be a comparison or a shift
+    let generics = ends_in_block || matches!(self.text(first), "let" | "const" | "static" | "type");
     let mut angles = 0usize;
     let mut at = start;
     while at < self.tokens.len() {
       match self.text(at) {
+        // A match arm: one with a block for its body ends after the block
+        "=" if self.text(at + 1) == ">" => {
+          if self.text(at + 2) == "{" {
+            let end = self.group_end(at + 2);
+            return if self.text(end) == "," { end + 1 } else { end };
+          }
+          at += 2;
+        }
         "<" => {
           angles += 1;
           at += 1;
@@ -505,7 +732,7 @@ impl<'a> Reader<'a> {
           angles = angles.saturating_sub(1);
           at += 1;
         }
-        "," if angles > 0 => at += 1,
+        "," if generics && angles > 0 => at += 1,
         ";" | "," => return at + 1,
         ")" | "]" | "}" => return at,
         "{" => {
@@ -626,7 +853,7 @@ fn module_name(quoted: &str) -> Option<String> {
 /// The modules of `src/core`: each folder with a `mod.rs`, and each file but
 /// `mod.rs`
 fn engine_modules() -> BTreeSet<String> {
-  files_under("src/core", &[".rs"])
+  files_under("src/core", &[".rs"], &[])
     .iter()
     .filter_map(|file| {
       let inside = file.strip_prefix("src/core/")?;
@@ -789,20 +1016,104 @@ fn the_notes_layers_and_exceptions_read_as_written() {
   exceptions();
 }
 
-/// The most lines under "Upward dependencies": a new exception takes its line
-/// and a raise of this number, two deliberate edits; removing one takes only
-/// its line
-const MOST_EXCEPTIONS: usize = 23;
+/// Every file of `src/core` is read by the layering test as code that ships,
+/// or is test-only: none is compiled without the test seeing it
+#[test]
+fn every_file_of_the_engine_is_read_or_is_test_only() {
+  let shipping = module_files(Reading::Shipping);
+  assert!(
+    shipping.contains(&SourceFile {
+      path: "src/core/config/project_table.rs".to_string(),
+      module: vec!["config".to_string(), "project".to_string()],
+      included: true,
+    }),
+    "the settings table `config/project.rs` brings in with `include!` is not read as part of \
+     `config::project`"
+  );
+  let compiled: BTreeSet<String> = module_files(Reading::Everything)
+    .into_iter()
+    .map(|file| file.path)
+    .collect();
+  let shipped: BTreeSet<&str> = shipping.iter().map(|file| file.path.as_str()).collect();
+  assert!(
+    shipped.iter().all(|path| compiled.contains(*path)),
+    "a file read as code that ships is not among the files the build compiles"
+  );
+  let unread: Vec<String> = files_under("src/core", &[".rs"], &[])
+    .into_iter()
+    .filter(|file| !compiled.contains(file))
+    .collect();
+  assert!(
+    unread.is_empty(),
+    "files under src/core that no plain `mod name;` and no `include!` reaches, so the layering \
+     test reads none of them: {unread:?}. A module declared by a macro (`mod $name;`) or under \
+     a `#[path]` attribute is not followed: declare it with `mod name;` in its parent module, \
+     or delete the file if nothing builds it"
+  );
+}
+
+/// The number of lines under "Upward dependencies"
+const EXCEPTION_LINES: usize = 23;
 
 #[test]
-fn the_engine_has_no_more_upward_dependencies_than_it_is_known_to() {
+fn the_list_of_upward_dependencies_has_as_many_lines_as_written_here() {
   let listed = exceptions().len();
   assert!(
-    listed <= MOST_EXCEPTIONS,
-    "{listed} lines under \"## {EXCEPTIONS}\" in {NOTES}, and at most {MOST_EXCEPTIONS} are \
-     allowed: an upward dependency is added deliberately, by its line in the notes and by \
-     raising MOST_EXCEPTIONS in tests/integration/layers.rs. Better, move the item down to \
-     the lower module's layer, and no line is needed (a line removed takes no change here)"
+    listed <= EXCEPTION_LINES,
+    "{listed} lines under \"## {EXCEPTIONS}\" in {NOTES}, and EXCEPTION_LINES in \
+     tests/integration/layers.rs says {EXCEPTION_LINES}: a line was added. An upward dependency \
+     is added deliberately, by its line in the notes and by raising EXCEPTION_LINES to \
+     {listed}. Better, move the item down to the importing module's layer, or the importing \
+     module up to a layer no lower module names it from, and no line is needed"
+  );
+  assert!(
+    listed >= EXCEPTION_LINES,
+    "{listed} lines under \"## {EXCEPTIONS}\" in {NOTES}, and EXCEPTION_LINES in \
+     tests/integration/layers.rs says {EXCEPTION_LINES}: a line was taken out. Lower \
+     EXCEPTION_LINES to {listed}, so the number holds the list where it now is"
+  );
+}
+
+/// The upward imports in code that ships: one for each line of `src/core`
+/// that names a module of a higher layer, and one more for each further such
+/// module the line names
+const UPWARD_IMPORTS: usize = 56;
+
+#[test]
+fn the_engine_names_a_higher_layer_as_often_as_written_here() {
+  let places = layer_of();
+  let upward: Vec<String> = engine_imports()
+    .into_iter()
+    .filter(|import| {
+      matches!(
+        (places.get(&import.from), places.get(&import.to)),
+        (Some(from), Some(to)) if to.0 > from.0
+      )
+    })
+    .map(|import| {
+      format!(
+        "  {}:{}: `{}` -> `{}`",
+        import.file, import.line, import.from, import.to
+      )
+    })
+    .collect();
+  let found = upward.len();
+  assert!(
+    found <= UPWARD_IMPORTS,
+    "{found} upward imports in code that ships, and UPWARD_IMPORTS in \
+     tests/integration/layers.rs says {UPWARD_IMPORTS}: an import across a pair listed under \
+     \"## {EXCEPTIONS}\" in {NOTES} was added. Move the item it names down to the importing \
+     module's layer if it can be; if it cannot, raise UPWARD_IMPORTS to {found} and make sure \
+     the pair's line still says what crosses. The upward imports:\n{}",
+    upward.join("\n")
+  );
+  assert!(
+    found >= UPWARD_IMPORTS,
+    "{found} upward imports in code that ships, and UPWARD_IMPORTS in \
+     tests/integration/layers.rs says {UPWARD_IMPORTS}: an import across a pair listed under \
+     \"## {EXCEPTIONS}\" in {NOTES} was taken out. Lower UPWARD_IMPORTS to {found}, and take \
+     out of the pair's line any item that no longer crosses. The upward imports:\n{}",
+    upward.join("\n")
   );
 }
 
@@ -898,6 +1209,29 @@ mod reader {
       pairs(&[("asset", line)]),
       "in {source}"
     );
+  }
+
+  /// The message `source` read from the file at `path` panics with
+  fn panic_of(path: &str, source: &str) -> String {
+    let caught = std::panic::catch_unwind(|| imports_of(path, source))
+      .expect_err(&format!("reading {source:?} did not panic"));
+    caught
+      .downcast_ref::<String>()
+      .cloned()
+      .or_else(|| caught.downcast_ref::<&str>().map(|s| s.to_string()))
+      .unwrap_or_default()
+  }
+
+  /// Asserts each of `sources`, read from the file at `path`, panics with a
+  /// message holding `expected`
+  fn assert_panics(path: &str, sources: &[&str], expected: &str) {
+    for source in sources {
+      let message = panic_of(path, source);
+      assert!(
+        message.contains(expected),
+        "reading {source:?} panicked with {message:?}, not {expected:?}"
+      );
+    }
   }
 
   #[test]
@@ -1051,7 +1385,6 @@ mod reader {
       "// use crate::core::engine::Engine;\n\
        /* super::ui::Color */\n\
        /// See [`Engine`](crate::core::engine::Engine)\n\
-       #[serde(default = \"crate::core::ui::defaults\")]\n\
        let path = \"crate::core::engine::Engine\";\n\
        let raw = r#\"super::engine\"#;",
     );
@@ -1160,6 +1493,234 @@ mod reader {
       read.modules,
       [vec!["loaders"], vec!["server"], vec!["inline", "nested"]]
         .map(|path| path.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    );
+  }
+
+  #[test]
+  fn an_included_file_is_read_as_part_of_the_module_that_includes_it() {
+    let read = super::read_file(
+      "src/core/config/project.rs",
+      "include!(\"project_table.rs\");\nmod inner {\n  include!(\"../other/table.rs\");\n}\nuse crate::core::asset::After;\n",
+    );
+    assert_eq!(
+      read.included,
+      [
+        (
+          "src/core/config/project_table.rs",
+          vec!["config", "project"]
+        ),
+        (
+          "src/core/other/table.rs",
+          vec!["config", "project", "inner"]
+        ),
+      ]
+      .map(|(path, module)| (
+        path.to_string(),
+        module.iter().map(|s| s.to_string()).collect::<Vec<_>>()
+      ))
+    );
+    assert_eq!(
+      read
+        .imports
+        .iter()
+        .map(|import| (import.to.as_str(), import.line))
+        .collect::<Vec<_>>(),
+      [("asset", 5)]
+    );
+    let own = ["config".to_string(), "project".to_string()];
+    let included = super::read_as(
+      "src/core/config/project_table.rs",
+      &own,
+      "use super::super::ui::Theme;\nfn f() { crate::core::engine::x(); }\nuse super::workspace::W;\n",
+      super::Reading::Shipping,
+    );
+    assert_eq!(
+      included
+        .imports
+        .iter()
+        .map(|import| (import.from.as_str(), import.to.as_str(), import.line))
+        .collect::<Vec<_>>(),
+      [("config", "ui", 1), ("config", "engine", 2)]
+    );
+  }
+
+  #[test]
+  fn an_include_of_anything_but_one_string_is_a_failure() {
+    assert_panics(
+      "src/core/config/project.rs",
+      &[
+        "\ninclude!(concat!(\"a\", \".rs\"));\n",
+        "\nmacro_rules! m { ($f:expr) => { include!($f); } }\n",
+      ],
+      "src/core/config/project.rs:2: an `include!`",
+    );
+  }
+
+  #[test]
+  #[should_panic(expected = "src/core/time.rs:2: a `#[path]` attribute")]
+  fn a_path_attribute_on_a_module_is_a_failure() {
+    super::read_file(
+      "src/core/time.rs",
+      "\n#[path = \"elsewhere.rs\"]\nmod other;\n",
+    );
+  }
+
+  #[test]
+  fn a_serde_path_string_names_its_module_and_other_strings_do_not() {
+    let source = "#[derive(Deserialize)]\n\
+                  struct S {\n  \
+                  #[serde(default = \"crate::core::ui::defaults\")]\n  \
+                  a: u8,\n  \
+                  #[serde(with = \"super::render\", deserialize_with = r#\"crate::core::audio::read\"#)]\n  \
+                  b: u8,\n  \
+                  #[serde(rename = \"kind\", default = \"local\")]\n  \
+                  c: u8,\n\
+                  }\n\
+                  const NOTE: &str = \"crate::core::scene::Scene\";\n";
+    assert_eq!(
+      named("src/core/time.rs", source),
+      pairs(&[("ui", 3), ("audio", 5), ("render", 5)])
+    );
+  }
+
+  #[test]
+  fn a_glob_of_the_core_s_root_is_a_failure() {
+    assert_panics(
+      "src/core/time.rs",
+      &[
+        "\nuse super::*;\n",
+        "\nuse crate::core::*;\n",
+        "\nuse crate::core::{ecs::World, *};\n",
+      ],
+      "src/core/time.rs:2: a glob of the core's root",
+    );
+  }
+
+  #[test]
+  fn the_core_s_root_bound_to_a_name_is_a_failure() {
+    assert_panics(
+      "src/core/time.rs",
+      &[
+        "\nuse crate::core;\n",
+        "\nuse crate::core as c;\n",
+        "\nuse crate::core::{self, ecs};\n",
+        "\nuse crate::{core, logging};\n",
+        "\nuse super::{self, ecs};\n",
+      ],
+      "src/core/time.rs:2: the core's root bound to a name",
+    );
+  }
+
+  #[test]
+  fn a_self_before_super_is_read_as_the_super_path() {
+    assert_eq!(
+      named(
+        "src/core/text/mod.rs",
+        "use self::super::ui::Color;\nuse self::layout::A;\n"
+      ),
+      pairs(&[("ui", 1)])
+    );
+    assert_eq!(
+      named(
+        "src/core/text/layout.rs",
+        "use self::super::super::engine::Engine;\nuse self::super::glyphs::G;\n"
+      ),
+      pairs(&[("engine", 1)])
+    );
+  }
+
+  #[test]
+  #[should_panic(expected = "src/core/text/layout.rs:1: a `super` inside a group under `super::`")]
+  fn a_super_inside_a_group_under_super_is_a_failure() {
+    named(
+      "src/core/text/layout.rs",
+      "use super::{glyphs::G, super::engine::Engine};\n",
+    );
+  }
+
+  #[test]
+  fn a_module_name_built_by_a_macro_is_a_failure() {
+    assert_panics(
+      "src/core/ui/widgets/common.rs",
+      &[
+        "macro_rules! m {\n  ($module:ident) => { $crate::core::$module::X };\n}\n",
+        "macro_rules! m {\n  ($module:ident) => { use $crate::core::{ecs::World, $module}; };\n}\n",
+      ],
+      "src/core/ui/widgets/common.rs:2: a module's name built by a macro",
+    );
+  }
+
+  #[test]
+  fn a_test_only_match_arm_with_a_block_hides_only_itself() {
+    let source = "fn f(u: U) -> u8 {\n  \
+                  match u {\n    \
+                  #[cfg(test)]\n    \
+                  U::Mock => {\n      \
+                  crate::core::engine::mock()\n    \
+                  }\n    \
+                  U::Real => crate::core::graphics::real(),\n    \
+                  #[cfg(test)]\n    \
+                  U::Probe => { crate::core::scene::probe() },\n    \
+                  U::Last => crate::core::render::last(),\n  \
+                  }\n\
+                  }\n\
+                  use crate::core::asset::After;\n";
+    assert_eq!(
+      named("src/core/time.rs", source),
+      pairs(&[("graphics", 7), ("render", 10), ("asset", 13)])
+    );
+  }
+
+  #[test]
+  fn a_comparison_in_a_test_only_field_hides_only_that_field() {
+    let source = "fn f(a: u8, b: u8) -> S {\n  \
+                  S {\n    \
+                  #[cfg(test)]\n    \
+                  less: a < b,\n    \
+                  kept: crate::core::graphics::Image::new(),\n    \
+                  #[cfg(test)]\n    \
+                  shifted: a << 2,\n    \
+                  also: crate::core::render::Filter::Linear,\n    \
+                  #[cfg(test)]\n    \
+                  most: a <= b,\n    \
+                  last: crate::core::audio::Voice::new(),\n  \
+                  }\n\
+                  }\n\
+                  use crate::core::asset::After;\n";
+    assert_eq!(
+      named("src/core/time.rs", source),
+      pairs(&[("graphics", 5), ("render", 8), ("audio", 11), ("asset", 14)])
+    );
+  }
+
+  #[test]
+  #[should_panic(expected = "src/core/time.rs:2: `crate::tooling`")]
+  fn the_engine_s_tooling_named_in_code_that_ships_is_a_failure() {
+    named(
+      "src/core/time.rs",
+      "\nuse crate::tooling::register_engine_messages;\n",
+    );
+  }
+
+  #[test]
+  fn a_core_path_inside_a_group_from_the_crate_s_root_is_seen() {
+    assert_eq!(
+      named(
+        "src/core/time.rs",
+        "use crate::{core::ui::Color, logging::Level, warn};\nuse crate::{\n  core::{ecs::World, render},\n};\n"
+      ),
+      pairs(&[("logging", 1), ("ui", 1), ("ecs", 3), ("render", 3)])
+    );
+  }
+
+  #[test]
+  fn a_super_chain_to_the_crate_s_root_is_read_from_there() {
+    assert_eq!(
+      named(
+        "src/core/text/layout.rs",
+        "use super::super::super::core::ui::Color;\nsuper::super::super::warn!(\"x\");\n"
+      ),
+      pairs(&[("ui", 1), ("logging", 2)])
     );
   }
 }

@@ -14,7 +14,7 @@
 //! The first two read source through `crate::source`, the tests' one reader of
 //! Rust source.
 
-use crate::source::{Token, files_under, repo_file, tokens, without_literals};
+use crate::source::{BUILD_AND_SAVED, Token, files_under, repo_file, tokens, without_literals};
 
 /// One name the prelude exports
 #[derive(Debug, Clone)]
@@ -433,7 +433,7 @@ fn the_prelude_reader_reads_an_item_behind_unsafe_async_extern_or_static_mut() {
 /// `pub(crate)` or narrower re-export renames
 #[test]
 fn no_module_of_the_engine_re_exports_a_name_publicly_under_another() {
-  let files = files_under("src/core", &[".rs"]);
+  let files = files_under("src/core", &[".rs"], &[]);
   assert!(files.len() > 300, "only {} files read", files.len());
   let mut aliases = Vec::new();
   for file in &files {
@@ -690,7 +690,7 @@ fn nothing_outside_the_engine_names_an_engine_module_path() {
   ];
   let mut files = Vec::new();
   for (dir, fewest) in walked {
-    let mut found = files_under(dir, SCANNED);
+    let mut found = files_under(dir, SCANNED, &BUILD_AND_SAVED);
     found.retain(|file| file != THIS_FILE);
     assert!(
       found.len() >= fewest,
@@ -996,7 +996,7 @@ fn the_api_skill_names_every_prelude_export() {
 fn tooling_holds_only_what_something_outside_the_engine_names() {
   let mut files = Vec::new();
   for dir in ["tests", "benches", "crates", "examples"] {
-    files.extend(files_under(dir, &[".rs"]));
+    files.extend(files_under(dir, &[".rs"], &BUILD_AND_SAVED));
   }
   files.retain(|file| file != THIS_FILE);
   let users: Vec<String> = files
@@ -1035,8 +1035,8 @@ fn has_word(text: &str, word: &str) -> bool {
 fn no_game_and_no_skill_for_games_names_tooling() {
   // Built from parts so this file holds none
   let tooling = ["ryo2d", "::", "tooling"].concat();
-  let mut files = files_under("examples", SCANNED);
-  files.extend(files_under(".claude/skills", SCANNED));
+  let mut files = files_under("examples", SCANNED, &BUILD_AND_SAVED);
+  files.extend(files_under(".claude/skills", SCANNED, &BUILD_AND_SAVED));
   assert!(files.len() > 300, "only {} files scanned", files.len());
   let allowed = [
     "examples/demos/tile-grids/tests/pages.rs",

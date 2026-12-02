@@ -1,6 +1,9 @@
 //! Core engine modules
 
-// Foundation
+// The groups below are by subject, not by layer: the layers, and which
+// modules each may name, are in this folder's module notes (Layers)
+
+// The ECS, errors, hashing, messages, scene scopes and shared types
 pub mod ecs;
 pub mod error;
 pub(crate) mod hash;

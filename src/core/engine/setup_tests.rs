@@ -2,7 +2,13 @@
 //!
 //! A resource is an entity, so every resource, observer and message buffer
 //! the set-up makes takes the next entity id: one made in another place
-//! shifts every later id. The listing here pins that order down.
+//! shifts every later id. The listing here names every component of a
+//! windowless engine's world, and holds the order of the message buffers and
+//! the asset stores to the tables below: the order `register_engine_messages`
+//! and `insert_registry` make them in. It does not hold where the other
+//! resources sit, nor what a window's GPU set-up adds, which a windowless
+//! engine's world does not have; `RYO_WORLD_ORDER` writes the whole listing
+//! to a file, to compare before and after a change.
 
 use std::any::{TypeId, type_name};
 use std::collections::HashMap;
@@ -52,21 +58,21 @@ macro_rules! messages {
 macro_rules! assets {
   ($($t:ty),* $(,)?) => {{
     use crate::core::asset::{AssetEvent, Assets};
-    let mut names = named![$(Assets<$t>),*];
-    names.extend(named![$(Messages<AssetEvent<$t>>),*]);
+    let mut names = Vec::new();
+    $(names.extend(named![Assets<$t>, Messages<AssetEvent<$t>>]);)*
     names
   }};
 }
 
 /// Every component the engine's set-up puts in its world, by name.
-pub(crate) fn world_names() -> HashMap<TypeId, String> {
+fn world_names() -> HashMap<TypeId, String> {
   use crate::core::{
-    audio, gameplay, graphics, input, lighting, particles, physics, render, saves, scene_scope,
-    settings, skeleton, text, tilemap, ui,
+    audio, graphics, input, lighting, particles, physics, render, saves, scene_scope, settings,
+    skeleton, text, tilemap, ui,
   };
   let mut names = named![
     // bevy_ecs's own
-    bevy_ecs::entity_disabling::DefaultQueryFilters,
+    crate::core::ecs::DefaultQueryFilters,
     crate::core::ecs::kernel::IsResource,
     crate::core::ecs::kernel::Observer,
     FallbackErrorHandler,
@@ -118,7 +124,17 @@ pub(crate) fn world_names() -> HashMap<TypeId, String> {
     crate::core::console::Console,
     crate::core::console::ConsoleCommands,
   ]);
-  names.extend(assets![
+  names.extend(asset_stores());
+  names.extend(message_buffers());
+  names.into_iter().collect()
+}
+
+/// The asset stores in the order `insert_registry` makes them: each type's
+/// `Assets<T>`, then its `Messages<AssetEvent<T>>`. A new owner's types go
+/// at the end, as its call goes at the end of that list.
+fn asset_stores() -> Vec<(TypeId, String)> {
+  use crate::core::{audio, graphics, particles, skeleton, text, tilemap, ui};
+  assets![
     graphics::Image,
     crate::core::ecs::Shader,
     text::Font,
@@ -135,8 +151,16 @@ pub(crate) fn world_names() -> HashMap<TypeId, String> {
     tilemap::LdtkProject,
     particles::ParticleEffect,
     skeleton::SkeletonData,
-  ]);
-  names.extend(messages![
+  ]
+}
+
+/// The message buffers in the order `register_engine_messages` makes them. A
+/// new owner's types go at the end, as its call goes at the end of that list.
+fn message_buffers() -> Vec<(TypeId, String)> {
+  use crate::core::{
+    gameplay, input, particles, physics, saves, settings, skeleton, text, tilemap, ui,
+  };
+  messages![
     physics::CollisionStarted,
     physics::CollisionStopped,
     physics::TriggerEntered,
@@ -168,14 +192,13 @@ pub(crate) fn world_names() -> HashMap<TypeId, String> {
     settings::SettingsSaveFailed,
     input::PlayerJoined,
     input::PlayerPadLost,
-  ]);
-  names.into_iter().collect()
+  ]
 }
 
 /// Every entity of `world` in order of its index, one line each: the index
 /// and the names of its components. Panics, naming the entity, on a
 /// component `names` does not have.
-pub(crate) fn list_world(world: &World, names: &HashMap<TypeId, String>) -> Vec<String> {
+fn list_world(world: &World, names: &HashMap<TypeId, String>) -> Vec<String> {
   let mut entities: Vec<_> = world.iter_entities().map(|e| e.id()).collect();
   entities.sort_by_key(|e| e.index());
   let mut missing = Vec::new();
@@ -206,7 +229,7 @@ pub(crate) fn list_world(world: &World, names: &HashMap<TypeId, String>) -> Vec<
 }
 
 /// Write `lines` to the path in `RYO_WORLD_ORDER`, when it is set.
-pub(crate) fn write_world_order(lines: &[String]) {
+fn write_world_order(lines: &[String]) {
   if let Some(path) = std::env::var_os("RYO_WORLD_ORDER") {
     std::fs::write(&path, lines.join("\n") + "\n").expect("the order file is written");
   }
@@ -221,6 +244,37 @@ fn the_engines_world_lists_what_it_holds_in_the_order_it_was_made() {
   let lines = list_world(&engine.world, &world_names());
   assert!(!lines.is_empty());
   write_world_order(&lines);
+  // The components of the listing, entity after entity
+  let components: Vec<&str> = lines
+    .iter()
+    .filter_map(|line| line.split_once(": "))
+    .flat_map(|(_, components)| components.split(", "))
+    .collect();
+  let in_world = |kept: fn(&str) -> bool| -> Vec<String> {
+    components
+      .iter()
+      .copied()
+      .filter(|name| kept(name))
+      .map(str::to_string)
+      .collect()
+  };
+  let table = |names: Vec<(TypeId, String)>| -> Vec<String> {
+    names.into_iter().map(|(_, name)| name).collect()
+  };
+  assert_eq!(
+    in_world(|name| name.starts_with("Assets<") || name.starts_with("Messages<AssetEvent<")),
+    table(asset_stores()),
+    "the asset stores are not made in the order of `asset_stores`: `insert_registry` calls \
+     its owners in this order and no other, and a new owner goes at the end of the list and \
+     of the table"
+  );
+  assert_eq!(
+    in_world(|name| name.starts_with("Messages<") && !name.starts_with("Messages<AssetEvent<")),
+    table(message_buffers()),
+    "the message buffers are not made in the order of `message_buffers`: \
+     `register_engine_messages` calls its owners in this order and no other, and a new owner \
+     goes at the end of the list and of the table"
+  );
 }
 
 #[test]

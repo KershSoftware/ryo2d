@@ -397,8 +397,7 @@ mod tests {
   use crate::core::ecs::{Messages, Transform, Velocity, World};
   use crate::core::gameplay::test_util::*;
   use crate::core::messages::update_messages;
-  use crate::core::physics::PhysicsPaused;
-  use crate::core::physics::{Collider, RigidBody};
+  use crate::core::physics::{Collider, PhysicsPaused, RigidBody};
   use crate::core::schedule::EngineSchedules;
 
   fn read<M: crate::core::ecs::Message + Copy>(world: &World) -> Vec<M> {

@@ -18,6 +18,9 @@ pub(crate) use bevy_ecs::entity::Entities;
 // Maps and sets keyed by `Entity`, with a hash cheaper than SipHash
 pub(crate) use bevy_ecs::entity::{EntityHashMap, EntityHashSet};
 pub use bevy_ecs::entity_disabling::Disabled;
+// The world's default query filter, which the engine's set-up test names
+#[cfg(test)]
+pub(crate) use bevy_ecs::entity_disabling::DefaultQueryFilters;
 pub use bevy_ecs::error::BevyError;
 pub(crate) use bevy_ecs::error::panic as panic_on_error;
 pub(crate) use bevy_ecs::error::{ErrorContext, FallbackErrorHandler};

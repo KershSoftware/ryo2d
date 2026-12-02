@@ -468,9 +468,10 @@ pub(crate) fn init_world_resources(
 /// that order, and it matters: each store and its `AssetEvent` buffer are
 /// resources, so entities, and a type registered in another place shifts the
 /// id of every entity made after it. A new engine asset type goes in its
-/// module's `register_assets`; a new owner goes at the end of this list.
-/// A game's loaders are added after, so for an extension both take, the
-/// game's wins.
+/// module's `register_assets`; a new owner goes at the end of this list,
+/// which keeps the ids of the stores made before it, though everything made
+/// after the list still takes a later id. A game's loaders are added after,
+/// so for an extension both take, the game's wins.
 pub(crate) fn insert_registry(world: &mut World, server: AssetServer) {
   crate::core::graphics::register_assets(world, &server);
   crate::core::ecs::register_assets(world, &server);
@@ -488,7 +489,9 @@ pub(crate) fn insert_registry(world: &mut World, server: AssetServer) {
 /// resource is an entity, so each message buffer takes the next entity id,
 /// and a type registered in another place shifts the id of every entity made
 /// after it. A new message goes in its module's `register_messages`; a new
-/// owner goes at the end of this list.
+/// owner goes at the end of this list, which keeps the ids of the buffers
+/// made before it, though everything made after the list still takes a later
+/// id.
 pub fn register_engine_messages(world: &mut World) {
   crate::core::physics::register_messages(world);
   crate::core::messages::register_juice_messages(world);

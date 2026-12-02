@@ -18,12 +18,23 @@ pub struct Token {
 /// A lifetime or label is one token with its quote (`'a`), and a raw
 /// identifier one token as written (`r#type`).
 pub fn tokens(source: &str) -> Vec<Token> {
+  tokens_keeping(source, false)
+}
+
+/// The tokens of `source` as `tokens` gives them, and each string,
+/// byte-string, raw-string and character literal as one token more, written
+/// as in the source, prefix and quotes included
+pub fn tokens_and_literals(source: &str) -> Vec<Token> {
+  tokens_keeping(source, true)
+}
+
+fn tokens_keeping(source: &str, literals: bool) -> Vec<Token> {
   let chars: Vec<char> = source.chars().collect();
   let mut tokens = Vec::new();
   let mut line = 1;
   let mut counted = 0;
   for piece in scan(&chars) {
-    if piece.kind == Kind::Token {
+    if piece.kind == Kind::Token || (literals && piece.kind == Kind::Literal) {
       line += chars[counted..piece.start]
         .iter()
         .filter(|&&c| c == '\n')
@@ -38,8 +49,8 @@ pub fn tokens(source: &str) -> Vec<Token> {
   tokens
 }
 
-/// `source` with the contents of its string and character literals blanked,
-/// comments and line breaks kept, so a line number means what it did
+/// `source` with its string and character literals blanked, prefix and quotes
+/// included, comments and line breaks kept, so a line number means what it did
 pub fn without_literals(source: &str) -> String {
   let chars: Vec<char> = source.chars().collect();
   let mut out = String::with_capacity(source.len());
@@ -60,18 +71,23 @@ pub fn repo_file(path: &str) -> String {
   std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("reading {}: {e}", full.display()))
 }
 
+/// The folders of build output and saved data, which a walk of the
+/// repository's games, crates and tests leaves out; under `src/core` a module
+/// could have one of these names, so a walk there skips nothing
+pub const BUILD_AND_SAVED: [&str; 3] = ["target", "dist", "data"];
+
 /// Every file under `folder` (from the root) whose name ends in one of `endings`,
-/// as paths from the root with `/` on every platform; folders called `target`,
-/// `dist` or `data` are not entered
-pub fn files_under(folder: &str, endings: &[&str]) -> Vec<String> {
+/// as paths from the root with `/` on every platform; folders with a name in
+/// `skipped` are not entered
+pub fn files_under(folder: &str, endings: &[&str], skipped: &[&str]) -> Vec<String> {
   let root = Path::new(env!("CARGO_MANIFEST_DIR"));
   let mut files = Vec::new();
-  walk(root, &root.join(folder), endings, &mut files);
+  walk(root, &root.join(folder), endings, skipped, &mut files);
   files.sort();
   files
 }
 
-fn walk(root: &Path, dir: &Path, endings: &[&str], out: &mut Vec<String>) {
+fn walk(root: &Path, dir: &Path, endings: &[&str], skipped: &[&str], out: &mut Vec<String>) {
   let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("reading {}: {e}", dir.display()));
   for entry in entries {
     let path = entry.expect("a directory entry").path();
@@ -80,9 +96,8 @@ fn walk(root: &Path, dir: &Path, endings: &[&str], out: &mut Vec<String>) {
       .map(|n| n.to_string_lossy().into_owned())
       .unwrap_or_default();
     if path.is_dir() {
-      // Build output and saved data
-      if !matches!(name.as_str(), "target" | "dist" | "data") {
-        walk(root, &path, endings, out);
+      if !skipped.contains(&name.as_str()) {
+        walk(root, &path, endings, skipped, out);
       }
     } else if endings.iter().any(|ending| name.ends_with(ending)) {
       let relative = path
@@ -212,8 +227,8 @@ fn block_comment_end(chars: &[char], i: usize) -> usize {
   chars.len()
 }
 
-/// The end of a string whose opening quote is at `i`: past the first quote no
-/// backslash escapes
+/// The end of a string whose opening quote is at `i`: it closes at the first
+/// quote that no backslash escapes, and ends past that quote
 fn string_end(chars: &[char], i: usize) -> usize {
   let mut j = i + 1;
   while j < chars.len() && chars[j] != '"' {
@@ -385,9 +400,36 @@ mod tests {
   fn a_lifetime_is_one_token_and_no_literal() {
     let source = "fn f<'a>(x: &'a str) -> char { 'outer: loop {} }";
     let texts: Vec<String> = tokens(source).into_iter().map(|t| t.text).collect();
-    assert_eq!(texts.iter().filter(|t| *t == "'a").count(), 2, "{texts:?}");
-    assert!(texts.iter().any(|t| t == "'outer"), "{texts:?}");
+    assert_eq!(
+      texts,
+      [
+        "fn", "f", "<", "'a", ">", "(", "x", ":", "&", "'a", "str", ")", "-", ">", "char", "{",
+        "'outer", ":", "loop", "{", "}", "}"
+      ]
+    );
     assert_eq!(without_literals(source), source);
+  }
+
+  #[test]
+  fn static_anonymous_and_mutable_lifetimes_are_one_token_each() {
+    let source = "impl<'a> T<'a> { fn f(x: &'a mut u8, y: &'static str, z: Ref<'_>) {} }";
+    let texts: Vec<String> = tokens(source).into_iter().map(|t| t.text).collect();
+    assert_eq!(
+      texts,
+      [
+        "impl", "<", "'a", ">", "T", "<", "'a", ">", "{", "fn", "f", "(", "x", ":", "&", "'a",
+        "mut", "u8", ",", "y", ":", "&", "'static", "str", ",", "z", ":", "Ref", "<", "'_", ">",
+        ")", "{", "}", "}"
+      ]
+    );
+    assert_eq!(without_literals(source), source);
+  }
+
+  #[test]
+  fn doc_comments_are_comments() {
+    assert_skipped("/// a \"quote and a 'tick", "\n; after_it;", false);
+    assert_skipped("//! a \"quote and a 'tick", "\n; after_it;", false);
+    assert_skipped("/** a \"quote\n and a 'tick */", AFTER, false);
   }
 
   #[test]
@@ -472,7 +514,7 @@ mod tests {
 
   #[test]
   fn files_under_a_folder_are_paths_from_the_root() {
-    let files = files_under("tests/integration", &[".rs"]);
+    let files = files_under("tests/integration", &[".rs"], &[]);
     assert!(
       files.iter().any(|f| f == "tests/integration/source.rs"),
       "{files:?}"
@@ -482,7 +524,7 @@ mod tests {
         .iter()
         .all(|f| f.starts_with("tests/integration/") && f.ends_with(".rs"))
     );
-    let crates = files_under("crates", &[".toml"]);
+    let crates = files_under("crates", &[".toml"], &BUILD_AND_SAVED);
     assert!(!crates.is_empty());
     assert!(crates.iter().all(|f| !f.contains("/target/")), "{crates:?}");
   }
