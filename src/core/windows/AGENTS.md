@@ -37,9 +37,9 @@ The windows draw JetBrains Mono through `text::CpuText`: swash rasterizes the gl
 
 Use `logger_window.rs` as the template (`DevWindowRenderer` + `DevWindowConfig`). Gate `render()` on `should_render()` and call `mark_rendered()`, so the throttle is respected. Finish with `present()`.
 
-Wire it into the engine (mirror `logger_window` at each site), every piece under `cfg(all(dev_tools, not(target_arch = "wasm32")))`:
+Wire it into the engine (mirror `logger` at each site), every piece under `cfg(all(dev_tools, not(target_arch = "wasm32")))`:
 
-1. `Engine` fields (`engine/mod.rs`): `Option<MyWindow>`, a `my_window_focused` flag, and a `pending_open_*` flag if it has a hotkey.
+1. `DevWindows` fields (`engine/window.rs`, held as `Engine::dev_windows`): `Option<MyWindow>`, a `my_window_focused` flag, and an `open_*` flag if it has a hotkey.
 2. The hotkey in `handle_tool_keys` (`engine/frame.rs`), which consumes the press. Creation needs the `ActiveEventLoop`, so the key handler only sets the pending flag.
 3. The dev window `impl Engine` block of `engine/window.rs` (its counterpart below it does nothing, for a build without the tools and the web): create the window in `open_dev_windows_at_start` (config-driven, from `finish_gpu_setup`) and/or `open_pending_dev_windows` (hotkey requests, from `about_to_wait`).
 4. `dev_window_event` (first thing in `window_event()`): route by `window_id()`. Handle `CloseRequested` (drop the window, don't exit), `RedrawRequested` → `render()`, and `Focused` → update the focus flag. Forward the rest to `handle_event()`.
