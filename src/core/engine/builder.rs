@@ -625,8 +625,8 @@ impl EngineBuilder {
     let (capture, script, invalid) = scripted_run_from_env();
     let (pace, invalid_pace) = headless_pace_from_env();
     engine.prepare_offscreen_run(capture, script);
-    engine.offscreen_pace = pace;
-    engine.offscreen_refused = invalid || invalid_pace;
+    engine.scripted.pace = pace;
+    engine.scripted.refused = invalid || invalid_pace;
     engine
   }
 

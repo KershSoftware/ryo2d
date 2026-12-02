@@ -112,7 +112,7 @@ impl Engine {
       .map_or(0, Time::frame_count)
       + 1;
     crate::core::logging::set_frame(number);
-    crate::core::logging::in_scope(self.log_scope, || self.frame_in_scope(real_delta))
+    crate::core::logging::in_scope(self.run.log_scope, || self.frame_in_scope(real_delta))
   }
 
   /// The frame's stages in order. The engine's own resources are checked
@@ -127,13 +127,14 @@ impl Engine {
       return FrameOutcome::Fatal(error);
     }
     let frame_start = Instant::now();
-    self.frame_timings = Default::default();
+    self.diagnostics.timings = Default::default();
     self.world.insert_resource(PendingDelta(real_delta));
 
     // Scripted presses and gamepad events are queued before First publishes input
-    let next_frame = self.capture.presented_frames() + 1;
+    let next_frame = self.scripted.capture.presented_frames() + 1;
     self
-      .input_script
+      .scripted
+      .input
       .before_frame(next_frame, &mut self.world.resource_mut::<Input>());
     self.poll_gamepads();
 
@@ -150,7 +151,7 @@ impl Engine {
     {
       let tools_start = Instant::now();
       self.console_tick();
-      self.tools_time = tools_start.elapsed();
+      self.diagnostics.tools_time = tools_start.elapsed();
       if !self.engine_resources_present() {
         return FrameOutcome::Failed;
       }
@@ -193,7 +194,7 @@ impl Engine {
       self.apply_settings();
       self.save_settings(Instant::now());
     }
-    self.frame_timings.update = update_start.elapsed();
+    self.diagnostics.timings.update = update_start.elapsed();
 
     if self.world.remove_resource::<QuitRequested>().is_some() {
       return FrameOutcome::Quit;
@@ -229,7 +230,8 @@ impl Engine {
     }
     self.clamp_schedule_ticks();
     self
-      .input_script
+      .scripted
+      .input
       .after_frame(&mut self.world.resource_mut::<Input>());
     self.publish_frame_cost(frame_start);
     outcome
@@ -250,13 +252,16 @@ impl Engine {
   /// The frame's work, without its wait for the window's next image, into
   /// the smoothed timings (the F1 overlay's) and the world's [`FrameCost`]
   fn publish_frame_cost(&mut self, frame_start: Instant) {
-    self.frame_timings.total = frame_start
+    self.diagnostics.timings.total = frame_start
       .elapsed()
-      .saturating_sub(self.frame_timings.wait);
-    self.smoothed_timings.update(&self.frame_timings);
+      .saturating_sub(self.diagnostics.timings.wait);
+    self
+      .diagnostics
+      .smoothed_timings
+      .update(&self.diagnostics.timings);
     self
       .world
-      .insert_resource(FrameCost::of(&self.smoothed_timings));
+      .insert_resource(FrameCost::of(&self.diagnostics.smoothed_timings));
   }
 
   /// Applies what changed in `Settings` since the last check: the volumes
@@ -269,7 +274,7 @@ impl Engine {
       return;
     };
     let now = self.world.change_tick();
-    let changed = self.applied_settings.check(ticks.changed, now);
+    let changed = self.player_settings.applied.check(ticks.changed, now);
     // A change made after this check is newer than `now`
     self.world.increment_change_tick();
     if !changed {
@@ -281,8 +286,8 @@ impl Engine {
       return;
     };
     let now = *settings.values();
-    let changes = diff(&self.applied_settings.values, &now);
-    let applied = &mut self.applied_settings.values;
+    let changes = diff(&self.player_settings.applied.values, &now);
+    let applied = &mut self.player_settings.applied.values;
 
     if !changes.volumes.is_empty()
       && let Some(mut audio) = self.world.get_resource_mut::<AudioEngine>()
@@ -318,20 +323,20 @@ impl Engine {
     }
 
     if let Some(vsync) = changes.vsync {
-      self.pending_vsync = Some(vsync);
+      self.player_settings.pending_vsync = Some(vsync);
       applied.vsync = vsync;
     }
 
     if let Some(show) = changes.show_fps {
       applied.show_fps = show;
       // Wall-clock overlays would make headless frames differ run to run
-      if !self.headless {
+      if !self.scripted.headless {
         let flags = (show, self.debug.show_frame_timing, self.debug.show_stats);
         super::set_overlay(
           &mut self.world,
           &mut self.debug,
-          &mut self.overlay_mode,
-          &mut self.applied_settings,
+          &mut self.diagnostics.overlay_mode,
+          &mut self.player_settings.applied,
           flags,
         );
       }
@@ -371,12 +376,12 @@ impl Engine {
   /// Stop every pad's rumble now (focus loss and exit, which may run no
   /// further frame). True if a motor was running.
   pub(crate) fn stop_every_rumble(&mut self) -> bool {
-    let playing = self.rumble.playing();
+    let playing = self.pads.rumble.playing();
     // On exit from a run a missing resource ended (`missing_engine_resource`)
     // the motors are stopped through the player alone
     if !self.world.contains_resource::<Input>() || !self.world.contains_resource::<Time>() {
-      if let Some(gilrs) = self.gilrs.as_mut() {
-        self.rumble.stop_all(&mut GilrsBackend(gilrs));
+      if let Some(gilrs) = self.pads.gilrs.as_mut() {
+        self.pads.rumble.stop_all(&mut GilrsBackend(gilrs));
       }
       return playing;
     }
@@ -393,12 +398,12 @@ impl Engine {
     let paused = self.world.resource::<Time>().game.is_paused();
     let may_play = self.rumble_may_play();
     let mut input = self.world.resource_mut::<Input>();
-    if paused && !self.rumble_paused {
+    if paused && !self.pads.rumble_paused {
       input.stop_all_rumble();
     }
-    self.rumble_paused = paused;
-    if let Some(gilrs) = self.gilrs.as_mut() {
-      self.rumble.apply(
+    self.pads.rumble_paused = paused;
+    if let Some(gilrs) = self.pads.gilrs.as_mut() {
+      self.pads.rumble.apply(
         &mut GilrsBackend(gilrs),
         input.rumble_requests(),
         may_play,
@@ -410,7 +415,7 @@ impl Engine {
 
   /// Queue every gamepad's connection, buttons, triggers and sticks from gilrs.
   fn poll_gamepads(&mut self) {
-    let Some(gilrs) = self.gilrs.as_mut() else {
+    let Some(gilrs) = self.pads.gilrs.as_mut() else {
       return;
     };
     let mut input = self.world.resource_mut::<Input>();
@@ -470,7 +475,7 @@ impl Engine {
   fn handle_debug_keys(&mut self) {
     #[cfg(dev_tools)]
     self.handle_tool_keys();
-    if self.debug_keys_enabled
+    if self.diagnostics.debug_keys_enabled
       && self
         .world
         .resource_mut::<Input>()
@@ -515,7 +520,7 @@ impl Engine {
     let mut pressed = |key: KeyCode| input.key_pressed_and_consume(key);
 
     let mut next_overlay = false;
-    if self.debug_keys_enabled {
+    if self.diagnostics.debug_keys_enabled {
       next_overlay = pressed(KeyCode::F1);
       if pressed(KeyCode::F2) {
         self.debug.show_colliders = !self.debug.show_colliders;
@@ -549,6 +554,7 @@ impl Engine {
       }
       if pressed(KeyCode::F12) {
         self
+          .scripted
           .capture
           .request(crate::core::capture::CaptureTarget::Default);
       }
@@ -574,12 +580,12 @@ impl Engine {
   /// F5's display mode does, and is not applied again
   #[cfg(dev_tools)]
   pub(super) fn next_overlay(&mut self) {
-    let flags = self.overlay_mode.next().to_flags();
+    let flags = self.diagnostics.overlay_mode.next().to_flags();
     super::set_overlay(
       &mut self.world,
       &mut self.debug,
-      &mut self.overlay_mode,
-      &mut self.applied_settings,
+      &mut self.diagnostics.overlay_mode,
+      &mut self.player_settings.applied,
       flags,
     );
   }
@@ -601,7 +607,7 @@ impl Engine {
     let real_dt = self.world.resource::<Time>().real.delta();
     let to_screen = self.console_pixel_scale();
     let to_ui = self.ui.space.mouse_scale;
-    let log_scope = self.log_scope;
+    let log_scope = self.run.log_scope;
     let submitted =
       self
         .world
@@ -649,19 +655,19 @@ impl Engine {
     let mut quit = false;
     let mut hooks = crate::core::console::EngineHooks {
       debug: &mut self.debug,
-      overlay: &mut self.overlay_mode,
-      applied: &mut self.applied_settings,
+      overlay: &mut self.diagnostics.overlay_mode,
+      applied: &mut self.player_settings.applied,
       capture: &mut capture,
       quit: &mut quit,
-      game_name: self.game_name.as_deref(),
-      game_version: self.game_version.as_deref(),
+      game_name: self.run.game_name.as_deref(),
+      game_version: self.run.game_version.as_deref(),
     };
     crate::core::console::run_line(&mut self.world, &mut hooks, line);
     if quit {
       self.world.insert_resource(QuitRequested);
     }
     if let Some(target) = capture {
-      self.capture.request(target);
+      self.scripted.capture.request(target);
     }
   }
 

@@ -266,7 +266,7 @@ impl Engine {
         renderer.queue_arc(),
         instance,
         adapter,
-        self.log_scope,
+        self.run.log_scope,
       );
     }
   }
@@ -302,7 +302,7 @@ impl Engine {
         renderer.queue_arc(),
         instance,
         adapter,
-        self.log_scope,
+        self.run.log_scope,
       );
     }
   }
@@ -483,7 +483,7 @@ impl Engine {
   /// Turn vsync on or off as the settings last asked: the renderer is told,
   /// then `WindowInfo`
   fn apply_pending_vsync(&mut self) {
-    let Some(vsync) = self.pending_vsync.take() else {
+    let Some(vsync) = self.player_settings.pending_vsync.take() else {
       return;
     };
     if let Some(GpuState { renderer, .. }) = &mut self.gpu {
@@ -556,7 +556,7 @@ impl Engine {
         settings.set_window_size(width, height);
       }
       if let Some(settings) = self.world.get_resource::<Settings>() {
-        self.applied_settings.values.window_size = settings.window_size();
+        self.player_settings.applied.values.window_size = settings.window_size();
       }
     }
   }
@@ -573,7 +573,7 @@ impl Engine {
     {
       settings.set_display_mode(mode);
     }
-    self.applied_settings.values.display_mode = mode;
+    self.player_settings.applied.values.display_mode = mode;
   }
 
   /// Show a cursor: a system icon, or a sprite's (made once, then cached).
@@ -685,14 +685,16 @@ impl Engine {
   fn after_frame(&mut self, frame_start: Instant) {
     let elapsed = frame_start.elapsed();
 
-    let frame = self.frames_run;
-    self.frames_run += 1;
+    let frame = self.diagnostics.frames_run;
+    self.diagnostics.frames_run += 1;
     let entries = self
       .world
       .get_non_send::<SceneHost>()
-      .map_or(self.last_scene_entries, |host| host.scenes.entries());
-    let scene_entered = entries != self.last_scene_entries;
-    self.last_scene_entries = entries;
+      .map_or(self.diagnostics.last_scene_entries, |host| {
+        host.scenes.entries()
+      });
+    let scene_entered = entries != self.diagnostics.last_scene_entries;
+    self.diagnostics.last_scene_entries = entries;
 
     // A frame over 33 ms (under 30 fps) warns only in steady play; startup,
     // scene loads and a hidden or unfocused window are expected to run long.
@@ -701,7 +703,7 @@ impl Engine {
     #[cfg(debug_assertions)]
     {
       let now = Instant::now();
-      if let Some(warning) = self.slow_frame.due(now) {
+      if let Some(warning) = self.diagnostics.slow_frame.due(now) {
         log::warn!("{warning}");
       }
       let total_ms = elapsed.as_secs_f64() * 1000.0;
@@ -712,11 +714,11 @@ impl Engine {
             let warning = format!(
               "SLOW FRAME - Total: {:.1}ms | Update: {:.1}ms | Render: {:.1}ms | Present: {:.1}ms",
               total_ms,
-              self.frame_timings.update.as_secs_f64() * 1000.0,
-              self.frame_timings.render.as_secs_f64() * 1000.0,
-              self.frame_timings.present.as_secs_f64() * 1000.0,
+              self.diagnostics.timings.update.as_secs_f64() * 1000.0,
+              self.diagnostics.timings.render.as_secs_f64() * 1000.0,
+              self.diagnostics.timings.present.as_secs_f64() * 1000.0,
             );
-            if let Some(earlier) = self.slow_frame.hold(now, warning) {
+            if let Some(earlier) = self.diagnostics.slow_frame.hold(now, warning) {
               log::warn!("{earlier}");
             }
           }
@@ -733,16 +735,16 @@ impl Engine {
     #[cfg(not(debug_assertions))]
     let _ = (frame, scene_entered, elapsed);
 
-    if self.last_fps_log.elapsed() >= Duration::from_secs(1) {
-      self.last_fps_log = Instant::now();
+    if self.diagnostics.last_fps_log.elapsed() >= Duration::from_secs(1) {
+      self.diagnostics.last_fps_log = Instant::now();
       if self.debug.show_frame_timing {
         log::debug!(
           "FPS: {:.0} | Update: {:.2}ms | Render: {:.2}ms | Present: {:.2}ms | Total: {:.2}ms",
-          self.smoothed_timings.fps,
-          self.frame_timings.update.as_secs_f64() * 1000.0,
-          self.frame_timings.render.as_secs_f64() * 1000.0,
-          self.frame_timings.present.as_secs_f64() * 1000.0,
-          self.frame_timings.total.as_secs_f64() * 1000.0,
+          self.diagnostics.smoothed_timings.fps,
+          self.diagnostics.timings.update.as_secs_f64() * 1000.0,
+          self.diagnostics.timings.render.as_secs_f64() * 1000.0,
+          self.diagnostics.timings.present.as_secs_f64() * 1000.0,
+          self.diagnostics.timings.total.as_secs_f64() * 1000.0,
         );
       }
     }
@@ -762,7 +764,7 @@ impl Engine {
   /// The window just hid or lost focus: a slow frame still held was the
   /// system holding the window's last frame, not the game
   fn drop_hidden_slow_frame(&mut self) {
-    if self.slow_frame.window_hidden() {
+    if self.diagnostics.slow_frame.window_hidden() {
       log::debug!("A slow frame was the window being hidden");
     }
   }
@@ -905,7 +907,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
         }
       });
       let proxy = self.window.proxy.clone();
-      let store_name = self.store_name.clone();
+      let store_name = self.player_settings.store_name.clone();
       wasm_bindgen_futures::spawn_local(async move {
         let store = open_in_time(&store_name, OPEN_TIMEOUT).await;
         if let Some(proxy) = proxy {
@@ -1154,12 +1156,12 @@ impl ApplicationHandler<EngineEvent> for Engine {
     }
     self.flush_settings();
     self.flush_saves();
-    let reports = self.capture.finish();
+    let reports = self.scripted.capture.finish();
     self.report_captures(reports);
     #[cfg(not(target_arch = "wasm32"))]
     crate::core::logging::flush_log_file();
     #[cfg(not(target_arch = "wasm32"))]
-    if self.capture.exit_with_failure() {
+    if self.scripted.capture.exit_with_failure() {
       std::process::exit(1);
     }
   }
@@ -1181,9 +1183,9 @@ impl ApplicationHandler<EngineEvent> for Engine {
     crate::core::logging::tick_log_file();
 
     // Report finished captures and honour RYO_CAPTURE_EXIT
-    let reports = self.capture.poll_writes();
+    let reports = self.scripted.capture.poll_writes();
     self.report_captures(reports);
-    if self.capture.exit_requested() {
+    if self.scripted.capture.exit_requested() {
       event_loop.exit();
       return;
     }

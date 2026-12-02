@@ -40,11 +40,10 @@ fn capture_matches_the_presented_frame() {
   ));
   engine
     .engine
-    .capture
-    .request(CaptureTarget::Path(path.clone()));
+    .request_capture(CaptureTarget::Path(path.clone()));
   // A manual request captures the frame after the next one
   engine.step_frames(2).unwrap();
-  engine.engine.capture.finish();
+  engine.engine.finish_capture();
 
   let frame = engine.frame().unwrap();
   let captured = image::open(&path).expect("capture written").to_rgba8();
@@ -72,10 +71,9 @@ fn the_capture_writer_logs_into_its_engine_s_scope() {
   let path = dir.path().join("t5-writer.png");
   engine
     .engine
-    .capture
-    .request(CaptureTarget::Path(path.clone()));
+    .request_capture(CaptureTarget::Path(path.clone()));
   engine.step_frames(2).unwrap();
-  engine.engine.capture.finish();
+  engine.engine.finish_capture();
   assert!(path.exists(), "the capture was written");
 
   let said = log.from_target(WRITER);

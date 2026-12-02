@@ -182,7 +182,7 @@ impl Engine {
         self.world.insert_non_send(host);
       }
 
-      if let Some(path) = self.capture.path_for_next_frame() {
+      if let Some(path) = self.scripted.capture.path_for_next_frame() {
         rend.request_capture(path);
       }
 
@@ -344,7 +344,7 @@ impl Engine {
         batch.meshes(),
         self.draw.tiles.ordered(),
       );
-      self.entity_draw_time = entity_start.elapsed();
+      self.diagnostics.entity_draw_time = entity_start.elapsed();
       self.draw.parallax = quads;
       // World text: lay out what changed, build the glyphs asked for ahead,
       // then each camera's glyph quads. The read is tolerant: `Fonts` is one
@@ -649,7 +649,7 @@ impl Engine {
         gpu,
         ui_textures,
       );
-      self.batch_prepare_time = prepare_start.elapsed();
+      self.diagnostics.batch_prepare_time = prepare_start.elapsed();
       let ui_frame = match batch.camera_group(UI_CAMERA) {
         Some(camera) if ui_pass => Some(ui_renderer.finish(
           rend.device(),
@@ -666,7 +666,7 @@ impl Engine {
     };
 
     let ui_draws = ui_frame.map_or(0, |frame| frame.draw_count());
-    self.ui_draw_count = ui_draws as u32;
+    self.diagnostics.ui_draw_count = ui_draws as u32;
     let (particles, particle_budget) = self
       .world
       .get_resource::<ParticleStore>()
@@ -674,14 +674,14 @@ impl Engine {
         (store.live(), store.budget())
       });
     let sprites = (entity_sprites + self.draw.batch_collector.sprite_count()) as u32;
-    self.debug_stats = DebugStats {
+    self.diagnostics.stats = DebugStats {
       entity_count: game_entity_count(&self.world),
       draw_calls: (batch.draw_count() + ui_draws) as u32,
       sprite_count: sprites.saturating_add(particles_drawn),
       particles,
       particle_budget,
     };
-    self.frame_timings.render = render_start.elapsed();
+    self.diagnostics.timings.render = render_start.elapsed();
 
     profile_scope!("gpu:present");
     let present_start = Instant::now();
@@ -743,7 +743,10 @@ impl Engine {
       Err(FrameError::Fatal(error)) => PresentOutcome::Fatal(error),
     };
 
-    self.smoothed_stats.update(&self.debug_stats);
+    self
+      .diagnostics
+      .smoothed_stats
+      .update(&self.diagnostics.stats);
     self.draw.lights = lights;
     // The wait for the window's next image is vsync's pacing, not work
     let wait = self
@@ -751,8 +754,8 @@ impl Engine {
       .map_or(std::time::Duration::ZERO, |renderer| {
         renderer.acquire_wait()
       });
-    self.frame_timings.wait = wait;
-    self.frame_timings.present = present_start.elapsed().saturating_sub(wait);
+    self.diagnostics.timings.wait = wait;
+    self.diagnostics.timings.present = present_start.elapsed().saturating_sub(wait);
 
     if matches!(outcome, PresentOutcome::Presented) {
       self.on_frame_presented();

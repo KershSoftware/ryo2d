@@ -949,7 +949,7 @@ fn offscreen_run_ends_when_the_scene_quits() {
   engine.prepare_offscreen_run(AutoCaptureConfig::default(), InputScript::default());
 
   assert!(!engine.run_offscreen_frames().unwrap());
-  let presented = engine.capture.presented_frames();
+  let presented = engine.scripted.capture.presented_frames();
   assert!((1..=4).contains(&presented), "{presented}");
 }
 
@@ -967,13 +967,13 @@ fn a_paced_offscreen_run_takes_its_wall_time_and_keeps_its_game_time() {
       .start_scene(scene)
       .build_headless();
     engine.prepare_offscreen_run(AutoCaptureConfig::default(), InputScript::default());
-    engine.offscreen_pace = pace;
+    engine.scripted.pace = pace;
     let started = std::time::Instant::now();
     assert!(!engine.run_offscreen_frames().unwrap());
     let time = engine.world.resource::<Time>();
     (
       started.elapsed(),
-      engine.capture.presented_frames(),
+      engine.scripted.capture.presented_frames(),
       time.fixed.step_count(),
       time.game.elapsed(),
     )
@@ -1145,12 +1145,12 @@ fn headless_build_has_no_audio_gamepads_or_wall_clock_overlays() {
       .is_mock(),
     "silent, on kira's mock backend"
   );
-  assert!(engine.gilrs.is_none());
+  assert!(engine.pads.gilrs.is_none());
   assert!(!engine.debug.show_fps);
   assert!(!engine.debug.show_frame_timing);
   assert!(!engine.debug.show_stats);
   assert!(!engine.debug.logger_window);
-  assert_eq!(engine.overlay_mode, OverlayMode::Off);
+  assert_eq!(engine.diagnostics.overlay_mode, OverlayMode::Off);
 }
 
 #[test]
@@ -1499,7 +1499,7 @@ fn settings_changes_become_window_and_renderer_requests() {
     .world
     .resource_mut::<WindowInfo>()
     .set_scale_factor(2.0);
-  engine.headless = false;
+  engine.scripted.headless = false;
   {
     let mut settings = engine.world.resource_mut::<Settings>();
     settings.set_volume(VolumeKind::Sfx, 0.25);
@@ -1522,14 +1522,14 @@ fn settings_changes_become_window_and_renderer_requests() {
     "the window's physical size"
   );
   assert_eq!(request.display_mode, None);
-  assert_eq!(engine.pending_vsync.take(), Some(false));
+  assert_eq!(engine.player_settings.pending_vsync.take(), Some(false));
   assert!(engine.debug.show_fps);
-  assert_eq!(engine.overlay_mode, OverlayMode::FpsOnly);
+  assert_eq!(engine.diagnostics.overlay_mode, OverlayMode::FpsOnly);
 
   // Nothing changed since: nothing is asked again
   engine.apply_settings();
   assert!(!engine.world.resource::<WindowRequest>().has_changes());
-  assert_eq!(engine.pending_vsync, None);
+  assert_eq!(engine.player_settings.pending_vsync, None);
 
   // Fullscreen: the mode goes at once, the window size waits for a window
   {
@@ -1556,7 +1556,7 @@ fn settings_changes_become_window_and_renderer_requests() {
   engine.world.resource_mut::<Settings>().set_show_fps(false);
   engine.apply_settings();
   assert!(!engine.debug.show_fps);
-  assert_eq!(engine.overlay_mode, OverlayMode::Off);
+  assert_eq!(engine.diagnostics.overlay_mode, OverlayMode::Off);
 }
 
 #[test]
@@ -1568,7 +1568,7 @@ fn f1_keeps_the_fps_setting_in_step_with_the_overlay() {
     .with_user_preferences(UserPreferenceFilter::all())
     .start_scene(EmptyScene)
     .build_headless();
-  engine.headless = false;
+  engine.scripted.headless = false;
   engine.apply_settings();
   for (mode, fps) in [
     (OverlayMode::FpsOnly, true),
@@ -1578,22 +1578,25 @@ fn f1_keeps_the_fps_setting_in_step_with_the_overlay() {
     (OverlayMode::FpsOnly, true),
   ] {
     engine.next_overlay();
-    assert_eq!(engine.overlay_mode, mode);
+    assert_eq!(engine.diagnostics.overlay_mode, mode);
     assert_eq!(
       engine.world.resource::<Settings>().show_fps(),
       fps,
       "{mode:?}"
     );
-    assert_eq!(engine.applied_settings.values.show_fps, fps, "{mode:?}");
+    assert_eq!(
+      engine.player_settings.applied.values.show_fps, fps,
+      "{mode:?}"
+    );
     // Already applied: nothing changes
     engine.apply_settings();
-    assert_eq!(engine.overlay_mode, mode);
+    assert_eq!(engine.diagnostics.overlay_mode, mode);
   }
 
   // The player's settings screen now turns off the counter F1 showed
   engine.world.resource_mut::<Settings>().set_show_fps(false);
   engine.apply_settings();
-  assert_eq!(engine.overlay_mode, OverlayMode::Off);
+  assert_eq!(engine.diagnostics.overlay_mode, OverlayMode::Off);
   assert!(!engine.debug.show_fps);
 }
 
@@ -1615,10 +1618,10 @@ fn the_vsync_setting_picks_the_present_mode() {
   assert!(engine.world.resource::<WindowInfo>().vsync());
   engine.world.resource_mut::<Settings>().set_vsync(false);
   engine.apply_settings();
-  assert_eq!(engine.pending_vsync, Some(false));
+  assert_eq!(engine.player_settings.pending_vsync, Some(false));
   engine.apply_headless_requests();
   assert!(!engine.world.resource::<WindowInfo>().vsync());
-  assert_eq!(engine.pending_vsync, None);
+  assert_eq!(engine.player_settings.pending_vsync, None);
 }
 
 #[test]
@@ -2341,9 +2344,9 @@ fn the_browser_store_arriving_reads_the_settings_and_keeps_the_saves() {
   let settings = engine.world.resource::<Settings>();
   assert_eq!(settings.volume(VolumeKind::Music), 0.3);
   assert!(!settings.vsync());
-  assert_eq!(engine.applied_settings.values, *settings.values());
+  assert_eq!(engine.player_settings.applied.values, *settings.values());
   // The renderer is told after the frame, and then `WindowInfo`
-  assert_eq!(engine.pending_vsync, Some(false));
+  assert_eq!(engine.player_settings.pending_vsync, Some(false));
   engine.apply_headless_requests();
   assert!(!engine.world.resource::<WindowInfo>().vsync());
   assert_eq!(
@@ -2463,7 +2466,7 @@ fn a_headless_engine_opens_no_log_file() {
     .start_scene(EmptyScene)
     .resolve_in(Some(&ws), true);
   let engine = Engine::new(resolved, true);
-  assert_eq!(engine.log_folder, None);
+  assert_eq!(engine.run.log_folder, None);
   drop(engine);
   assert!(!ws.save_location().join("logs").exists());
   assert!(!dir.path().join("logs").exists());
@@ -2475,7 +2478,7 @@ fn a_headless_engine_opens_no_log_file() {
     .start_scene(EmptyScene)
     .resolve_in(Some(&ws), false);
   let engine = Engine::new(resolved, false);
-  assert_eq!(engine.log_folder, Some(ws.save_location()));
+  assert_eq!(engine.run.log_folder, Some(ws.save_location()));
   drop(engine);
   assert!(!ws.save_location().join("logs").exists());
 }
@@ -2561,18 +2564,18 @@ mod console {
     let Some(mut e) = engine(EngineBuilder::new().start_scene(EmptyScene)) else {
       return;
     };
-    assert_eq!(e.overlay_mode, OverlayMode::Off);
+    assert_eq!(e.diagnostics.overlay_mode, OverlayMode::Off);
     e.console_run("debug:fps");
     assert!(
       e.world.resource::<Settings>().show_fps(),
       "the player's setting"
     );
     assert!(e.debug.show_fps);
-    assert_eq!(e.overlay_mode, OverlayMode::FpsOnly);
+    assert_eq!(e.diagnostics.overlay_mode, OverlayMode::FpsOnly);
     step(&mut e);
     e.next_overlay();
     assert_eq!(
-      e.overlay_mode,
+      e.diagnostics.overlay_mode,
       OverlayMode::FrameTiming,
       "F1 carries on from the FPS counter, not from the first mode"
     );
@@ -2589,19 +2592,27 @@ mod console {
       return;
     };
     e.console_run("debug:stats");
-    assert_eq!(e.overlay_mode, OverlayMode::FullStats);
+    assert_eq!(e.diagnostics.overlay_mode, OverlayMode::FullStats);
     assert!(e.debug.show_stats && e.debug.show_frame_timing);
     e.next_overlay();
-    assert_eq!(e.overlay_mode, OverlayMode::Off, "F1 after the last mode");
+    assert_eq!(
+      e.diagnostics.overlay_mode,
+      OverlayMode::Off,
+      "F1 after the last mode"
+    );
 
     e.console_run("debug:timing");
-    assert_eq!(e.overlay_mode, OverlayMode::FrameTiming);
+    assert_eq!(e.diagnostics.overlay_mode, OverlayMode::FrameTiming);
     assert!(e.debug.show_frame_timing && !e.debug.show_stats);
     e.next_overlay();
-    assert_eq!(e.overlay_mode, OverlayMode::FullStats);
+    assert_eq!(e.diagnostics.overlay_mode, OverlayMode::FullStats);
 
     e.console_run("debug:stats");
-    assert_eq!(e.overlay_mode, OverlayMode::Off, "a shown overlay goes");
+    assert_eq!(
+      e.diagnostics.overlay_mode,
+      OverlayMode::Off,
+      "a shown overlay goes"
+    );
     assert!(!e.debug.show_stats && !e.debug.show_frame_timing);
   }
 
@@ -2904,18 +2915,18 @@ mod console {
   #[test]
   fn the_console_s_fps_switch_is_applied_once() {
     let mut e = plain();
-    e.headless = false;
+    e.scripted.headless = false;
     e.apply_settings();
     e.run_console_line("debug:fps");
-    assert_eq!(e.overlay_mode, OverlayMode::FpsOnly);
+    assert_eq!(e.diagnostics.overlay_mode, OverlayMode::FpsOnly);
     assert!(e.world.resource::<Settings>().show_fps());
     assert!(
-      e.applied_settings.values.show_fps,
+      e.player_settings.applied.values.show_fps,
       "applied with the switch, so not applied again"
     );
     // Applying the settings again leaves the overlay mode as it is
     e.apply_settings();
-    assert_eq!(e.overlay_mode, OverlayMode::FpsOnly);
+    assert_eq!(e.diagnostics.overlay_mode, OverlayMode::FpsOnly);
   }
 
   #[test]
@@ -2925,7 +2936,7 @@ mod console {
       .show_colliders(true)
       .start_scene(EmptyScene)
       .build_headless();
-    e.debug_keys_enabled = true;
+    e.diagnostics.debug_keys_enabled = true;
     assert!(e.debug.show_colliders, "the build's");
     tap(&mut e, KeyCode::F2);
     assert!(!e.debug.show_colliders, "F2 turns the colliders off");
@@ -3482,7 +3493,7 @@ fn a_windowed_engine_that_opens_no_log_file_keeps_no_records_for_one() {
   // without tools
   let _watch = crate::core::logging::watch_stderr(false);
   let _early = crate::core::logging::keep_early_records();
-  assert!(engine.log_folder.is_none());
+  assert!(engine.run.log_folder.is_none());
   engine.open_log_file();
   assert!(
     !crate::core::logging::early_records_kept(),

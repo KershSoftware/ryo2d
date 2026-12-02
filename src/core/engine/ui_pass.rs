@@ -480,18 +480,18 @@ impl Engine {
       ui.set_layer(crate::core::ui::immediate::OVERLAY_LAYER);
       let debug = &self.debug;
       if debug.show_stats {
-        overlays::render_stats(&mut ui, &self.smoothed_stats, height);
+        overlays::render_stats(&mut ui, &self.diagnostics.smoothed_stats, height);
       }
       if debug.show_fps {
         overlays::render_fps_counter(
           &mut ui,
-          self.smoothed_timings.fps as u64,
+          self.diagnostics.smoothed_timings.fps as u64,
           height,
           debug.show_frame_timing,
         );
       }
       if debug.show_frame_timing {
-        overlays::render_frame_timing(&mut ui, &self.smoothed_timings, height);
+        overlays::render_frame_timing(&mut ui, &self.diagnostics.smoothed_timings, height);
       }
       if debug.show_ui_debug {
         crate::core::ui::debug::draw_debug_overlay(&mut ui);
@@ -529,9 +529,9 @@ impl Engine {
     self.ui.commands.end_pass();
     // A rerun pass adds to the frame's first
     if first_pass {
-      self.ui_pass_time = started.elapsed();
+      self.diagnostics.ui_pass_time = started.elapsed();
     } else {
-      self.ui_pass_time += started.elapsed();
+      self.diagnostics.ui_pass_time += started.elapsed();
     }
 
     let mut input = self.world.resource_mut::<Input>();

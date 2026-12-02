@@ -172,6 +172,97 @@ pub(crate) fn set_overlay(
   applied.values.show_fps = show_fps;
 }
 
+/// Timings, statistics, the overlay mode and the counters of the run
+struct Diagnostics {
+  /// The draws the last frame's `ui` pass was given (0 when it did not run)
+  ui_draw_count: u32,
+  /// The last frame's console tick on the CPU (a closed console's check
+  /// included); the dev windows are drawn by the window loop, outside a frame.
+  /// The timer reads the clock twice a frame in every build with the tools,
+  /// whether or not anything reads it
+  #[cfg(dev_tools)]
+  #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+  tools_time: std::time::Duration,
+  timings: FrameTimings,
+  /// The last frame's UI pass on the CPU, its rerun passes included
+  #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+  ui_pass_time: std::time::Duration,
+  /// The last frame's entity drawer (`EntityDrawer::collect`) on the CPU
+  #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+  entity_draw_time: std::time::Duration,
+  /// The last frame's `Batch2D::prepare` on the CPU
+  #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+  batch_prepare_time: std::time::Duration,
+  smoothed_timings: SmoothedFrameTimings,
+  overlay_mode: OverlayMode,
+  stats: DebugStats,
+  smoothed_stats: SmoothedDebugStats,
+  debug_keys_enabled: bool,
+  last_fps_log: Instant,
+  /// Frames run since the engine started, to tell the startup frames apart
+  frames_run: u64,
+  /// The scene manager's entry count after the last frame
+  last_scene_entries: u64,
+  /// A slow frame's warning, held until the window is known to have stayed up
+  slow_frame: slow_frame::SlowFrameHold,
+}
+
+/// The gamepads: gilrs and the rumble it plays
+struct Pads {
+  gilrs: Option<Gilrs>,
+  /// Each gilrs pad's motors, made once and reused
+  rumble: rumble::RumblePlayer<rumble::GilrsMotors>,
+  /// The game clock was paused at the last rumble pass (a pause stops rumble)
+  rumble_paused: bool,
+}
+
+/// What a scripted or headless run sets up: frame capture, the input script
+/// and the offscreen loop
+struct ScriptedRun {
+  capture: CaptureState,
+  input: InputScript,
+  /// Built headless (`HeadlessEngine`, `RYO_HEADLESS`): no wall-clock overlays
+  headless: bool,
+  // Headless runs (`RYO_HEADLESS`), and the wall time each of their steps
+  // takes at least (`RYO_HEADLESS_HZ`)
+  offscreen: bool,
+  refused: bool,
+  pace: Option<std::time::Duration>,
+}
+
+/// The player's settings as applied, and where the saves are kept
+struct PlayerSettingsState {
+  /// A vsync setting to apply to the renderer after the frame
+  pending_vsync: Option<bool>,
+  /// The engine's settings as last applied
+  applied: AppliedSettings,
+  /// The name the browser keeps the saves under
+  #[cfg(target_arch = "wasm32")]
+  store_name: String,
+  /// The store a headless engine (or a builder's `memory_saves`) keeps saves
+  /// in, for `HeadlessEngine::saves`
+  #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+  memory_saves: Option<MemorySaves>,
+}
+
+/// How the run ends and where it logs
+struct RunState {
+  /// The first failure of the run (a project file that could not be used,
+  /// the window, the GPU), returned from `run`
+  exit_error: Option<EngineError>,
+  /// Where a windowed native engine keeps its log file (the save folder)
+  #[cfg(not(target_arch = "wasm32"))]
+  log_folder: Option<std::path::PathBuf>,
+  /// The log scope of the thread that built the engine: its frames log in
+  /// it, and so do the threads it spawns (0 in a game; a test's capture)
+  log_scope: u64,
+  /// The game's name and version, for the console's `system:version`
+  #[cfg(dev_tools)]
+  game_name: Option<String>,
+  #[cfg(dev_tools)]
+  game_version: Option<String>,
+}
+
 /// The main engine struct
 pub struct Engine {
   /// What the build resolved
@@ -188,83 +279,22 @@ pub struct Engine {
   draw: DrawState,
   /// The UI pass's state, and what the draw reads after it
   ui: UiPassState,
-  /// The draws the last frame's `ui` pass was given (0 when it did not run)
-  ui_draw_count: u32,
+  /// Timings, statistics, the overlay mode and the run's counters
+  diagnostics: Diagnostics,
   /// Which cursor the window shows, and how it is applied
   cursor: CursorState,
-  /// The last frame's console tick on the CPU (a closed console's check
-  /// included); the dev windows are drawn by the window loop, outside a frame.
-  /// The timer reads the clock twice a frame in every build with the tools,
-  /// whether or not anything reads it
-  #[cfg(dev_tools)]
-  #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-  tools_time: std::time::Duration,
-  pub(crate) capture: CaptureState,
-  input_script: InputScript,
-  frame_timings: FrameTimings,
-  /// The last frame's UI pass on the CPU, its rerun passes included
-  #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-  ui_pass_time: std::time::Duration,
-  /// The last frame's entity drawer (`EntityDrawer::collect`) on the CPU
-  #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-  entity_draw_time: std::time::Duration,
-  /// The last frame's `Batch2D::prepare` on the CPU
-  #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-  batch_prepare_time: std::time::Duration,
-  smoothed_timings: SmoothedFrameTimings,
-  overlay_mode: OverlayMode,
-  debug_stats: DebugStats,
-  smoothed_stats: SmoothedDebugStats,
-  debug_keys_enabled: bool,
-  last_fps_log: Instant,
+  /// Frame capture, the input script and the offscreen run
+  scripted: ScriptedRun,
   /// The developer windows (native, a build with the tools; the profiler's
   /// with its feature)
   #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
   dev_windows: DevWindows,
-  // Window and input plumbing
-  gilrs: Option<Gilrs>,
-  /// Each gilrs pad's motors, made once and reused
-  rumble: rumble::RumblePlayer<rumble::GilrsMotors>,
-  /// The game clock was paused at the last rumble pass (a pause stops rumble)
-  rumble_paused: bool,
-  /// Frames run since the engine started, to tell the startup frames apart
-  frames_run: u64,
-  /// The scene manager's entry count after the last frame
-  last_scene_entries: u64,
-  /// A slow frame's warning, held until the window is known to have stayed up
-  slow_frame: slow_frame::SlowFrameHold,
-  /// The first failure of the run (a project file that could not be used,
-  /// the window, the GPU), returned from `run`
-  exit_error: Option<EngineError>,
-  /// A vsync setting to apply to the renderer after the frame
-  pending_vsync: Option<bool>,
-  /// The engine's settings as last applied
-  applied_settings: AppliedSettings,
-  /// Built headless (`HeadlessEngine`, `RYO_HEADLESS`): no wall-clock overlays
-  headless: bool,
-  /// Where a windowed native engine keeps its log file (the save folder)
-  #[cfg(not(target_arch = "wasm32"))]
-  log_folder: Option<std::path::PathBuf>,
-  /// The log scope of the thread that built the engine: its frames log in
-  /// it, and so do the threads it spawns (0 in a game; a test's capture)
-  log_scope: u64,
-  // Headless runs (`RYO_HEADLESS`), and the wall time each of their steps
-  // takes at least (`RYO_HEADLESS_HZ`)
-  offscreen_run: bool,
-  offscreen_refused: bool,
-  offscreen_pace: Option<std::time::Duration>,
-  /// The game's name and version, for the console's `system:version`
-  #[cfg(dev_tools)]
-  game_name: Option<String>,
-  #[cfg(dev_tools)]
-  game_version: Option<String>,
-  /// The name the browser keeps the saves under
-  #[cfg(target_arch = "wasm32")]
-  store_name: String,
-  /// The store a headless engine (or a builder's `memory_saves`) keeps saves
-  /// in, for `HeadlessEngine::saves`
-  #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-  memory_saves: Option<MemorySaves>,
+  /// The gamepads and their rumble
+  pads: Pads,
+  /// How the run ends, and where it logs
+  run: RunState,
+  /// The player's settings as applied, and the saves' store
+  player_settings: PlayerSettingsState,
 }
 
 /// Result of rendering and presenting one frame.
@@ -784,7 +814,24 @@ impl Engine {
         #[cfg(not(target_arch = "wasm32"))]
         pass_log: ui_pass::UiPassLog::default(),
       },
-      ui_draw_count: 0,
+      diagnostics: Diagnostics {
+        ui_draw_count: 0,
+        #[cfg(dev_tools)]
+        tools_time: std::time::Duration::ZERO,
+        timings: FrameTimings::default(),
+        ui_pass_time: std::time::Duration::ZERO,
+        entity_draw_time: std::time::Duration::ZERO,
+        batch_prepare_time: std::time::Duration::ZERO,
+        smoothed_timings: SmoothedFrameTimings::default(),
+        overlay_mode: initial_overlay_mode,
+        stats: DebugStats::default(),
+        smoothed_stats: SmoothedDebugStats::default(),
+        debug_keys_enabled,
+        last_fps_log: Instant::now(),
+        frames_run: 0,
+        last_scene_entries: 0,
+        slow_frame: slow_frame::SlowFrameHold::default(),
+      },
       cursor: CursorState {
         #[cfg(dev_tools)]
         console: None,
@@ -793,20 +840,14 @@ impl Engine {
         custom_cache: HashMap::new(),
         locked: false,
       },
-      #[cfg(dev_tools)]
-      tools_time: std::time::Duration::ZERO,
-      capture: CaptureState::new(capture_config),
-      input_script,
-      frame_timings: FrameTimings::default(),
-      ui_pass_time: std::time::Duration::ZERO,
-      entity_draw_time: std::time::Duration::ZERO,
-      batch_prepare_time: std::time::Duration::ZERO,
-      smoothed_timings: SmoothedFrameTimings::default(),
-      overlay_mode: initial_overlay_mode,
-      debug_stats: DebugStats::default(),
-      smoothed_stats: SmoothedDebugStats::default(),
-      debug_keys_enabled,
-      last_fps_log: Instant::now(),
+      scripted: ScriptedRun {
+        capture: CaptureState::new(capture_config),
+        input: input_script,
+        headless,
+        offscreen: false,
+        refused: false,
+        pace: None,
+      },
       #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
       dev_windows: DevWindows {
         #[cfg(feature = "profiler")]
@@ -819,29 +860,28 @@ impl Engine {
         open_profiler: false,
         open_logger: false,
       },
-      rumble: Default::default(),
-      rumble_paused: false,
-      gilrs,
-      frames_run: 0,
-      last_scene_entries: 0,
-      slow_frame: slow_frame::SlowFrameHold::default(),
-      exit_error: None,
-      pending_vsync: None,
-      applied_settings,
-      headless,
-      #[cfg(not(target_arch = "wasm32"))]
-      log_folder,
-      log_scope,
-      offscreen_run: false,
-      offscreen_refused: false,
-      offscreen_pace: None,
-      #[cfg(dev_tools)]
-      game_name,
-      #[cfg(dev_tools)]
-      game_version,
-      #[cfg(target_arch = "wasm32")]
-      store_name,
-      memory_saves,
+      pads: Pads {
+        rumble: Default::default(),
+        rumble_paused: false,
+        gilrs,
+      },
+      run: RunState {
+        exit_error: None,
+        #[cfg(not(target_arch = "wasm32"))]
+        log_folder,
+        log_scope,
+        #[cfg(dev_tools)]
+        game_name,
+        #[cfg(dev_tools)]
+        game_version,
+      },
+      player_settings: PlayerSettingsState {
+        pending_vsync: None,
+        applied: applied_settings,
+        #[cfg(target_arch = "wasm32")]
+        store_name,
+        memory_saves,
+      },
     };
     // Given again though the struct holds it: this sets `WindowInfo`'s UI scale
     engine.set_ui_space(initial_ui_space);
@@ -867,12 +907,12 @@ impl Engine {
   /// opening a window (see [`capture`](crate::core::capture)).
   pub fn run(mut self) -> EngineResult<()> {
     // A project that could not be used stops the run before it starts
-    if self.exit_error.is_some() {
+    if self.run.exit_error.is_some() {
       return self.finish_run();
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    if self.offscreen_run {
+    if self.scripted.offscreen {
       return self.run_offscreen();
     }
 
@@ -884,7 +924,7 @@ impl Engine {
       &self.config,
       &self.debug,
       self.world.resource::<WindowInfo>().vsync(),
-      self.debug_keys_enabled,
+      self.diagnostics.debug_keys_enabled,
     );
 
     log::info!("Initializing {}...", self.config.settings.title);
@@ -930,19 +970,19 @@ impl Engine {
   /// once, as an error; a failure after the first is not kept, and is logged
   /// as a warning that follows it (the run is already ending)
   pub(crate) fn fail(&mut self, error: EngineError) {
-    if self.exit_error.is_some() {
-      crate::core::logging::in_scope(self.log_scope, || {
+    if self.run.exit_error.is_some() {
+      crate::core::logging::in_scope(self.run.log_scope, || {
         log::warn!("after the run had already failed: {}", error.report());
       });
       return;
     }
-    crate::core::logging::in_scope(self.log_scope, || log::error!("{}", error.report()));
-    self.exit_error = Some(error);
+    crate::core::logging::in_scope(self.run.log_scope, || log::error!("{}", error.report()));
+    self.run.exit_error = Some(error);
   }
 
   /// Whether a failure has been kept: the run is ending
   pub(crate) fn has_failed(&self) -> bool {
-    self.exit_error.is_some()
+    self.run.exit_error.is_some()
   }
 
   /// Whether `outcome` ends the run; a fatal one is kept with [`fail`](Self::fail)
@@ -962,10 +1002,10 @@ impl Engine {
   /// (`HeadlessEngine`, which reports it in place of a run)
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn project_failure(&mut self) -> Option<crate::core::config::ProjectError> {
-    match self.exit_error.take()? {
+    match self.run.exit_error.take()? {
       EngineError::Project(error) => Some(error),
       other => {
-        self.exit_error = Some(other);
+        self.run.exit_error = Some(other);
         None
       }
     }
@@ -973,7 +1013,7 @@ impl Engine {
 
   /// What `run` returns once the loop has ended: the kept failure, if any
   pub(crate) fn finish_run(&mut self) -> EngineResult<()> {
-    self.exit_error.take().map_or(Ok(()), Err)
+    self.run.exit_error.take().map_or(Ok(()), Err)
   }
 
   /// A windowed native engine keeps the log in its save folder and writes a
@@ -981,7 +1021,7 @@ impl Engine {
   /// without it.
   #[cfg(not(target_arch = "wasm32"))]
   fn open_log_file(&self) {
-    let Some(folder) = &self.log_folder else {
+    let Some(folder) = &self.run.log_folder else {
       crate::core::logging::no_log_file();
       return;
     };
@@ -992,16 +1032,16 @@ impl Engine {
 
   /// Make [`run`](Self::run) render offscreen with these schedules (`RYO_HEADLESS`).
   pub(crate) fn prepare_offscreen_run(&mut self, capture: AutoCaptureConfig, script: InputScript) {
-    self.capture = CaptureState::new(capture);
-    self.input_script = script;
-    self.offscreen_run = true;
+    self.scripted.capture = CaptureState::new(capture);
+    self.scripted.input = script;
+    self.scripted.offscreen = true;
   }
 
   /// `RYO_HEADLESS`: run without a window, one fixed update per frame.
   #[cfg(not(target_arch = "wasm32"))]
   fn run_offscreen(mut self) -> EngineResult<()> {
     // A scripted run with a typo would capture the wrong thing or never end
-    if self.offscreen_refused {
+    if self.scripted.refused {
       log::error!("not running: fix the invalid RYO_* values above");
       std::process::exit(2);
     }
@@ -1011,10 +1051,10 @@ impl Engine {
       self.config.settings.resolution.0,
       self.config.settings.resolution.1
     );
-    if !self.capture.exits_after_last() {
+    if !self.scripted.capture.exits_after_last() {
       log::info!("no RYO_CAPTURE_EXIT=1 with RYO_CAPTURE_FRAMES: running until the scene quits");
     }
-    if let Some(pace) = self.offscreen_pace {
+    if let Some(pace) = self.scripted.pace {
       log::info!(
         "paced: each step takes at least {:.2} ms of wall time",
         pace.as_secs_f64() * 1000.0
@@ -1062,13 +1102,14 @@ impl Engine {
       if !matches!(outcome, FrameOutcome::Failed) {
         self.apply_headless_requests();
       }
-      let reports = self.capture.poll_writes();
+      let reports = self.scripted.capture.poll_writes();
       self.report_captures(reports);
-      if self.ends_run(outcome) || self.capture.exit_requested() {
+      if self.ends_run(outcome) || self.scripted.capture.exit_requested() {
         break;
       }
       if let Some(rest) = self
-        .offscreen_pace
+        .scripted
+        .pace
         .and_then(|pace| pace.checked_sub(started.elapsed()))
       {
         std::thread::sleep(rest);
@@ -1079,10 +1120,10 @@ impl Engine {
     // and report frames that were never presented
     self.flush_settings();
     self.flush_saves();
-    let reports = self.capture.finish();
+    let reports = self.scripted.capture.finish();
     self.report_captures(reports);
     self.finish_run()?;
-    Ok(self.capture.exit_with_failure())
+    Ok(self.scripted.capture.exit_with_failure())
   }
 
   /// Print startup banner to console with useful info.
@@ -1215,11 +1256,11 @@ impl Engine {
     }
     input.set_player_deadzones(values.stick_deadzone, values.trigger_deadzone);
     // The renderer exists already: it is told after the frame
-    self.pending_vsync = Some(values.vsync);
+    self.player_settings.pending_vsync = Some(values.vsync);
     // The page sizes the canvas, and fullscreen waits for the player's
     // gesture, so the window is not asked again for what the file holds
-    self.applied_settings = AppliedSettings::new(values);
-    if !self.headless {
+    self.player_settings.applied = AppliedSettings::new(values);
+    if !self.scripted.headless {
       let flags = (
         values.show_fps,
         self.debug.show_frame_timing,
@@ -1228,8 +1269,8 @@ impl Engine {
       set_overlay(
         &mut self.world,
         &mut self.debug,
-        &mut self.overlay_mode,
-        &mut self.applied_settings,
+        &mut self.diagnostics.overlay_mode,
+        &mut self.player_settings.applied,
         flags,
       );
     }
@@ -1238,7 +1279,7 @@ impl Engine {
   /// The store the saves are kept in, when it is memory (headless)
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn memory_saves(&self) -> Option<&MemorySaves> {
-    self.memory_saves.as_ref()
+    self.player_settings.memory_saves.as_ref()
   }
 
   /// The window (or offscreen target) is now `width x height` physical
@@ -1374,15 +1415,15 @@ impl Engine {
   /// The draws the last frame's `ui` pass was given
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn ui_draw_count(&self) -> u32 {
-    self.ui_draw_count
+    self.diagnostics.ui_draw_count
   }
 
   /// Take the debug keys and follow the FPS setting as a windowed engine
   /// does, every tool key on (`HeadlessEngine::windowed_debug_keys`)
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn windowed_debug_keys(&mut self) {
-    self.headless = false;
-    self.debug_keys_enabled = !self.debug.disable_debug_keys;
+    self.scripted.headless = false;
+    self.diagnostics.debug_keys_enabled = !self.debug.disable_debug_keys;
     self.debug.dev_window_keys = true;
     self.debug.dev_console = true;
   }
@@ -1458,32 +1499,44 @@ impl Engine {
     (sprites + effects, usize::from(out) + effects_out)
   }
 
+  /// Ask the capture for a frame, as the console's `capture` command does
+  #[cfg(test)]
+  pub(crate) fn request_capture(&mut self, target: crate::core::capture::CaptureTarget) {
+    self.scripted.capture.request(target);
+  }
+
+  /// Finish the capture's pending writes
+  #[cfg(test)]
+  pub(crate) fn finish_capture(&mut self) -> Vec<CaptureReport> {
+    self.scripted.capture.finish()
+  }
+
   /// The last frame's render step on the CPU (building, uploading and
   /// encoding; not the UI pass)
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn render_time(&self) -> std::time::Duration {
-    self.frame_timings.render + self.frame_timings.present
+    self.diagnostics.timings.render + self.diagnostics.timings.present
   }
 
   /// The last frame's console tick on the CPU, the developer tools' own
   /// per-frame time
   #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
   pub(crate) fn tools_time(&self) -> std::time::Duration {
-    self.tools_time
+    self.diagnostics.tools_time
   }
 
   /// The last frame's UI pass: recording the scenes' UI, the node walk,
   /// layout and resolve, the overlays and the console (not the render side)
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn ui_pass_time(&self) -> std::time::Duration {
-    self.ui_pass_time
+    self.diagnostics.ui_pass_time
   }
 
   /// The last frame's entity drawer on the CPU: the entities' sprites and
   /// skeletons turned into draw items (`benches/skeleton.rs`)
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn entity_draw_time(&self) -> std::time::Duration {
-    self.entity_draw_time
+    self.diagnostics.entity_draw_time
   }
 
   /// The last frame's `Batch2D::prepare` on the CPU: the frame's textures
@@ -1492,7 +1545,7 @@ impl Engine {
   /// (`benches/skeleton.rs`)
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn batch_prepare_time(&self) -> std::time::Duration {
-    self.batch_prepare_time
+    self.diagnostics.batch_prepare_time
   }
 
   /// What the particle systems took when they last ran, on the CPU: the
@@ -1638,7 +1691,7 @@ impl Engine {
       .gpu
       .as_mut()
       .and_then(|gpu| gpu.renderer.take_capture_result());
-    let reports = self.capture.on_presented(result);
+    let reports = self.scripted.capture.on_presented(result);
     self.report_captures(reports);
   }
 
@@ -1675,13 +1728,13 @@ impl Engine {
   /// The stats of the last frame (tests, and the headless engine's reads)
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn debug_stats(&self) -> &DebugStats {
-    &self.debug_stats
+    &self.diagnostics.stats
   }
 
   /// The log scope its frames log in (the headless engine's log feed)
   #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
   pub(crate) fn log_scope(&self) -> u64 {
-    self.log_scope
+    self.run.log_scope
   }
 
   /// The UI renderer, between frames (tests)
