@@ -34,8 +34,8 @@ fn size_message(len: usize, width: u32, height: u32) -> String {
 
 /// An image's pixels: RGBA, 4 bytes per pixel, in rows from the top.
 ///
-/// An image is an asset. Load one from a file with the
-/// `ImageLoader`
+/// An image is an asset. Load one from a file under `assets/` (PNG, JPEG,
+/// BMP, GIF, WebP, TGA, TIFF, QOI, ICO or SVG) through the registry
 /// (`ctx.assets().load_now::<Image>("ship.png")`), or make one in code and
 /// add it with `ctx.assets().add(image)`. Clones share their pixels until
 /// one of them changes its own ([`Image::data_mut`])

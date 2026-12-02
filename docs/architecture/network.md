@@ -547,7 +547,6 @@ Server: process_incoming()
 src/core/network/
 ├── mod.rs                 # NetworkServer, ListenServer, NetworkClient, Channel
 ├── action.rs              # NetworkAction trait (dual local+network execution)
-├── debug.rs               # Network debug overlays
 ├── input.rs               # Networked input handling
 ├── prediction.rs          # Client-side prediction (Predicted component)
 ├── AGENTS.md              # Module documentation

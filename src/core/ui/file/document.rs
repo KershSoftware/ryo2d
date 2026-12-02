@@ -57,6 +57,18 @@ const TEMPLATE_FIELDS: &[&str] = &["params", "defaults", "node"];
 ///   file.template("Item", &args, &mut ctx.assets())
 /// }
 /// ```
+///
+/// # The file
+///
+/// The files a `.ui.ron` file imports and the
+/// images it names are its dependencies (asset paths, loaded through the
+/// registry), so a file is ready once they are, and an import that leads
+/// back to the file fails it with `AssetError::Cycle`; one that does not
+/// load fails it at the position the file names it. Once they load, the
+/// file's root and every template are built once against them (`check`),
+/// so a mistake anywhere fails the load with every issue's line and column
+/// (`AssetError::Decode` over a `UiFileError`); a file importing one that
+/// reloads is checked again.
 pub struct UiFile {
   path: String,
   pub(crate) doc: Arc<Document>,

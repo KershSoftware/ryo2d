@@ -33,12 +33,9 @@ pub struct AudioClipSettings {
   pub mode: ClipMode,
 }
 
-/// Loads [`AudioClip`]s from `.wav`, `.ogg`, `.mp3` and `.flac` files. Only
-/// mono and stereo files load; any other layout, or a corrupt file, is
-/// `AssetError::Decode`. A clip that streams is only probed: its header
-/// gives its sample rate, length, codec and channels, so a surround file is
-/// refused whether it decodes or streams, and a corrupt packet past the
-/// header is found as it plays (and skipped). Every registry has it.
+/// Loads [`AudioClip`]s from `.wav`, `.ogg`, `.mp3` and `.flac` files; what
+/// makes a file load or fail is on the type's page, under "The file". Every
+/// registry has it.
 #[derive(Debug, Clone, Copy)]
 pub struct AudioClipLoader {
   // The web decodes every clip, whatever its length

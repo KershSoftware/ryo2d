@@ -20,80 +20,8 @@ use crate::core::render::batch::{BlendMode, Filter};
 use crate::core::ui::Color;
 use crate::core::ui::file::build::parse_hex;
 
-/// Loads [`ParticleEffect`]s from `.particles.ron` files. Every field but
-/// `image` may be left out, taking [`ParticleEffect::new`]'s value:
-///
-/// ```ron
-/// (
-///   image: "fx/spark.png",
-///   // Emission
-///   rate: 40,                             // 10 per second
-///   rate_per_distance: 0.5,               // 0 per pixel the emitter moves
-///   bursts: [(time: 0.1, count: (2, 4)), (count: 8, cycles: 3, interval: 0.25)],
-///   duration: 2.0,                        // 1 s
-///   looping: true,                        // true
-///   start_delay: 0.25,                    // 0 s
-///   prewarm: true,                        // false (needs looping)
-///   max_particles: 500,                   // 1000
-///   // Shape
-///   shape: Circle(radius: 12, arc_deg: 180, thickness: 0.5), // Point
-///   direction_deg: -90,                   // 0: right, 90: down
-///   spread_deg: 40,                       // 360
-///   outward: false,                       // false
-///   // Spawn values: a number, or a random (min, max)
-///   lifetime: (0.4, 0.9),                 // (1, 2) s
-///   speed: (80, 160),                     // (0, 50)
-///   size: 6,                              // (8, 16)
-///   rotation_deg: (0, 360),               // 0
-///   angular_velocity_deg: 30,             // 0 per second
-///   inherit_velocity: 0.25,               // 0
-///   color: ("#ffe08a", "#ff7a1a"),        // white; one colour, or a random pick between two
-///   // Over life: keys in order, each `t` within 0 to 1
-///   color_over_life: [(0.0, "#ffe08a"), (0.6, "#ff7a1a"), (1.0, "#ff000000")], // white to transparent
-///   size_over_life: [(0.0, 1.0), (1.0, 0.2, InQuad)], // 1 throughout
-///   speed_over_life: [(0.0, 1.0), (1.0, 0.5)],        // 1 throughout
-///   // Motion
-///   gravity: (0, 300),                    // (0, 0)
-///   drag: 0.5,                            // 0
-///   radial_acceleration: (-10, 10),       // 0
-///   tangential_acceleration: 5,           // 0
-///   noise: (strength: 40, frequency: 0.02, speed: 2), // none (speed: 1)
-///   space: World,                         // World or Local
-///   // Look
-///   blend: Additive,                      // Alpha, Premultiplied, Additive, Multiply, Screen
-///   filter: Nearest,                      // Default, Nearest, Linear
-///   lit: false,                           // true
-///   emission: 2.5,                        // 1
-///   effect: Flash(color: (r: 255, g: 0, b: 0, a: 255), intensity: 0.5), // none
-///   z: 7,                                 // 0
-///   draw_order: OldestOnTop,              // NewestOnTop
-///   frames: (columns: 4, rows: 2, count: 6, mode: Fps(12.0), random_start: true), // none
-///   align: Velocity(stretch: 0.02),       // None
-///   // Collision and sub-effects
-///   collision: (radius: 2, mask: 3, response: Bounce(0.6), events: true), // none
-///   on_death: (effect: "fx/puff.particles.ron", count: 3, inherit_velocity: 0.5), // none
-///   on_collision: (effect: "fx/puff.particles.ron", count: (2, 4)),               // none
-///   layer: 2,                             // 0
-///   seed: 77,                             // none
-/// )
-/// ```
-///
-/// A colour is written `"#rrggbb"`, `"#rrggbbaa"` or `(r:, g:, b:, a:)`, its
-/// `a` 255 when left out (in `color`, a colour pair and a gradient's keys).
-/// A burst's `time`, `cycles` and `interval` default to 0, 1 and 0. A
-/// collision's fields are all optional: `radius` is 4, `mask` every layer,
-/// `response` `Die`, `Bounce(0.6)` (the restitution, 0 to 1), `Stick` or
-/// `Event`, and `events` false. An option is written without `Some(..)`. Unknown
-/// fields are refused, so a misspelt one fails rather than doing nothing.
-///
-/// `image` and the sub-effects are asset paths, and the effect's
-/// dependencies: it is ready once they are, one that does not load fails it
-/// (`AssetError::Dependency`), and saving one reloads this effect. A
-/// sub-effect that has sub-emitters of its own loads with a warning, those
-/// being ignored. A mistake fails the load with `AssetError::Decode`: a RON
-/// error at its line and column, a bad value (`ParticleEffect`'s rules, and
-/// curve and gradient keys out of range or order) naming its field. A failed
-/// reload keeps the last good effect. Every registry has it
+/// Loads [`ParticleEffect`]s from `.particles.ron` files, whose format the
+/// type's page describes under "The file". Every registry has it
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ParticleEffectLoader;
 
@@ -825,10 +753,10 @@ mod tests {
     assert!(failure("()").contains("image"), "{}", failure("()"));
   }
 
-  /// The form the loader's documentation shows loads as it says
+  /// The form `ParticleEffect`'s documentation shows loads as it says
   #[test]
   fn the_documented_form_loads() {
-    let source = include_str!("particles.rs");
+    let source = include_str!("../../particles/effect.rs");
     let start = source
       .find("/// ```ron")
       .map_or(0, |at| at + "/// ```ron".len());

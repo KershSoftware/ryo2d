@@ -80,6 +80,23 @@ use std::sync::{Arc, OnceLock};
 /// or whose pipeline the GPU rejects, draws the shader's last version the
 /// GPU accepted, warned about once; with none, a sprite draws plain and an
 /// effect is skipped
+///
+/// # The file
+///
+/// A `.wgsl` file is the shader's text, named by its asset
+/// path, which its errors are reported under. The text is compiled as the
+/// renderer will compile it (a sprite shader if it defines `fn sprite`, an
+/// effect if it defines `fn effect`; naga parses and validates it). So a file that
+/// does not compile fails its load with `AssetError::Decode`, at its line
+/// and column: a first load is `Failed`, and a reload is `ReloadFailed` and
+/// keeps the last good shader.
+///
+/// A `Shader` is a sprite shader or an effect, so a file that defines
+/// neither `fn sprite` nor `fn effect` fails its load. WGSL for a render
+/// pass of your own is not a `Shader`: give it an asset type of your own
+/// with a loader that takes `wgsl` (loaders are picked by the type asked
+/// for, then the extension), so it loads and reloads from `assets/` too,
+/// or embed it with `include_str!`.
 #[derive(Clone)]
 pub struct Shader {
   name: Arc<str>,

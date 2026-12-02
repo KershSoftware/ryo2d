@@ -16,7 +16,7 @@ The big picture: how a frame runs, where state lives and what each part of the e
 
 Dependencies point toward the core: the optional crates and the `ryo2d` command (`crates/ryo2d-cli`) depend on `ryo2d`, never the reverse. The command, the engine's integration tests and its benches reach the engine's internals only through the doc-hidden `ryo2d::tooling` module.
 
-What a game can name: `ryo2d::prelude` (one glob import: what a game spawns, queries, implements, stores or must write in a signature, every name the type's own, the UI's builder types in its `widgets` module), `ryo2d::testing` for headless tests on native builds, `ryo2d::logging` for log levels, the log and profiler macros, `ryo2d::project!`, `ryo2d::wgpu` for a game's own render pass and `ryo2d::DEV_TOOLS`. Networking is in the prelude only with the `network` feature. Tools reach in through `ryo2d::tooling` and nowhere else: the engine's loaders, systems, schedules and networking wire types are there for the command, the tests and the benches, with no promise to games. The rules and the tests that hold them are in `src/core/AGENTS.md` (The public surface).
+What a game can name: `ryo2d::prelude` (one glob import: what a game spawns, queries, implements, stores or must write in a signature, every name the type's own, the UI's builder types in its `widgets` module), `ryo2d::testing` for headless tests on native builds, `ryo2d::logging` for log levels, the log and profiler macros, `ryo2d::project!`, `ryo2d::wgpu` for a game's own render pass, `ryo2d::rand` (the random number crate, outside the prelude so a game's own `rand` keeps its name) and `ryo2d::DEV_TOOLS`. Networking is in the prelude only with the `network` feature. Tools reach in through `ryo2d::tooling` and nowhere else: the engine's loaders, systems, schedules and networking wire types are there for the command, the tests and the benches, with no promise to games. The rules and the tests that hold them are in `src/core/AGENTS.md` (The public surface).
 
 ## Engine, World and Resources
 
@@ -490,7 +490,7 @@ a camera at the centre of its view       (0,0) at the top-left
 
 Client-server multiplayer with listen-server support, the cargo feature `network` (off by default; native only). See [the network architecture](./network.md).
 
-- **Transport:** UDP via renet (unreliable, reliable ordered, reliable unordered channels); WebRTC through matchbox with the `matchbox` feature.
+- **Transport:** UDP via renet, with the `network` feature (unreliable, reliable ordered, reliable unordered channels); WebRTC through matchbox with the `matchbox` feature.
 - **Servers:** `NetworkServer` (dedicated), `ListenServer` (player-hosted).
 - **Replication:** `NetworkEntity`, `Authority`, `ReplicationManager` (its dirty tracking inside); **RPC:** `Rpc`, `SerializedRpc`; **prediction:** `Predicted`, `PredictionHelper`. The wire messages, the registries and the dirty tracker are the engine's, not in the prelude.
 

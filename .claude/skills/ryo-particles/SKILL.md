@@ -2,7 +2,7 @@
 name: ryo-particles
 description: Particles - ParticleEffect assets built in code or read from hot-reloading .particles.ron files (emission, shapes, curves and gradients, sprite sheets, forces, sub-emitters), ParticleEmitter entities the engine runs and draws, one-shots with ctx.particles().play_at, attractors, collisions, presets, pause and time, the budget.
 metadata:
-  version: 2.6.0
+  version: 2.7.0
 ---
 
 # Ryo2D Particles
@@ -209,7 +209,7 @@ ParticleEffect::new(sheet)
 
 `BlendMode::Alpha` (the default) suits smoke and dust; `Multiply` darkens (soot, shadows), `Screen` lightens softly (a 0..1 formula: over pixels brighter than white it dims them; use `Additive` for light above white).
 
-The prelude calls the particle align type `ParticleAlign` (the UI's `Align` holds that name); a file writes `align: Velocity(stretch: 0.02)`.
+The type is `ParticleAlign`, apart from the UI's `Align`; a file writes `align: Velocity(stretch: 0.02)`.
 
 A value that is not allowed (not a number, a negative lifetime, a sheet with no cells) never panics: a file with one is refused, naming the field; an effect built in code is clamped, with one warning.
 

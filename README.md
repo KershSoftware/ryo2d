@@ -195,6 +195,7 @@ fn main() -> EngineResult<()> {
 - **Inventory System** — Item registry, slot-based containers, equipment, loot tables (optional `ryo2d-inventory` crate)
 
 ### Networking
+The cargo feature `network`, off by default (`ryo2d = { .., features = ["network"] }`):
 - **Client-Server** — Dedicated and listen server modes
 - **Transport Layer** — UDP (LAN) or WebRTC (internet with NAT traversal)
 - **Replication** — Automatic entity/component synchronization

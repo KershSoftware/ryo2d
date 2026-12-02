@@ -5,19 +5,9 @@ use crate::core::ecs::Shader;
 
 /// Loads [`Shader`]s from `.wgsl` files: the file's text, named by its asset
 /// path, which its errors are reported under. The text is compiled as the
-/// renderer will compile it (a sprite shader if it defines `fn sprite`, an
-/// effect if it defines `fn effect`; naga parses and validates it), and the
-/// renderer takes that compile rather than make its own. So a file that
-/// does not compile fails its load with `AssetError::Decode`, at its line
-/// and column: a first load is `Failed`, and a reload is `ReloadFailed` and
-/// keeps the last good shader.
-///
-/// A `Shader` is a sprite shader or an effect, so a file that defines
-/// neither `fn sprite` nor `fn effect` fails its load. WGSL for a render
-/// pass of your own is not a `Shader`: give it an asset type of your own
-/// with a loader that takes `wgsl` (loaders are picked by the type asked
-/// for, then the extension), so it loads and reloads from `assets/` too,
-/// or embed it with `include_str!`. Every registry has it
+/// renderer will compile it, and the renderer takes that compile rather
+/// than make its own. What makes a file load or fail is on the type's page,
+/// under "The file". Every registry has it
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ShaderLoader;
 

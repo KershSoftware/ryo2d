@@ -3,17 +3,8 @@
 use crate::core::asset::{AssetError, AssetLoader, CheckContext, LoadContext};
 use crate::core::ui::UiFile;
 
-/// Loads [`UiFile`]s from `.ui.ron` files. The files a file imports and the
-/// images it names are its dependencies (asset paths, loaded through the
-/// registry), so a file is ready once they are, and an import that leads
-/// back to the file fails it with `AssetError::Cycle`; one that does not
-/// load fails it at the position the file names it. Once they load, the
-/// file's root and every template are built once against them (`check`),
-/// so a mistake anywhere fails the load with every issue's line and column
-/// (`AssetError::Decode` over a `UiFileError`); a file importing one that
-/// reloads is checked again.
-///
-/// Every registry has it
+/// Loads [`UiFile`]s from `.ui.ron` files; what makes a file load or fail is
+/// on the type's page, under "The file". Every registry has it
 #[derive(Debug, Default, Clone, Copy)]
 pub struct UiFileLoader;
 

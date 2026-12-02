@@ -78,7 +78,8 @@ fn create_nav_state_machine() -> StateMachine<NavAgentState> {
 ///
 /// Attach to entities that need pathfinding. Nothing in the engine loop
 /// drives it: game code runs the `Pathfinder`, moves the entity's `Transform`
-/// along `current_path`, and updates the agent's state (see the module docs).
+/// along `current_path`, and updates the agent's state: no engine system runs
+/// navigation, and the game owns the grid and the pathfinder.
 ///
 /// # State Machine
 ///

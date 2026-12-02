@@ -14,9 +14,8 @@ use crate::core::asset::{Asset, AssetId, Handle};
 use crate::core::hash::FastSet;
 
 /// A music track, loaded from a `.music.ron` file
-/// (`ctx.assets().load::<Music>("music/theme.music.ron")`, see
-/// `MusicLoader` for the file) or made in
-/// code, and played by the engine's one music player with
+/// (`ctx.assets().load::<Music>("music/theme.music.ron")`; the file is
+/// described below) or made in code, and played by the engine's one music player with
 /// `ctx.audio().play_music(&handle)`.
 ///
 /// It is an intro that plays once and then a loop that repeats with no gap
@@ -52,6 +51,58 @@ use crate::core::hash::FastSet;
 ///   }
 /// }
 /// ```
+///
+/// # The file
+///
+/// A `.music.ron` file holds one track: an intro and a loop, or one
+/// clip with a loop region. Every field but the clips may be left out:
+///
+/// ```ron
+/// (
+///   intro: "music/level_intro.ogg",       // plays once
+///   loop: "music/level_loop.ogg",         // then repeats, with no gap
+///   volume: -6.0,                         // 0.0 dB
+///   fade_in: 0.5,                         // 0.0 s, starting over silence
+///   crossfade: 2.0,                       // 1.0 s, taking over from a track
+///   tempo: 128.0,                         // none (kept for later)
+///   meter: (4, 4),                        // none (kept for later)
+///   bus: "music/combat",                  // "music"
+/// )
+/// ```
+///
+/// or
+///
+/// ```ron
+/// (
+///   clip: "music/boss.ogg",
+///   loop_start: 12.5,                     // 0.0 s
+///   loop_end: None,                       // the clip's end
+///   mode: Stream,                         // Auto
+/// )
+/// ```
+///
+/// - **An intro and a loop** are read and decoded on the loader's thread
+///   and joined into one sound, so the loop starts on the sample after the
+///   intro's last and repeats from there: a seamless loop on kira's clock,
+///   which a second sound scheduled at the intro's end could not give (kira
+///   starts sounds on its 128-frame chunks). Both must be at one sample
+///   rate (a mismatch fails the load, naming both files) and are held
+///   decoded, so they do not stream; `mode: Stream` is refused for them.
+///   They are read, not loaded as dependencies (nothing else can use them as
+///   assets), but saving one reloads the music, as saving the music file
+///   does.
+/// - **One clip** loops from `loop_start` to `loop_end` (seconds; what comes
+///   before `loop_start` plays once), on kira's loop region. The clip is a
+///   dependency, loaded as `mode` says ([`ClipMode`](crate::core::asset::ClipMode): `Auto` decodes a clip
+///   of up to 10 s and streams a longer one, `Decode` and `Stream` force
+///   one or the other; the web decodes every clip), and the loop must lie
+///   inside it.
+/// - **The bus** is `music` or a bus under it, such as `"music/combat"`.
+///
+/// An option is written without `Some(..)`. A clip that is missing or will
+/// not decode fails the music naming both (`AssetError::Dependency`);
+/// any other mistake fails the load with `AssetError::Decode`, naming the
+/// file and what is wrong. Every registry reads these files.
 #[derive(Debug, Clone)]
 pub struct Music {
   pub(crate) data: MusicData,

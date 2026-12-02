@@ -171,7 +171,218 @@ pub struct SkeletonEventAudio {
 
 /// A skeleton: its bones, slots, image regions, skins, animations and
 /// events. Built in code with [`SkeletonData::builder`] (or read from a
-/// file), checked once, and shared by every skeleton entity that uses it
+/// `.skeleton.ron` file, below), checked once, and shared by every skeleton entity that uses it
+///
+/// # The file
+///
+/// A `.skeleton.ron` file holds one skeleton. Every field may be left
+/// out, taking the value in the comment; a file that names nothing is an empty
+/// skeleton. Angles are degrees (y down, positive clockwise), lengths are in
+/// the bones' units, times are seconds, and colours are written as the
+/// particle files write them (`"#rrggbb"`, `"#rrggbbaa"` or `(r:, g:, b:, a:)`,
+/// the `a` 255 when left out). An option is written without `Some(..)`:
+///
+/// ```ron
+/// (
+///   // Images by name: paths from the asset root, as every other asset file writes them
+///   images: { "parts": "rigs/hero.png", "gear": "rigs/gear/extra.png" },
+///   // Regions by name: an image and its pixel rectangle (x, y, width, height)
+///   regions: {
+///     "torso": (image: "parts", rect: (64, 0, 48, 80)),
+///     "gear": (image: "gear", rect: (0, 0, 16, 16)),
+///   },
+///   // Bones, parents first
+///   bones: [
+///     (name: "root"),
+///     (name: "torso", parent: "root", length: 40,             // no parent, 0
+///      x: 0, y: -40, rotation: 90,                            // 0, 0, 0
+///      scale_x: 1, scale_y: 1, shear_x: 0, shear_y: 0,        // 1, 1, 0, 0
+///      inherit: Normal),                                      // Normal, OnlyTranslation,
+///                                                             // NoRotationOrReflection,
+///                                                             // NoScale, NoScaleOrReflection
+///     (name: "arm", parent: "torso", length: 30),
+///     (name: "aim", parent: "root"),                          // a target for the constraints
+///   ],
+///   // Slots in setup draw order, back to front
+///   slots: [
+///     (name: "torso", bone: "torso", attachment: "torso",     // no attachment
+///      color: "#ffffff", blend: Normal),                      // white; Normal, Additive,
+///                                                             // Multiply, Screen
+///     (name: "gear", bone: "arm"),
+///   ],
+///   // Skins, each slot's attachments by name; "default" is always there
+///   skins: {
+///     "default": {
+///       "torso": {
+///         "torso": Region(region: "torso",
+///                         x: 0, y: 0, rotation: 0,            // 0, 0, 0
+///                         scale_x: 1, scale_y: 1,             // 1, 1
+///                         width: 48, height: 80,              // the region's size
+///                         // The pixel (from the region's top-left, y down) that x, y and
+///                         // rotation place, and a second pixel: the image is turned so the
+///                         // line from one to the other lies along the bone's x axis
+///                         pivot: (24, 4),                     // default: the centre
+///                         along: (24, 76),                    // default: no turn
+///                         color: "#ffffff"),                  // white
+///       },
+///       "gear": {
+///         "muzzle": Point(x: 3, y: 4, rotation: 90),
+///         "hit": BoundingBox(vertices: [(0, 0), (10, 0), (10, 10)]),
+///         // Hull is how many of the first vertices outline the mesh (0 for none).
+///         // UVs run 0 to 1 across the region; triangles index the vertices
+///         "cape": Mesh(
+///           region: "torso",
+///           uvs: [(0, 0), (1, 0), (1, 1), (0, 1)],
+///           triangles: [0, 1, 2, 0, 2, 3],
+///           hull: 4,                                          // 0
+///           // A vertex is weighted over bones, each (bone, x, y, weight): x and y are
+///           // where it sits in that bone's space, and a vertex's weights are scaled to
+///           // sum to 1. Or unweighted: positions in the slot's bone
+///           vertices: Weighted([
+///             [("torso", -20, 0, 1)],
+///             [("torso", 20, 0, 1)],
+///             [("arm", 20, 0, 0.75), ("torso", 20, 60, 0.25)],
+///             [("arm", -20, 0, 1)],
+///           ]),
+///           color: "#ffffff"),                                // white
+///         "flag": Mesh(region: "torso", uvs: [(0, 0), (1, 0), (1, 1)], triangles: [0, 1, 2],
+///                      vertices: Unweighted([(0, 0), (64, 0), (64, 40)])),
+///       },
+///     },
+///     "red": { "gear": { "gear": Region(region: "gear") } },
+///   },
+///   // Constraints, in the order they apply: a bone's rule for where it ends up after
+///   // animation. Each names its bones (an IK chain runs from parent to child), a target
+///   // bone that is not one of them nor below one, and settings, each with its default
+///   constraints: [
+///     // IK turns one bone, two bones or a chain (up to 16) so the last one's tip reaches the
+///     // target. The last bone needs a length, and so does a lone bone that stretches or compresses
+///     Ik(name: "reach", bones: ["torso", "arm"], target: "aim",
+///        mix: 1,                                             // 0 (animated) to 1 (solved)
+///        softness: 0,                                        // two bones, a distance
+///        bend: Positive,                                     // two bones: Positive or
+///                                                            // Negative; a chain: those
+///                                                            // or Pose (its default)
+///        compress: false, stretch: false, uniform: false,    // compress: one bone; the
+///                                                            // others: not a chain
+///        max_stretch: 1.5),                                  // stretch up to this times the
+///                                                            // reach (at least 1; left out:
+///                                                            // no limit); not a chain
+///     // A transform constraint copies the target's rotation, place, scale and shear by a
+///     // mix each (0 leaves it, 1 copies it; outside 0 to 1 is allowed) plus an offset
+///     Transform(name: "level", bones: ["arm"], target: "aim",
+///               mix: (rotate: 1, x: 0, y: 0, scale_x: 0, scale_y: 0, shear_y: 0),   // all 0
+///               offset: (rotation: 0, x: 0, y: 0, scale_x: 0, scale_y: 0, shear_y: 0), // all 0
+///               local: false, relative: false),              // false, false
+///     // A spring gives one bone secondary motion: it lags behind where animation puts the
+///     // bone and swings back. It names a bone, no target; a strand lists parent before child
+///     Spring(name: "sway", bone: "arm",
+///            x: 0, y: 0, rotate: 1, scale_x: 0,              // what it moves, 0 to 1 each
+///                                                            // (all 0; at least one above
+///                                                            // 0; rotate and scale_x need
+///                                                            // a length)
+///            inertia: 0.5,                                   // 0.5; 0 to 1
+///            strength: 100, damping: 5,                      // 100 (above 0), 5
+///            wind: 0, gravity: 0,                            // 0, 0; units a second squared
+///            limit: 5000,                                    // 5000; units a second
+///            mix: 1),                                        // 1; 0 to 1
+///   ],
+///   // Events with default values, and a sound (played by the engine for a skeleton
+///   // with SkeletonSounds, or by the game from its SkeletonEvent)
+///   events: {
+///     "step": (int: 1, float: 2.5, string: "left",            // 0, 0, ""
+///              audio: (path: "audio/step.ogg",                // no audio
+///                      volume: 0.8, balance: -0.5)),          // 1, 0
+///     "hit": (),
+///   },
+///   animations: {
+///     "walk": (
+///       duration: 1.0,
+///       bones: {
+///         "torso": (
+///           // A key is (time, value) or (time, value, curve), the curve
+///           // easing to the next key: Linear (the default), Stepped, or
+///           // Bezier(x1, y1, x2, y2) with x1 and x2 within 0 to 1
+///           rotate: [(0.0, 0.0), (0.5, 20.0, Stepped), (1.0, 0.0, Bezier(0.25, 0.1, 0.75, 0.9))],
+///           // Values are changes from the setup pose, but scale is a
+///           // factor of it. Translate, scale and shear key both axes
+///           translate: [(0.0, (0, 0)), (1.0, (4, -2))],
+///           scale: [(0.0, (1, 1)), (1.0, (1.5, 1.5))],
+///           shear: [(0.0, (0, 0)), (1.0, (10, -10))],
+///         ),
+///         "arm": (
+///           // Or one axis at a time (not both on one bone)
+///           translate_x: [(0.0, 0), (1.0, 3)],
+///           translate_y: [(0.0, 0), (1.0, -3)],
+///           scale_x: [(0.0, 1), (1.0, 2)],
+///           scale_y: [(0.0, 1), (1.0, 0.5)],
+///           shear_x: [(0.0, 0), (1.0, 20)],
+///           shear_y: [(0.0, 0), (1.0, -20)],
+///         ),
+///       },
+///       slots: { "gear": (
+///         attachment: [(0.0, "gear"), (0.5, None)],           // None hides the slot
+///         color: [(0.0, "#ffffff"), (1.0, "#ff000000", Stepped)],
+///         // The shape of a mesh the slot shows, by its attachment's name. A key
+///         // holds an offset from the setup shape, x then y, for each position
+///         // of the mesh: a vertex each when unweighted (in the slot's bone), an
+///         // influence each when weighted (in that influence's bone). [] is no
+///         // offset, the setup shape
+///         deform: { "flag": [(0.0, []), (0.5, [0, -6, 0, -6, 0, 6], Bezier(0.25, 0, 0.75, 1)), (1.0, [])] },
+///       ) },
+///       // Constraints by name: an IK constraint's `ik` keys (mix, softness, bend,
+///       // compress, stretch), a transform constraint's `transform` keys (its six mixes)
+///       // or a spring's `spring` keys (mix, wind, gravity). A value a key leaves out is
+///       // the constraint's setup value. The numbers ease to the next key by its curve;
+///       // the switches change at their key
+///       constraints: {
+///         "reach": (ik: [(0.0, (mix: 1)), (0.5, (mix: 0.5, softness: 4, bend: Negative), Stepped)]),
+///         "level": (transform: [(0.0, (rotate: 1)), (1.0, (rotate: 0.5, x: 0.25))]),
+///         "sway": (spring: [(0.0, (wind: 0)), (0.5, (mix: 0.5, wind: 40, gravity: 10))]),
+///       },
+///       // Every slot, back to front, or None for the setup order
+///       draw_order: [(0.25, ["gear", "torso"]), (0.75, None)],
+///       // (time, event) or (time, event, values) with any of
+///       // int, float, string, volume and balance
+///       events: [(0.5, "step"), (0.75, "step", (int: 9, volume: 0.3))],
+///     ),
+///     "run": (duration: 0.5),
+///   },
+///   // Seconds to mix between animations: the default, and by pair
+///   mixes: { default: 0.1, pairs: [("walk", "run", 0.2)] },
+/// )
+/// ```
+///
+/// A region attachment's `width` and `height` are its region's size when left
+/// out. Its `pivot` and `along` are pixels of its region (from its top-left,
+/// y down), so they stay on the same pixels when it is drawn at another
+/// size; an `along` at the pivot (the centre when `pivot` is left out), or
+/// either not finite, fails to load. A mesh's `hull` is 0 when left out,
+/// its positions are in pixels (no angles occur) and a vertex's weights are
+/// normalised as it loads. A deform names an attachment some skin has in
+/// its slot, and its keys are
+/// each empty or one length, an x and a y for each position; that they fit
+/// a mesh is found when the animation plays, since the skins worn decide
+/// what a name shows, and a deform that does not fit the attachment of
+/// its name is skipped with one warning. A draw-order key lists the slots
+/// by name. A constraint's timeline keys a constraint of its own kind, and
+/// a key sets no switch its constraint could not have (`compress` on two
+/// bones, say), as a setup sets none. A bone
+/// or slot of an animation, a region's image, an attachment's region, a
+/// mesh influence's bone, a deform's attachment (in its slot, in some
+/// skin), an animation's constraint and an event key's event are names the
+/// file declares, and so are a constraint's bones and target and a spring's
+/// bone. Unknown
+/// fields are refused, so a misspelt one fails rather than doing nothing,
+/// and so is a name written twice in one map.
+///
+/// The images are the skeleton's dependencies: it is ready once they are, one
+/// that does not load fails it (`AssetError::Dependency`), and saving one
+/// checks the skeleton again (a region's rectangle must lie within its
+/// image). A mistake fails the load with `AssetError::Decode`: a RON error at
+/// its line and column, or `SkeletonError`'s item and problem
+/// (`bone "arm": ...`, `animation "walk" timeline 0 (rotate): ...`). A failed
+/// reload keeps the last good skeleton. Every registry reads these files.
 #[derive(Debug, Clone)]
 pub struct SkeletonData {
   pub(super) bones: Vec<BoneData>,

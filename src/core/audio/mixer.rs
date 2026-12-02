@@ -32,8 +32,7 @@ use crate::core::asset::{Asset, AssetServer, Handle};
 pub const MIXER_PATH: &str = "audio/mixer.mixer.ron";
 
 /// The bus tree, loaded from a `.mixer.ron` file (the engine loads
-/// [`MIXER_PATH`] if the game has one; see
-/// `MixerLoader` for the file).
+/// [`MIXER_PATH`] if the game has one; the file is described below).
 ///
 /// The standard buses always exist: `master`, and under it `music`, `sfx`,
 /// `ui`, `voice` and `ambience`. A mixer adjusts them and adds a game's own
@@ -53,6 +52,72 @@ pub const MIXER_PATH: &str = "audio/mixer.mixer.ron";
 /// are, and one-shots play out on the old one, which is kept until its last
 /// sound has ended and its effects have rung out (a `Reverb`'s or a
 /// `Delay`'s tail, up to 10 s), so tuning a reverb cuts nothing mid-ring.
+///
+/// # The file
+///
+/// A `.mixer.ron` file holds one mixer. The engine loads
+/// `audio/mixer.mixer.ron` at start if the game has one; without it the
+/// standard layout plays. Every field may be left out:
+///
+/// ```ron
+/// (
+///   buses: {
+///     "master": (effects: [Compressor(threshold_db: -12.0, ratio: 4.0)]),
+///     "sfx": (volume: -3.0, limit: 48),
+///     "sfx/footsteps": (
+///       volume: -6.0,                          // 0.0 dB
+///       effects: [HighPass(cutoff: 120.0)],    // none
+///       sends: { "sfx/reverb": -12.0 },        // none; level in dB
+///       pauses_with_game: true,                // the parent's
+///       follows_time_scale: true,              // the parent's
+///       limit: 8,                              // none
+///     ),
+///     "sfx/reverb": (effects: [Reverb(feedback: 0.85, mix: 1.0)]),
+///   },
+///   on_focus_loss: Duck(-12.0),                // Keep; or Mute
+/// )
+/// ```
+///
+/// - **Buses** are `master`, the standard buses (`music`, `sfx`, `ui`,
+///   `voice`, `ambience`) and a game's own under them, named by their path
+///   (`"sfx/footsteps"`, whose parent `sfx` must exist: a bus under a game's
+///   bus needs that bus in the file too, in any order). The standard buses
+///   are always there; the file only adjusts them.
+/// - **Volume** is in dB, at most +24.
+/// - **Effects** run in order: `LowPass(cutoff, resonance)`,
+///   `HighPass(cutoff, resonance)`, `Eq(kind: Bell | LowShelf | HighShelf,
+///   frequency, gain_db, q)`, `Reverb(feedback, damping, stereo_width,
+///   mix)`, `Delay(seconds, feedback_db, mix)`, `Compressor(threshold_db,
+///   ratio, attack, release, makeup_db, mix)` and `Distortion(kind:
+///   HardClip | SoftClip, drive_db, mix)`; see
+///   [`EffectDef`] for each parameter's range
+///   and default.
+/// - **Sends** go to send buses: a game's bus that another bus sends to.
+///   A send bus plays no voices (a sound on it plays on its parent), has no
+///   buses under it, sends nowhere and takes no limit or pause settings;
+///   `master` sends nowhere. A send is taken after the sending bus's volume
+///   and carries the gains of the buses above the sender, so a return
+///   follows its sender's sliders: `voice/npc` sending to `sfx/reverb` goes
+///   quiet with the voice slider, not the sfx one. The return is heard at
+///   the send bus's own gain, then `master`'s. Only the send bus's own
+///   effects process it: kira mixes send buses into its output beside
+///   `master`'s track, not through it, so `master`'s effects (a limiter or
+///   compressor, say) do not reach returns.
+/// - **Pause and time scale**: `sfx`, `ambience` and `voice` pause with the
+///   game, and `sfx` and `ambience` follow time scale; a game's bus does as
+///   its parent unless it says.
+/// - **Limit** caps the voices on the bus and every bus under it (1 or
+///   more).
+///
+/// A mistake fails the load with `AssetError::Decode`, naming the file and
+/// what is wrong; a reload that fails keeps the mix playing as it was. A
+/// saved mixer rebuilds the bus tree: one-shots finish on the old buses,
+/// and loops carry on, at their position, on the new ones (a loop that
+/// cannot move is warned about once, and plays on where it was). The old
+/// buses keep the volumes they had, so a slider moved while a one-shot
+/// finishes there does not reach it; this is only while a reload is
+/// played out. A game with no file can build one in code with
+/// `ctx.audio().set_mixer(..)`. Every registry reads these files.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Mixer {
   /// The buses it adjusts or adds, in any order

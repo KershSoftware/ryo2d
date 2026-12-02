@@ -67,7 +67,7 @@ impl SkeletonConstraint {
 #[derive(Debug, Clone, PartialEq)]
 pub struct IkConstraint {
   pub name: Arc<str>,
-  /// One to `MAX_IK_BONES` bones, first to last
+  /// One to 16 bones, first to last
   pub bones: Vec<BoneId>,
   pub target: BoneId,
   pub setup: IkSetup,

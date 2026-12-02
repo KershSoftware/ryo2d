@@ -14,49 +14,8 @@ use crate::core::audio::{
   AudioClip, OPEN_HZ, Sound, SoundClip, Spatial, VoiceLimit, check_bus_name,
 };
 
-/// Loads [`Sound`]s from `.sound.ron` files. Every field but `clips` may be
-/// left out:
-///
-/// ```ron
-/// (
-///   clips: [
-///     (path: "sfx/step1.wav", weight: 2.0),
-///     (path: "sfx/step2.wav", region: (start: 0.0, end: 0.4)),
-///   ],
-///   bus: "sfx/footsteps",                 // "sfx"
-///   volume: -6.0,                         // 0.0 dB
-///   volume_range: 2.0,                    // 0.0 dB either side
-///   pitch: 0.0,                           // 0.0 semitones
-///   pitch_range: 1.0,                     // 0.0 semitones either side
-///   no_repeat: 1,                         // 0
-///   limit: (max: 4, rule: StopOldest),    // none; the rule is StopOldest when left out
-///   priority: 64,                         // 128
-///   cooldown: 0.03,                       // 0.0 s
-///   per_frame: 2,                         // 1
-///   looping: false,                       // false
-///   fade_in: 0.0,                         // 0.0 s
-///   fade_out: 0.05,                       // 0.0 s (at least 10 ms is used)
-///   spatial: (min_distance: 50.0, max_distance: 800.0, curve: Inverse), // none
-///   mode: Stream,                         // Auto
-/// )
-/// ```
-///
-/// A clip's `weight` is 1 when left out; its `region` (seconds of the clip)
-/// and `loop_region` (seconds from the region's start, for a looping sound)
-/// are optional. `spatial`'s `curve` (`Linear`, `Inverse`, `Log`) is
-/// `Inverse` when left out, `pan_width` is `max_distance`, and
-/// `low_pass_at_max` (a cutoff in Hz) is off. `mode` loads every clip as
-/// [`ClipMode`] says: `Auto` decodes a clip of up to 10 s and streams a
-/// longer one, `Decode` and `Stream` force one or the other (the web decodes
-/// every clip). An option is written without
-/// `Some(..)`. The bus is `master`, a standard bus (`music`, `sfx`, `ui`,
-/// `voice`, `ambience`) or a bus of the mixer's under one (`"sfx/footsteps"`).
-///
-/// The clips are asset paths, and the definition's dependencies: a sound is
-/// ready once each is, a clip that does not load fails it
-/// (`AssetError::Dependency`), and a region past the end of its clip fails
-/// it too. A mistake fails the load with `AssetError::Decode`, naming the
-/// file and what is wrong. Every registry has it
+/// Loads [`Sound`]s from `.sound.ron` files, whose format the type's page
+/// describes under "The file". Every registry has it
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SoundLoader;
 

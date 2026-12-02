@@ -95,6 +95,15 @@ pub enum AudioClipError {
 /// one-shots finish on the old one; a save that does not decode changes
 /// nothing. Changed in code (`Assets::get_mut`), it switches them the same
 /// way, as a save does.
+///
+/// # The file
+///
+/// A `.wav`, `.ogg`, `.mp3` or `.flac` file. Only
+/// mono and stereo files load; any other layout, or a corrupt file, is
+/// `AssetError::Decode`. A clip that streams is only probed: its header
+/// gives its sample rate, length, codec and channels, so a surround file is
+/// refused whether it decodes or streams, and a corrupt packet past the
+/// header is found as it plays (and skipped).
 pub struct AudioClip {
   data: ClipData,
   duration: Duration,

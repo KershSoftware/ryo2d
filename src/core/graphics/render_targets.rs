@@ -34,8 +34,8 @@ pub struct RenderTargets {
 }
 
 impl RenderTargets {
-  /// A new `width`x`height` target. Each side is clamped to
-  /// `1..=MAX_TARGET_SIDE` (with a warning when it was out of range).
+  /// A new `width`x`height` target. Each side is clamped to `1..=8192`
+  /// (with a warning when it was out of range).
   pub fn create(&mut self, width: u32, height: u32) -> RenderTarget {
     let target = RenderTarget(self.next);
     self.next = self.next.wrapping_add(1);

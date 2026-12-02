@@ -136,6 +136,28 @@ pub(crate) mod names {
 }
 
 /// A complete UI theme
+///
+/// # The file
+///
+/// A `.theme.ron` file states only what it
+/// changes: it is merged over the dark theme map by map (a nested struct
+/// keeps dark's other fields; a file's `variants` add to dark's), and a
+/// variant's `base`, a text role's `font` and a skin's `filter` are strings
+/// with the variant's name (`"Button"`, `"Pixel"`, `"Nearest"`). A mistake
+/// fails the load with `AssetError::Decode`, naming the path, and a syntax
+/// mistake gives the line and column RON gives. A `)` left out shows only
+/// at the end of the file: the text after it reads as more fields of the
+/// struct it leaves open, one level deeper, and is well formed until then.
+///
+/// The images its skins name are its dependencies, so a theme is ready once
+/// they are, one that does not load fails it (`AssetError::Dependency`), and
+/// a theme whose image reloads is `Modified` too. The files its UI sounds
+/// name (asset paths: a `.sound.ron` loads as a [`Sound`], any other as an
+/// [`AudioClip`]) load with it, at once under `load_now`, but are not
+/// dependencies: one that does not load is warned about once and leaves
+/// its sound silent, as a theme made in code does, and one still loading
+/// plays nothing. A saved sound reloads in place. A `UiTheme` following the
+/// theme (`UiTheme::follow`) uses it again whenever it changes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Theme {

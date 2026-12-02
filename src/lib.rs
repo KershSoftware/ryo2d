@@ -279,9 +279,9 @@ pub mod prelude {
     SubEmitter, ValueRange,
   };
 
-  // Skeletons (each name says it is the skeleton's, so it stays distinct from
-  // particles' Curve, the UI's Skin, sprites' Animation and any other part of
-  // the prelude)
+  // Skeletons (each name says it is the skeleton's, a bone's or a
+  // constraint's, so it stays distinct from particles' Curve, the UI's Skin,
+  // sprites' Animation and any other part of the prelude)
   pub use crate::core::skeleton::{
     BoneData, BoneId, BoneInherit, BoneOverride, BoneSetup, BoneSocket, BoneSpace,
     BoundingBoxAttachment, IkBend, IkConstraint, IkConstraintOverride, IkSetup, IkValues,

@@ -650,8 +650,7 @@ fn regression_lighting_plus_effects_requires_texture_copy() {
   //     encoder.copy_texture_to_texture(
   //       lit_tex -> post_process.texture_a()
   //     );
-  //     // Now apply effects chain starting from texture_a
-  //     post_process.apply_effects(...)
+  //     // Now run the effects chain, starting from texture_a
   //   }
   // }
   //
