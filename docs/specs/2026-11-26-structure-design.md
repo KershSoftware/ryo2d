@@ -203,3 +203,62 @@ The rearrangement must hold the frame's speed. Before the final review the bench
 
 - The window loop, the offscreen run and the headless engine repeat the same after-frame, request, GPU-start and exit code; `Engine::new` is 326 lines and `draw_ui` 213. Each is a clean-up of its own.
 - What is public in `Engine`, `EngineConfig` and `ResolvedSettings` is part 3's question.
+
+## Part 3: details settled at planning
+
+Settled on 2026-12-02 against main 39eabe3e. The calls are mine. Part 3 is built as two halves that merge one after the other, each with its own plan, as part 2 was:
+
+- **The surface a game sees** (this section): goals 1 to 5 and 9, and from goal 8 the public items nothing references and the game colours.
+- **What holds it** (settled when the first half has landed): goal 6's layering and its test, goal 7's two lints, and from goal 8 the dependencies. The lints' counts only mean something once `core` is private, which is why they come second.
+
+Measured before planning: the prelude exports 717 names; 104 `ryo2d::core::` paths are named outside `src/`; making `core` private makes the compiler report 44 unused items and rustdoc 28 links to private items (3 today); and no module of the engine names the networking module.
+
+### The crate's root
+
+- **Public roots:** `ryo2d::prelude`, `ryo2d::testing` (native only), `ryo2d::logging`, the log and profiler macros, `ryo2d::project!`, `ryo2d::wgpu` (for a game's own render pass) and `ryo2d::DEV_TOOLS`. Hidden: `ryo2d::tooling`, and the `bevy_ecs` and `puffin` re-exports the derives and the profiler macros expand to.
+- **`ryo2d::ecs` goes with `core`.** It is `core::ecs` under another name, engine systems included, and goal 1's list of roots does not have it. The ECS is presented through the prelude alone.
+- **`ryo2d::tooling` holds what something outside `src/` names and nothing else**: what the `ryo2d` command uses today, and what the engine's own integration tests and benches, and one bundled demo's test that measures padded tilesets, reached through `core` (the asset pump, the audio engine and its system, the padded tilesets, the schedules and the functions that register the engine's systems and messages, the profiler's scope names, the capture readback, transform propagation, the loaders and networking internals that tests construct). It promises nothing and games do not use it.
+- **`ryo2d::testing`'s hidden helpers stay where they are.** They belong to the harness they sit beside; giving them a file of their own is part 4's kind of move.
+- **`ryo2d::project!()` expands to `::ryo2d::prelude::ProjectFile`**, a path that stays public.
+- **Log targets and symbol names keep `ryo2d::core::..`**: a module's path does not change when the module stops being public, so `RYO_LOG` targets and the tests that read them are as they were.
+- **Every item the compiler reports unused once `core` is private** is exported through `tooling` if something outside uses it, kept for tests only if unit tests of other things use it, kept behind its feature if only that feature's build uses it, and deleted otherwise, with the tests that tested only it. No `allow` is added. The engine's rustdoc builds without a warning.
+
+### What the prelude loses and gains
+
+- **Loses:** the engine's 16 asset loaders; `read_move_bindings`; the six modules the ECS glob leaks (`interpolate`, `kernel`, `pooling`, `propagate`, `transform`, `world_ext`), which become crate-private modules; and 15 networking wire and dispatch names (`ComponentBatchMessage`, `ComponentUpdateMessage`, `DespawnEntityMessage`, `FullStateSyncMessage`, `SpawnEntityMessage`, `ReplicationMessage`, `SerializedComponent`, `SerializedAction`, `ComponentRegistry`, `RpcRegistry`, `DirtyTracker`, `InputBuffer`, `InputProcessor`, `SequencedInput`, `apply_received_action`). None is used by a bundled game, a demo or a skill example.
+- **Keeps, though goal 2's list reads otherwise:**
+  - The statistics types `AssetStats`, `TypeStats` and `PoolStats` are what `ctx.assets().stats()` and `Pool::stats()` return, and the skills teach both, so goal 3 keeps them.
+  - bevy_ecs's scheduling names (`IntoScheduleConfigs`, `ScheduleSystem`, `Mutable` and the rest of the kernel list) are named in the bounds of `add_systems` and of generic helpers, and some are traits that must be in scope for `.chain()` or `.is_changed()` to resolve.
+  - `SerializedRpc` stays while both bundled networking games name it; what a networking game should have to name belongs to the networking rethink.
+- **Gains what its signatures name:** `RealClock`, `GameClock`, `FixedClock`; `Playable`; winit's `MouseScrollDelta`; `PhysicsPaused`; `Engine` and `ProjectFile` (what `EngineBuilder` returns and takes); `DebugConfig` and `ReleaseConfig` (fields of `WorkspaceConfig`); `UiConsumed`, `CustomCursorData`, `TransitionRecord`; and the skeleton's key-frame alias under the name `SkeletonFrame`.
+- **The UI's 19 builder types come as one module, `widgets`** (`widgets::Button`, `widgets::Slider`, ...), exported by the prelude as `steering` and `pass_ids` are. A helper's signature can name them, `use ryo2d::prelude::*` stays the only import, and `Button`, `List`, `Slot`, `Custom` and the rest do not land in every game file, which goal 4 would not allow. It also ends the clash between the progress bar's builder and the asset `Progress`.
+- **`ryo2d::testing` gains** `RgbaImage` (what its readbacks return) and `AudioLogEntry` and `AudioLogKind` (what the audio log holds). The two log types and `HeadlessEngine::audio_log` stop being hidden, since the skills teach them. One function is new: `audio_log(&World)` reads the log of a world made by `audio_world`, which the audio skill's example did by naming the audio engine itself.
+- **Signatures that named what no game can:** `GpuRenderContext::new` becomes crate-private (only the engine makes one); `IntGrid::names` becomes a `BTreeMap<i32, String>` (its hasher was a crate-private type); `WorkspaceConfig::env` becomes crate-private behind its `env_*` readers (it exposed `toml::Value`); `Time::frame_start` becomes crate-private (only the frame's pacing calls it, and it returned another crate's `Instant`). `WindowInfo` stops being `Clone` and `Copy`, so a stale copy cannot be written back.
+- **Left as they are:** the networking signatures that name unexported types (`ReplicationStats`, `serde_json::Error` and others), for the networking rethink; and the fields of `WindowRequest` and `CursorRequest`, which stay public as the way a system, which has no `ctx`, asks for what `ctx.screen()` and `ctx.cursor()` ask for.
+
+### Names
+
+- **The 30 aliases go by renaming the types.** The 27 skeleton types take the names the prelude already gave them (`Animation` becomes `SkeletonClip`, `Timeline` `SkeletonTimeline`, `Space` `BoneSpace`, and so on), the particles' `Align` becomes `ParticleAlign` and the theme's `Look` becomes `UiLook`. No game, demo or skill changes, since those were already the public names. bevy_ecs's error is exported under its own name, `BevyError`, where it was `SystemError`.
+- **Four renames a game sees:** the navigation `Path` is `NavPath`, the console's `Command` is `ConsoleCommand`, the gamepad's `Trigger` is `PadTrigger` and rich text's `Span` is `TextSpan`.
+- **No file format changes.** A type's name is not written into `.skeleton.ron`, `.particles.ron`, a theme or the settings file (variants and fields are, and they keep their names), so every bundled file loads as it did.
+- `Image`, `Rect`, `Color`, `Filter`, `Direction` and bevy's `Add`, `Insert`, `Remove` and `Event` stay: none shadows a standard name.
+
+### Networking
+
+- **`network` is a feature, off by default**, and `matchbox` turns it on. `renet` and `renet_netcode` are built only with it. The feature does nothing on the web, where the module has never been built.
+- With it on, the prelude carries the 45 networking names left after the 15 above move to `tooling`.
+- The networking demo and `leap-king` turn it on, and so do the skills' examples and the `./dev` commands that test the engine alone, so the same tests run as before.
+- **A test keeps the gate cheap:** nothing in the engine outside the networking module, the module list and the prelude names networking, which is true today and is what lets one `cfg` switch it.
+
+### What goes
+
+- **The public items nothing references and no skill names:** `CursorHotspot`, five `Trail2D` setters, `right_stick_x`, `FULLSCREEN_QUAD`, the two effect texture views, `pixel_buffer_mut`, `SceneManager::transition_progress`, `top_mut` and `debug_stack`, `game_texture_view`, `clear_cache` and an unused console colour; and what the compiler reports once `core` is private, among it `time_block`, the effect pipeline's `apply_effects`, the frame timings' reserved `physics` field and the networking module's four debugging helpers, which nothing calls but their own eight tests.
+- **About fifty public methods that a skill documents and nothing exercises stay**, and are listed in the backlog for its triage: each wants a test or a decision, which is more than a surface clean-up should take on.
+- **The six game colours in `Color`** (`HEALTH_RED`, `MANA_BLUE`, `STAMINA_GREEN`, `XP_GOLD`, `PANEL_BG`, `PANEL_BORDER`). The demos that used the gold keep the same value as a constant of the demo kit, so their frames do not change.
+
+### Held by tests
+
+- **The prelude is read by a test** (the `pub use` lists in `src/lib.rs`, following its one glob), which checks: no export is an alias; none of the names `Path`, `Command`, `Trigger`, `Span` or a standard prelude name is exported; no export ends in `Loader`; every function and module the prelude exports is on a short named list, so one more is a deliberate line; and **every exported name appears in the `ryo-api` skill**.
+- **The other direction of goal 9** is held by what already compiles every skill example against the prelude, by a test that no skill, example, crate, test, bench, template or architecture page names an engine module path (log targets are listed exceptions), and by one reading of the skill's signature lists at the end of this half.
+- `ryo2d::core` and `ryo2d::ecs` failing to resolve are compile-fail examples in the crate's own docs.
+- A test that only compiles shows each newly exported type can be written in a signature.
