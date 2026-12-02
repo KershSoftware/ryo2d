@@ -836,3 +836,54 @@ fn the_prelude_carries_no_networking_wire_or_dispatch_name() {
     "the prelude exports the networking's wire and dispatch names {exported:?}"
   );
 }
+
+/// Every identifier written inside a backtick span or a fenced block of a skill
+fn code_identifiers(skill: &str) -> std::collections::HashSet<String> {
+  let mut code = String::new();
+  let mut in_fence = false;
+  for line in skill.lines() {
+    if line.trim_start().starts_with("```") {
+      in_fence = !in_fence;
+      continue;
+    }
+    if in_fence {
+      code.push_str(line);
+      code.push('\n');
+      continue;
+    }
+    // Odd pieces between backticks are code spans
+    for (i, piece) in line.split('`').enumerate() {
+      if i % 2 == 1 {
+        code.push_str(piece);
+        code.push('\n');
+      }
+    }
+  }
+  code
+    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+    .filter(|word| !word.is_empty())
+    .map(str::to_owned)
+    .collect()
+}
+
+/// The skill that documents the prelude names everything in it
+#[test]
+fn the_api_skill_names_every_prelude_export() {
+  let named = code_identifiers(&repo_file(".claude/skills/ryo-api/SKILL.md"));
+  let mut missing: Vec<String> = prelude_exports()
+    .into_iter()
+    // The crate the derives expand to, hidden from games
+    .filter(|e| e.name != "bevy_ecs")
+    .filter(|e| !named.contains(&e.name))
+    .map(|e| match e.module {
+      Some(module) => format!("{module}::{}", e.name),
+      None => e.name,
+    })
+    .collect();
+  missing.sort();
+  missing.dedup();
+  assert!(
+    missing.is_empty(),
+    "the ryo-api skill names none of {missing:?} in code: document each in its area"
+  );
+}

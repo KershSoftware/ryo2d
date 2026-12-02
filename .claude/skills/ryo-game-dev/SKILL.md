@@ -40,7 +40,7 @@ Optional crates sit beside the engine in its `crates/` folder:
 | Procedural generation | `ryo2d-procgen = { path = "<ryo2d>/crates/ryo2d-procgen" }` | `use ryo2d_procgen::prelude::*;` |
 | Items, inventories, loot | `ryo2d-inventory = { path = "<ryo2d>/crates/ryo2d-inventory" }` | `use ryo2d_inventory::prelude::*;` |
 
-`use ryo2d::prelude::*;` is all a game needs from the engine, including the ECS derives; never add `bevy_ecs` as a dependency.
+`use ryo2d::prelude::*;` is all a game needs from the engine, including the ECS derives; never add `bevy_ecs` as a dependency. Beside it a game names only `ryo2d::testing` (headless tests), `ryo2d::logging` (log levels), `ryo2d::project!()`, `ryo2d::wgpu` (a render pass of its own) and `ryo2d::DEV_TOOLS`; the engine's modules are private. The UI's builder types are in the prelude's `widgets` module (`widgets::Button`), and networking needs the `network` feature (`ryo-network`).
 
 ## Quick Start
 
