@@ -82,5 +82,8 @@ mod console;
 #[path = "integration/audio_files.rs"]
 mod audio_files;
 
+#[path = "integration/source.rs"]
+mod source;
+
 #[path = "integration/surface.rs"]
 mod surface;

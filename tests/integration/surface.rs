@@ -5,12 +5,16 @@
 //! - the prelude's reader (`prelude_exports`, `module_exports`): the `pub use`
 //!   lists of a module of `src/lib.rs`, following the prelude's globs into the
 //!   engine's modules, for the rules about the names a game writes;
-//! - the repository scanner (`collect_scanned_files`, `blank_string_literals`):
-//!   the files outside the engine, for the rules about what they may name;
+//! - the repository scanner (`nothing_outside_the_engine_names_an_engine_module_path`):
+//!   the files outside the engine, with their literals blanked, for the rules
+//!   about what they may name;
 //! - the skill reader (`code_identifiers`): the names a skill writes in code,
 //!   for the rule that the `ryo-api` skill names every export.
+//!
+//! The first two read source through `crate::source`, the tests' one reader of
+//! Rust source.
 
-use std::path::Path;
+use crate::source::{Token, files_under, repo_file, tokens, without_literals};
 
 /// One name the prelude exports
 #[derive(Debug, Clone)]
@@ -23,12 +27,6 @@ struct Export {
   module: Option<String>,
 }
 
-/// A file of the repository, by its path from the root
-fn repo_file(path: &str) -> String {
-  let full = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
-  std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("reading {}: {e}", full.display()))
-}
-
 /// Every name `ryo2d::prelude` exports, read from the source
 fn prelude_exports() -> Vec<Export> {
   module_exports("prelude")
@@ -36,10 +34,14 @@ fn prelude_exports() -> Vec<Export> {
 
 /// Every name the module `name` of `src/lib.rs` exports, read from the source
 fn module_exports(name: &str) -> Vec<Export> {
-  let tokens = tokenize(&repo_file("src/lib.rs"));
+  let tokens = tokens(&repo_file("src/lib.rs"));
   let start = tokens
     .windows(4)
-    .position(|w| w == ["pub", "mod", name, "{"])
+    .position(|w| {
+      w.iter()
+        .map(|t| t.text.as_str())
+        .eq(["pub", "mod", name, "{"])
+    })
     .unwrap_or_else(|| panic!("src/lib.rs has no `pub mod {name} {{`"));
   let mut reader = Reader {
     tokens: &tokens,
@@ -64,7 +66,7 @@ enum Scope<'a> {
 }
 
 struct Reader<'a> {
-  tokens: &'a [String],
+  tokens: &'a [Token],
   at: usize,
   /// The file being read, for the messages
   file: &'a str,
@@ -72,13 +74,29 @@ struct Reader<'a> {
 
 impl Reader<'_> {
   fn peek(&self) -> Option<&str> {
-    self.tokens.get(self.at).map(String::as_str)
+    self.tokens.get(self.at).map(|t| t.text.as_str())
   }
 
   fn next(&mut self) -> Option<String> {
-    let token = self.tokens.get(self.at).cloned();
+    let token = self.tokens.get(self.at).map(|t| t.text.clone());
     self.at += 1;
     token
+  }
+
+  /// `file:line` of the token at `at` (or of the last, past the end), for the
+  /// messages
+  fn place_of(&self, at: usize) -> String {
+    let line = self
+      .tokens
+      .get(at)
+      .or(self.tokens.last())
+      .map_or(1, |t| t.line);
+    format!("{}:{line}", self.file)
+  }
+
+  /// `file:line` of the next token
+  fn place(&self) -> String {
+    self.place_of(self.at)
   }
 
   fn expect(&mut self, wanted: &str) {
@@ -86,9 +104,8 @@ impl Reader<'_> {
     assert_eq!(
       found.as_deref(),
       Some(wanted),
-      "reading {} at token {}: expected `{wanted}`",
-      self.file,
-      self.at - 1
+      "reading {}: expected `{wanted}`",
+      self.place_of(self.at - 1)
     );
   }
 
@@ -165,13 +182,13 @@ fn read_items(reader: &mut Reader, scope: Scope, module: Option<&str>, out: &mut
                   module.is_none(),
                   "{}: `pub mod {name} {{ .. }}` inside the prelude's module `{}`: the reader \
                    follows one level of modules",
-                  reader.file,
+                  reader.place(),
                   module.unwrap_or_default()
                 ),
                 Scope::ModuleRoot(_) | Scope::ModuleChild => panic!(
                   "{}: an inline `pub mod {name} {{ .. }}`, which the prelude's glob exports and \
                    the reader does not follow",
-                  reader.file
+                  reader.place()
                 ),
               }
               reader.next();
@@ -182,12 +199,32 @@ fn read_items(reader: &mut Reader, scope: Scope, module: Option<&str>, out: &mut
             }
           }
           // An item defined here, which a glob of this file exports too
-          Some("fn" | "struct" | "enum" | "trait" | "type" | "const" | "static" | "union") => {
-            if reader.next().as_deref() == Some("const") && reader.peek() == Some("fn") {
+          Some(
+            "fn" | "struct" | "enum" | "trait" | "type" | "const" | "static" | "union" | "unsafe"
+            | "async" | "extern",
+          ) => {
+            let mut keyword = reader.next().expect("an item's keyword");
+            // The qualifiers before it: `const fn`, `unsafe fn`, `async fn`,
+            // `unsafe trait`, `extern "C" fn` (an ABI's string is no token)
+            while matches!(keyword.as_str(), "const" | "unsafe" | "async" | "extern")
+              && matches!(
+                reader.peek(),
+                Some("fn" | "unsafe" | "async" | "extern" | "trait")
+              )
+            {
+              keyword = reader.next().expect("an item's keyword");
+            }
+            if keyword == "static" && reader.peek() == Some("mut") {
               reader.next();
             }
-            let name = reader.next().expect("an item's name");
-            out.push(export(&name, &name, module));
+            // `extern crate` and an `extern` block define no name of their own here
+            if matches!(
+              keyword.as_str(),
+              "fn" | "struct" | "enum" | "trait" | "type" | "const" | "static" | "union"
+            ) {
+              let name = reader.next().expect("an item's name");
+              out.push(export(&name, &name, module));
+            }
             reader.skip_item();
           }
           _ => reader.skip_item(),
@@ -265,7 +302,7 @@ fn follow_glob(path: &[String], scope: Scope, module: Option<&str>, out: &mut Ve
       path.join("::")
     ),
   };
-  let tokens = tokenize(&repo_file(&file));
+  let tokens = tokens(&repo_file(&file));
   let mut reader = Reader {
     tokens: &tokens,
     at: 0,
@@ -276,8 +313,8 @@ fn follow_glob(path: &[String], scope: Scope, module: Option<&str>, out: &mut Ve
   // a misread, not an item
   assert!(
     reader.peek().is_none(),
-    "{file}: a `}}` at token {} closes nothing the prelude's reader opened",
-    reader.at
+    "{}: a `}}` that closes nothing the prelude's reader opened",
+    reader.place()
   );
 }
 
@@ -287,103 +324,6 @@ fn export(name: &str, real: &str, module: Option<&str>) -> Export {
     real: real.to_string(),
     module: module.map(str::to_string),
   }
-}
-
-/// Splits Rust source into identifiers, `::` and single punctuation, leaving
-/// out comments and the contents of string and character literals
-fn tokenize(source: &str) -> Vec<String> {
-  let chars: Vec<char> = source.chars().collect();
-  let mut tokens = Vec::new();
-  let mut i = 0;
-  while i < chars.len() {
-    let c = chars[i];
-    let next = chars.get(i + 1).copied();
-    if c.is_whitespace() {
-      i += 1;
-    } else if c == '/' && next == Some('/') {
-      while i < chars.len() && chars[i] != '\n' {
-        i += 1;
-      }
-    } else if c == '/' && next == Some('*') {
-      let mut depth = 0usize;
-      while i < chars.len() {
-        if chars[i] == '/' && chars.get(i + 1) == Some(&'*') {
-          depth += 1;
-          i += 2;
-        } else if chars[i] == '*' && chars.get(i + 1) == Some(&'/') {
-          depth -= 1;
-          i += 2;
-          if depth == 0 {
-            break;
-          }
-        } else {
-          i += 1;
-        }
-      }
-    } else if let Some(end) = (c == 'r').then(|| raw_string_end(&chars, i)).flatten() {
-      i = end;
-      tokens.push("\"\"".to_string());
-    } else if c == '"' {
-      i += 1;
-      while i < chars.len() && chars[i] != '"' {
-        i += if chars[i] == '\\' { 2 } else { 1 };
-      }
-      i += 1;
-      tokens.push("\"\"".to_string());
-    } else if c == '\'' {
-      // A character literal ('x', '\n', '\u{..}') or a lifetime ('a)
-      if next == Some('\\') {
-        // Past the quote, the backslash and the character it escapes
-        i += 3;
-        while i < chars.len() && chars[i] != '\'' {
-          i += 1;
-        }
-        i += 1;
-      } else if chars.get(i + 2) == Some(&'\'') {
-        i += 3;
-      } else {
-        i += 1;
-        while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
-          i += 1;
-        }
-      }
-      tokens.push("'".to_string());
-    } else if c.is_alphanumeric() || c == '_' {
-      let start = i;
-      while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
-        i += 1;
-      }
-      tokens.push(chars[start..i].iter().collect());
-    } else if c == ':' && next == Some(':') {
-      tokens.push("::".to_string());
-      i += 2;
-    } else {
-      tokens.push(c.to_string());
-      i += 1;
-    }
-  }
-  tokens
-}
-
-/// Where a raw string starting at `start` (`r"..."` or `r#"..."#`) ends
-fn raw_string_end(chars: &[char], start: usize) -> Option<usize> {
-  let mut i = start + 1;
-  let mut hashes = 0;
-  while chars.get(i) == Some(&'#') {
-    hashes += 1;
-    i += 1;
-  }
-  if chars.get(i) != Some(&'"') {
-    return None;
-  }
-  i += 1;
-  while i < chars.len() {
-    if chars[i] == '"' && (1..=hashes).all(|h| chars.get(i + h) == Some(&'#')) {
-      return Some(i + 1 + hashes);
-    }
-    i += 1;
-  }
-  None
 }
 
 /// Fewer names than this read from the prelude means the reader lost a part of
@@ -462,17 +402,30 @@ fn the_prelude_exports_every_name_under_its_own_name() {
   assert!(aliases.is_empty(), "aliases in the prelude: {aliases:?}");
 }
 
-/// The `.rs` files under `dir`
-fn rust_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
-  let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("reading {}: {e}", dir.display()));
-  for entry in entries {
-    let path = entry.expect("a directory entry").path();
-    if path.is_dir() {
-      rust_files(&path, out);
-    } else if path.extension().is_some_and(|e| e == "rs") {
-      out.push(path);
-    }
-  }
+/// An item behind its qualifiers is read under its own name, so a glob that
+/// exports it is not missed
+#[test]
+fn the_prelude_reader_reads_an_item_behind_unsafe_async_extern_or_static_mut() {
+  let tokens = tokens(
+    "pub unsafe fn a() {}\n\
+     pub async fn b() {}\n\
+     pub extern \"C\" fn c() {}\n\
+     pub static mut D: u8 = 0;\n\
+     pub const unsafe fn e() {}\n\
+     pub unsafe trait F {}\n\
+     pub const G: u8 = 0;\n\
+     pub extern \"C\" { fn h(); }\n",
+  );
+  let mut reader = Reader {
+    tokens: &tokens,
+    at: 0,
+    file: "a fixture",
+  };
+  let mut out = Vec::new();
+  read_items(&mut reader, Scope::ModuleChild, None, &mut out);
+  assert!(reader.peek().is_none(), "read to {}", reader.place());
+  let names: Vec<&str> = out.iter().map(|e| e.name.as_str()).collect();
+  assert_eq!(names, ["a", "b", "c", "D", "e", "F", "G"]);
 }
 
 /// An alias a module re-exports publicly could reach the prelude through its
@@ -480,32 +433,27 @@ fn rust_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
 /// `pub(crate)` or narrower re-export renames
 #[test]
 fn no_module_of_the_engine_re_exports_a_name_publicly_under_another() {
-  let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-  let mut files = Vec::new();
-  rust_files(&root.join("src/core"), &mut files);
+  let files = files_under("src/core", &[".rs"]);
   assert!(files.len() > 300, "only {} files read", files.len());
   let mut aliases = Vec::new();
   for file in &files {
-    let tokens = tokenize(
-      &std::fs::read_to_string(file).unwrap_or_else(|e| panic!("reading {}: {e}", file.display())),
-    );
-    let relative = file
-      .strip_prefix(root)
-      .unwrap_or(file)
-      .display()
-      .to_string();
+    let tokens = tokens(&repo_file(file));
     for (at, pair) in tokens.windows(2).enumerate() {
-      if pair != ["pub", "use"] {
+      if pair[0].text != "pub" || pair[1].text != "use" {
         continue;
       }
-      let tree: Vec<&String> = tokens[at + 2..].iter().take_while(|t| *t != ";").collect();
+      let tree: Vec<&str> = tokens[at + 2..]
+        .iter()
+        .map(|t| t.text.as_str())
+        .take_while(|t| *t != ";")
+        .collect();
       let renamed: Vec<String> = tree
         .windows(3)
         .filter(|w| w[1] == "as" && w[2] != "_")
         .map(|w| format!("{} as {}", w[0], w[2]))
         .collect();
       if !renamed.is_empty() {
-        aliases.push(format!("{relative}: {}", renamed.join(", ")));
+        aliases.push(format!("{file}:{}: {}", pair[0].line, renamed.join(", ")));
       }
     }
   }
@@ -731,8 +679,6 @@ fn nothing_outside_the_engine_names_an_engine_module_path() {
   // Built from parts so this file holds neither
   let core_path = ["ryo2d", "::", "core", "::"].concat();
   let ecs_path = ["ryo2d", "::", "ecs"].concat();
-  let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-  let this_file = root.join("tests/integration/surface.rs");
   // Each folder walked, with the fewest files it is known to hold
   let walked = [
     ("examples", 300),
@@ -744,9 +690,8 @@ fn nothing_outside_the_engine_names_an_engine_module_path() {
   ];
   let mut files = Vec::new();
   for (dir, fewest) in walked {
-    let mut found = Vec::new();
-    collect_scanned_files(&root.join(dir), &mut found);
-    found.retain(|file| *file != this_file);
+    let mut found = files_under(dir, SCANNED);
+    found.retain(|file| file != THIS_FILE);
     assert!(
       found.len() >= fewest,
       "only {} files scanned under {dir}: is the walk looking in the right places?",
@@ -757,16 +702,11 @@ fn nothing_outside_the_engine_names_an_engine_module_path() {
 
   let mut hits = Vec::new();
   let mut used = vec![false; EXCEPTIONS.len()];
-  for file in &files {
-    let relative = file
-      .strip_prefix(root)
-      .expect("a file under the repository")
-      .to_string_lossy()
-      .replace('\\', "/");
-    let source =
-      std::fs::read_to_string(file).unwrap_or_else(|e| panic!("reading {}: {e}", file.display()));
+  for relative in &files {
+    let source = repo_file(relative);
+    // A log target or a symbol's name is a module's path, not a use of it
     let source = if relative.ends_with(".rs") {
-      blank_string_literals(&source)
+      without_literals(&source)
     } else {
       source
     };
@@ -853,30 +793,6 @@ fn lines_grouping_an_engine_module(source: &str) -> Vec<usize> {
   lines
 }
 
-/// A byte string's escapes and an escaped quote in a character literal end
-/// where Rust ends them, so what follows is still read as code
-#[test]
-fn the_scanners_end_byte_strings_and_escaped_quotes_where_rust_does() {
-  let core_path = ["ryo2d", "::", "core", "::"].concat();
-  for source in [
-    format!("let a = b\"\\\"\";\nuse {core_path}x;\nlet s = \"\";"),
-    format!("let q = ['\\'','\"'];\nuse {core_path}x;\nlet s = \"\";"),
-  ] {
-    let blanked = blank_string_literals(&source);
-    assert!(
-      blanked
-        .lines()
-        .nth(1)
-        .is_some_and(|line| line.contains(&core_path)),
-      "the code after the literal was blanked: {source:?} became {blanked:?}"
-    );
-    assert!(
-      tokenize(&source).iter().any(|token| token == "core"),
-      "the code after the literal was lost: {source:?}"
-    );
-  }
-}
-
 /// (file, text on the line, why it stays)
 const EXCEPTIONS: &[(&str, &str, &str)] = &[
   (
@@ -891,114 +807,11 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
   ),
 ];
 
-/// The `.rs`, `.md`, `.tmpl` and `.toml` files under `dir`, leaving out build
-/// output and saved data
-fn collect_scanned_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
-  let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("reading {}: {e}", dir.display()));
-  for entry in entries {
-    let path = entry.expect("a directory entry").path();
-    let name = path
-      .file_name()
-      .map(|n| n.to_string_lossy().into_owned())
-      .unwrap_or_default();
-    if path.is_dir() {
-      if !matches!(name.as_str(), "target" | "dist" | "data") {
-        collect_scanned_files(&path, out);
-      }
-    } else if [".rs", ".md", ".tmpl", ".toml"]
-      .iter()
-      .any(|ext| name.ends_with(ext))
-    {
-      out.push(path);
-    }
-  }
-}
+/// What the repository scanner reads: Rust, Markdown, templates and manifests
+const SCANNED: &[&str] = &[".rs", ".md", ".tmpl", ".toml"];
 
-/// Rust source with the contents of its string literals blanked, lines kept:
-/// a log target or a symbol's name is a module's path, not a use of it
-fn blank_string_literals(source: &str) -> String {
-  let chars: Vec<char> = source.chars().collect();
-  let mut out = String::with_capacity(source.len());
-  let blank = |c: char| if c == '\n' { '\n' } else { ' ' };
-  let mut i = 0;
-  while i < chars.len() {
-    let c = chars[i];
-    let next = chars.get(i + 1).copied();
-    if c == '/' && next == Some('/') {
-      // Comments are kept as written
-      while i < chars.len() && chars[i] != '\n' {
-        out.push(chars[i]);
-        i += 1;
-      }
-    } else if c == '/' && next == Some('*') {
-      let mut depth = 0usize;
-      while i < chars.len() {
-        if chars[i] == '/' && chars.get(i + 1) == Some(&'*') {
-          depth += 1;
-          out.push_str("/*");
-          i += 2;
-        } else if chars[i] == '*' && chars.get(i + 1) == Some(&'/') {
-          depth -= 1;
-          out.push_str("*/");
-          i += 2;
-          if depth == 0 {
-            break;
-          }
-        } else {
-          out.push(chars[i]);
-          i += 1;
-        }
-      }
-    } else if let Some(end) = (c == 'r' || (c == 'b' && next == Some('r')))
-      .then(|| raw_string_end(&chars, if c == 'b' { i + 1 } else { i }))
-      .flatten()
-    {
-      out.extend(chars[i..end].iter().map(|&c| blank(c)));
-      i = end;
-    } else if c == '"' {
-      out.push(' ');
-      i += 1;
-      while i < chars.len() && chars[i] != '"' {
-        let step = if chars[i] == '\\' { 2 } else { 1 };
-        out.extend(
-          chars[i..(i + step).min(chars.len())]
-            .iter()
-            .map(|&c| blank(c)),
-        );
-        i += step;
-      }
-      out.push(' ');
-      i += 1;
-    } else if c == '\'' {
-      // A character literal ('"', '\n') or a lifetime ('a): only a literal is
-      // blanked, so a quote inside one starts no string
-      let end = if next == Some('\\') {
-        // Past the quote, the backslash and the character it escapes
-        let mut j = i + 3;
-        while j < chars.len() && chars[j] != '\'' {
-          j += 1;
-        }
-        j + 1
-      } else if chars.get(i + 2) == Some(&'\'') {
-        i + 3
-      } else {
-        i + 1
-      };
-      out.extend(chars[i..end.min(chars.len())].iter().map(|&c| blank(c)));
-      i = end;
-    } else if c.is_alphanumeric() || c == '_' {
-      // A whole identifier, so the `r` or `b` ending one starts no raw string
-      while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
-        out.push(chars[i]);
-        i += 1;
-      }
-    } else {
-      out.push(c);
-      i += 1;
-    }
-  }
-  out
-}
+/// This file, which the scanners leave out: it names what they look for
+const THIS_FILE: &str = "tests/integration/surface.rs";
 
 #[test]
 fn the_prelude_exports_none_of_the_engines_loaders() {
@@ -1181,18 +994,14 @@ fn the_api_skill_names_every_prelude_export() {
 /// `tooling`
 #[test]
 fn tooling_holds_only_what_something_outside_the_engine_names() {
-  let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-  let this_file = root.join("tests/integration/surface.rs");
   let mut files = Vec::new();
   for dir in ["tests", "benches", "crates", "examples"] {
-    collect_scanned_files(&root.join(dir), &mut files);
+    files.extend(files_under(dir, &[".rs"]));
   }
-  files.retain(|file| *file != this_file && file.extension().is_some_and(|e| e == "rs"));
+  files.retain(|file| file != THIS_FILE);
   let users: Vec<String> = files
     .iter()
-    .map(|file| {
-      std::fs::read_to_string(file).unwrap_or_else(|e| panic!("reading {}: {e}", file.display()))
-    })
+    .map(|file| repo_file(file))
     .filter(|source| has_word(source, "tooling"))
     .collect();
   let names = module_exports("tooling");
@@ -1226,27 +1035,16 @@ fn has_word(text: &str, word: &str) -> bool {
 fn no_game_and_no_skill_for_games_names_tooling() {
   // Built from parts so this file holds none
   let tooling = ["ryo2d", "::", "tooling"].concat();
-  let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-  let mut files = Vec::new();
-  collect_scanned_files(&root.join("examples"), &mut files);
-  collect_scanned_files(&root.join(".claude/skills"), &mut files);
+  let mut files = files_under("examples", SCANNED);
+  files.extend(files_under(".claude/skills", SCANNED));
   assert!(files.len() > 300, "only {} files scanned", files.len());
   let allowed = [
     "examples/demos/tile-grids/tests/pages.rs",
     ".claude/skills/ryo-engine-dev/SKILL.md",
   ];
   let naming: Vec<String> = files
-    .iter()
-    .filter_map(|file| {
-      let relative = file
-        .strip_prefix(root)
-        .expect("a file under the repository")
-        .to_string_lossy()
-        .replace('\\', "/");
-      let source =
-        std::fs::read_to_string(file).unwrap_or_else(|e| panic!("reading {}: {e}", file.display()));
-      (source.contains(&tooling) && !allowed.contains(&relative.as_str())).then_some(relative)
-    })
+    .into_iter()
+    .filter(|file| repo_file(file).contains(&tooling) && !allowed.contains(&file.as_str()))
     .collect();
   assert!(
     naming.is_empty(),
