@@ -532,10 +532,10 @@ pub(crate) fn register_scene_scope(world: &mut World, scope: SceneScope) {
 pub(crate) fn init_world_resources_for_tests(world: &mut crate::core::ecs::World) {
   use crate::core::asset::{AssetServer, MemorySource};
   use crate::core::cursor::CursorRequest;
+  use crate::core::engine::register_engine_messages;
   use crate::core::graphics::{Presentation, ScreenMapping, camera_mut::spawn_main_camera};
   use crate::core::input::Input;
   use crate::core::lighting::LightingSettings;
-  use crate::core::messages::register_engine_messages;
   use crate::core::render::RenderPipeline;
   use crate::core::shaders::EffectsManager;
   use crate::core::time::Time;

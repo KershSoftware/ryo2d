@@ -44,3 +44,10 @@ pub use view::{Loaded, SaveFinished, SaveInfo, SaveOp, SaveSlot, Saves, SavesVie
 /// before it gives up
 pub(crate) const QUIT_FLUSH_WARN: Duration = Duration::from_secs(3);
 pub(crate) const QUIT_FLUSH_GIVE_UP: Duration = Duration::from_secs(10);
+
+/// Register this module's messages in `world`, for the engine's one list
+/// (`engine::register_engine_messages`), which fixes their order.
+pub(crate) fn register_messages(world: &mut crate::core::ecs::World) {
+  use crate::core::messages::register_message;
+  register_message::<SaveFinished>(world);
+}

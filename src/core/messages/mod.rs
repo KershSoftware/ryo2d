@@ -16,9 +16,6 @@ pub use scene::SceneMessages;
 use std::any::{Any, TypeId};
 
 use crate::core::ecs::kernel::{Message, Messages, Resource, World};
-use crate::core::physics::{
-  CollisionStarted, CollisionStopped, ContactForce, JointBroken, TriggerEntered, TriggerExited,
-};
 
 /// A type-erased `MessageCursor<T>`.
 pub(crate) type ErasedCursor = Box<dyn Any + Send + Sync>;
@@ -29,7 +26,7 @@ type CursorNow = fn(&World) -> ErasedCursor;
 /// One updater, one clearer and one "read from now on" cursor maker per
 /// registered message type.
 #[derive(Resource, Default)]
-struct MessageUpdaters {
+pub(crate) struct MessageUpdaters {
   update: Vec<fn(&mut World)>,
   clear: Vec<fn(&mut World)>,
   cursor_now: Vec<(TypeId, CursorNow)>,
@@ -96,39 +93,16 @@ pub fn clear_messages(world: &mut World) {
   }
 }
 
-/// Register the engine's own message types.
-pub fn register_engine_messages(world: &mut World) {
-  register_message::<CollisionStarted>(world);
-  register_message::<CollisionStopped>(world);
-  register_message::<TriggerEntered>(world);
-  register_message::<TriggerExited>(world);
-  register_message::<ContactForce>(world);
-  register_message::<JointBroken>(world);
+/// Register the messages of the tween, knockback and squash components, for
+/// the engine's one list (`engine::register_engine_messages`), which fixes
+/// their order.
+pub(crate) fn register_juice_messages(world: &mut World) {
   register_message::<TweenStarted>(world);
   register_message::<TweenCompleted>(world);
   register_message::<KnockbackStarted>(world);
   register_message::<KnockbackFinished>(world);
   register_message::<SquashStretchStarted>(world);
   register_message::<SquashStretchFinished>(world);
-  register_message::<crate::core::particles::ParticleCollision>(world);
-  register_message::<crate::core::particles::EmitterFinished>(world);
-  register_message::<crate::core::skeleton::SkeletonEvent>(world);
-  register_message::<crate::core::skeleton::SkeletonTrackEvent>(world);
-  register_message::<crate::core::gameplay::MovementEvent>(world);
-  register_message::<crate::core::gameplay::PickedUp>(world);
-  register_message::<crate::core::gameplay::Killed>(world);
-  register_message::<crate::core::gameplay::CheckpointReached>(world);
-  register_message::<crate::core::text::TextRevealed>(world);
-  register_message::<crate::core::ui::UiEvent>(world);
-  register_message::<crate::core::ui::UiReloaded>(world);
-  register_message::<crate::core::ui::UiListBind>(world);
-  register_message::<crate::core::tilemap::MapEvent>(world);
-  register_message::<crate::core::tilemap::FloorChanged>(world);
-  register_message::<crate::core::tilemap::ChunkEvent>(world);
-  register_message::<crate::core::saves::SaveFinished>(world);
-  register_message::<crate::core::settings::SettingsSaveFailed>(world);
-  register_message::<crate::core::input::PlayerJoined>(world);
-  register_message::<crate::core::input::PlayerPadLost>(world);
 }
 
 #[cfg(test)]
@@ -185,13 +159,5 @@ mod tests {
     update_messages(&mut world);
     let mut cursor = world.resource::<Messages<Ping>>().get_cursor();
     assert_eq!(cursor.read(world.resource::<Messages<Ping>>()).count(), 1);
-  }
-
-  #[test]
-  fn engine_messages_register() {
-    let mut world = World::new();
-    register_engine_messages(&mut world);
-    assert!(world.contains_resource::<Messages<CollisionStarted>>());
-    assert!(world.contains_resource::<Messages<TweenCompleted>>());
   }
 }

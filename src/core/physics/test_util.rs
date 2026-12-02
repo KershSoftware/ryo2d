@@ -14,7 +14,7 @@ pub(crate) fn world(hz: u32) -> (World, EngineSchedules) {
   world.insert_resource(Physics::new());
   world.insert_resource(PhysicsConfig::default());
   world.insert_resource(PhysicsPaused(false));
-  crate::core::messages::register_engine_messages(&mut world);
+  crate::core::engine::register_engine_messages(&mut world);
   let mut schedules = EngineSchedules::new();
   register_physics_systems(&mut schedules);
   (world, schedules)

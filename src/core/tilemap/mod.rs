@@ -98,6 +98,15 @@ pub fn edit_schedules() -> [Schedule; 3] {
   [collision, rebuild, occluders]
 }
 
+/// Register this module's messages in `world`, for the engine's one list
+/// (`engine::register_engine_messages`), which fixes their order.
+pub(crate) fn register_messages(world: &mut crate::core::ecs::World) {
+  use crate::core::messages::register_message;
+  register_message::<MapEvent>(world);
+  register_message::<FloorChanged>(world);
+  register_message::<ChunkEvent>(world);
+}
+
 /// The map systems that run each frame and step: collision kept in step
 /// with the tiles before the tile colliders rebuild (so an edit made in
 /// `update` collides in that step), occluders before transforms propagate

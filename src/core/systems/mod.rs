@@ -35,7 +35,7 @@ pub(crate) mod test_util {
   use crate::core::ecs::{
     IntoScheduleConfigs, Message, Messages, Schedule, ScheduleLabel, ScheduleSystem, World,
   };
-  use crate::core::messages::register_engine_messages;
+  use crate::core::engine::register_engine_messages;
   use crate::core::time::Time;
 
   #[derive(ScheduleLabel, Debug, Clone, Copy, PartialEq, Eq, Hash)]

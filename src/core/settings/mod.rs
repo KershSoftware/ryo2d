@@ -50,3 +50,10 @@ impl Default for EngineValues {
     }
   }
 }
+
+/// Register this module's messages in `world`, for the engine's one list
+/// (`engine::register_engine_messages`), which fixes their order.
+pub(crate) fn register_messages(world: &mut crate::core::ecs::World) {
+  use crate::core::messages::register_message;
+  register_message::<SettingsSaveFailed>(world);
+}

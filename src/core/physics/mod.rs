@@ -41,3 +41,15 @@ pub(crate) use tiles::{
 pub use tiles::{CellRect, CellShape, SlopeCorner, TileCell, TileColliders};
 pub use triggers::TriggerContents;
 pub use world::Physics;
+
+/// Register this module's messages in `world`, for the engine's one list
+/// (`engine::register_engine_messages`), which fixes their order.
+pub(crate) fn register_messages(world: &mut crate::core::ecs::World) {
+  use crate::core::messages::register_message;
+  register_message::<CollisionStarted>(world);
+  register_message::<CollisionStopped>(world);
+  register_message::<TriggerEntered>(world);
+  register_message::<TriggerExited>(world);
+  register_message::<ContactForce>(world);
+  register_message::<JointBroken>(world);
+}

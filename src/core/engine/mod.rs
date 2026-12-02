@@ -76,7 +76,6 @@ use crate::core::graphics::{BatchCollector, Gpu, ScreenMapping, SpriteGpuRendere
 use crate::core::input::Input;
 use crate::core::input_script::InputScript;
 use crate::core::lighting::{LightingRenderer, LightingSettings};
-use crate::core::messages::register_engine_messages;
 use crate::core::particles::{
   PARTICLE_HEADLESS_SEED, ParticleStore, step_particles, step_unscaled_particles,
 };
@@ -434,6 +433,26 @@ pub(crate) fn init_world_resources(
   world.insert_resource(crate::core::console::Console::new());
   world.insert_resource(FallbackErrorHandler(handle_system_error));
   register_engine_messages(world);
+}
+
+/// Register the engine's own message types: each module's, in this order and
+/// no other. This is the one place that fixes that order, and it matters: a
+/// resource is an entity, so each message buffer takes the next entity id,
+/// and a type registered in another place shifts the id of every entity made
+/// after it. A new message goes in its module's `register_messages`; a new
+/// owner goes at the end of this list.
+pub fn register_engine_messages(world: &mut World) {
+  crate::core::physics::register_messages(world);
+  crate::core::messages::register_juice_messages(world);
+  crate::core::particles::register_messages(world);
+  crate::core::skeleton::register_messages(world);
+  crate::core::gameplay::register_messages(world);
+  crate::core::text::register_messages(world);
+  crate::core::ui::register_messages(world);
+  crate::core::tilemap::register_messages(world);
+  crate::core::saves::register_messages(world);
+  crate::core::settings::register_messages(world);
+  crate::core::input::register_messages(world);
 }
 
 /// The engine's own systems, in their phases and sets.
@@ -1814,6 +1833,8 @@ impl Drop for Engine {
 
 #[cfg(test)]
 mod saves_tests;
+#[cfg(test)]
+mod setup_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -22,9 +22,9 @@ use crate::core::ecs::{
   ChildOf, DrawLift, Entity, GlobalTransform, IVec2, IntoScheduleConfigs, Messages, Mut,
   PreviousGlobalTransform, QueryState, Resource, Schedule, Transform, World,
 };
+use crate::core::engine::register_engine_messages;
 use crate::core::graphics::Image;
 use crate::core::logging::LogCapture;
-use crate::core::messages::register_engine_messages;
 use crate::core::physics::{Collider, SlopeCorner, TileCell, TileColliders, TilePart};
 use crate::core::time::Time;
 

@@ -82,8 +82,8 @@ pub mod tooling {
   pub use crate::core::audio::{AudioEngine, audio_system};
   pub use crate::core::capture::read_texture_rgba;
   pub use crate::core::ecs::propagate::propagate_transforms;
+  pub use crate::core::engine::register_engine_messages;
   pub use crate::core::gameplay::register_gameplay_systems;
-  pub use crate::core::messages::register_engine_messages;
   pub use crate::core::profiler;
   pub use crate::core::schedule::EngineSchedules;
   pub use crate::core::systems::register_juice_systems;

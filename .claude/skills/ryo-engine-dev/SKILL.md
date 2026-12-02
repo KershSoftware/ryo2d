@@ -136,7 +136,7 @@ Engine::frame
 | `input/`, `input_script.rs` | `Input` rebuilt each frame from `InputEvent`s (virtual pad events included), the last-used device; `actions.rs` named actions with bindings, groups, rebinding with swaps and saved overrides; `labels.rs` prompt labels and `PadFamily`; `RYO_INPUT` scripting (keys, mouse, wheel, pad buttons, sticks) |
 | `ecs/` | Kernel re-exports, `Transform`/`GlobalTransform`, propagation, interpolation, pooling, the engine's components |
 | `systems/` | The built-in systems (juice, physics, trails) |
-| `messages/` | Engine message types, registration, per-scene cursors |
+| `messages/` | Message registration, the juice components' messages, per-scene cursors |
 | `scene/` | `Scene`, `SceneAction`, `SceneContext`, `SceneManager`, cleanup |
 | `render/` | `RenderPipeline` of `RenderPass`es (camera and frame scopes), the draw list, entity extraction, the frame's camera plan, the 2D batch (`batch/`: keys, planning, pipelines, the line stream the GPU builds lines from), `DebugDraw` |
 | `graphics/` | `Image`, the wgpu renderer, sprite textures (by image id) and game shader sources, cameras and render targets, the screen mapping, texture registry and mipmapped atlas, bind-group helper, compositor, sprite animation, tiles, `ParallaxLayer` |

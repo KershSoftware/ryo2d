@@ -625,7 +625,7 @@ mod tests {
   /// `First` running the engine's input publishing
   fn world(input: Input) -> (World, Schedule) {
     let mut world = World::new();
-    crate::core::messages::register_engine_messages(&mut world);
+    crate::core::engine::register_engine_messages(&mut world);
     world.insert_resource(input);
     let mut first = Schedule::new(First);
     first.add_systems(crate::core::engine::publish_input_system);

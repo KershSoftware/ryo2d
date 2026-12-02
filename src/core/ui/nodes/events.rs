@@ -111,7 +111,7 @@ mod tests {
 
   use super::*;
   use crate::core::ecs::kernel::{On, World};
-  use crate::core::messages::register_engine_messages;
+  use crate::core::engine::register_engine_messages;
 
   fn clicked(node: Entity) -> UiEvent {
     UiEvent {

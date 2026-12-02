@@ -2,7 +2,7 @@
 name: ryo-ecs-internals
 description: Working on Ryo2D's ECS (bevy_ecs presented through the prelude) - kernel re-exports, components, propagation, interpolation, pooling and engine systems.
 metadata:
-  version: 2.5.0
+  version: 2.6.0
 ---
 
 # Ryo2D ECS Internals
@@ -43,7 +43,7 @@ src/core/ecs/
   squash_stretch.rs  SquashStretch, SquashAxis (+ SquashStretch::apply)
 src/core/systems/    the engine systems over these components
 src/core/schedule.rs Phase, FixedSet, UpdateSet, PostUpdateSet, EngineSchedules, SceneSchedules
-src/core/messages/   engine message types, register_message, SceneMessages
+src/core/messages/   register_message, the juice components' messages, SceneMessages
 ```
 
 `ecs/mod.rs` re-exports the public items, and the prelude glob-imports `crate::core::ecs::*`: **anything `pub` in `ecs/mod.rs` (including `pub use kernel::*`) is in every game's prelude.** Keep crate-internal items `pub(crate)`, the modules themselves included (`pub(crate) mod propagate;`): a `pub mod` there would put the module's name in every game file.
@@ -168,7 +168,7 @@ fn knockback_moves_an_entity_without_velocity() {
 ## Messages
 
 - A message type derives `Message` (and `Clone` for scene readers). `register_message::<T>(world)` inserts `Messages<T>` and adds an updater and a clearer (`MessageUpdaters`); registering twice is a no-op.
-- The engine's types register in `register_engine_messages` at build; games use `EngineBuilder::add_message::<T>()`, or `ctx.write_message` registers lazily. A system with `MessageReader<T>` for an unregistered `T` fails validation, so register types systems read.
+- The engine's types register at build: each module's `register_messages` (the juice components' in `messages::register_juice_messages`), called in a fixed order from one list, `register_engine_messages` (`engine/mod.rs`). A buffer is an entity, so that order is the world's: a new engine message goes in its module's function, a new owner at the end of the list. Games use `EngineBuilder::add_message::<T>()`, or `ctx.write_message` registers lazily. A system with `MessageReader<T>` for an unregistered `T` fails validation, so register types systems read.
 - `update_messages_system` (`First`) advances every buffer only when a fixed step has run since the last advance (`MessagesAdvancedAt` holds the step count), so fixed-step readers never miss a message; `clear_messages` backs `SceneCleanup::MESSAGES`.
 - Scenes read through `SceneMessages` (`messages/scene.rs`): one `MessageCursor<T>` per type per scene instance.
 - Add a message type only if engine code writes it; games define their own notifications.

@@ -53,6 +53,16 @@ pub fn register_gameplay_systems(schedules: &mut EngineSchedules) {
   );
 }
 
+/// Register this module's messages in `world`, for the engine's one list
+/// (`engine::register_engine_messages`), which fixes their order.
+pub(crate) fn register_messages(world: &mut crate::core::ecs::World) {
+  use crate::core::messages::register_message;
+  register_message::<MovementEvent>(world);
+  register_message::<PickedUp>(world);
+  register_message::<Killed>(world);
+  register_message::<CheckpointReached>(world);
+}
+
 #[cfg(test)]
 mod tests {
   use super::platformer::jump_physics;

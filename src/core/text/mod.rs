@@ -19,6 +19,8 @@ mod style;
 mod world;
 
 pub use effects::{GlyphContext, GlyphMod, TextEffects};
+#[cfg(test)]
+pub(crate) use fonts::BuiltinFonts;
 pub(crate) use fonts::{BitmapFace, FaceSource, fonts_follow_assets, insert_fonts};
 pub use fonts::{BitmapFont, Font, FontError, FontId, FontRender, FontRole, Fonts};
 pub use icons::{IconSource, TextIcons};
@@ -38,6 +40,13 @@ pub(crate) use raster::{
   GlyphFormat, GlyphImage, GlyphKey, GlyphRasterizer, glyph_id, raster_size_step, subpixel_bin,
 };
 pub(crate) use world::{TextLayoutState, advance_text_reveal, clean_opacity};
+
+/// Register this module's messages in `world`, for the engine's one list
+/// (`engine::register_engine_messages`), which fixes their order.
+pub(crate) fn register_messages(world: &mut crate::core::ecs::World) {
+  use crate::core::messages::register_message;
+  register_message::<TextRevealed>(world);
+}
 
 #[cfg(test)]
 mod guard {
