@@ -1,5 +1,6 @@
 //! One frame: clocks, input, the UI pass, the fixed steps, then render.
 
+use std::ops::ControlFlow;
 use std::time::Duration;
 use web_time::Instant;
 
@@ -92,7 +93,7 @@ pub(crate) const ENGINE_RESOURCES: &[EngineResource] = &[
 
 /// The first of the engine's own resources that is not in the world. It
 /// runs several times a frame (at the frame's start and after each stage
-/// game code can run in, `Engine::frame_in_scope`), so it allocates nothing.
+/// game code can run in, `Engine::stage`), so it allocates nothing.
 pub(crate) fn missing_engine_resource(world: &World) -> Option<&'static str> {
   ENGINE_RESOURCES
     .iter()
@@ -115,16 +116,26 @@ impl Engine {
     crate::core::logging::in_scope(self.run.log_scope, || self.frame_in_scope(real_delta))
   }
 
-  /// The frame's stages in order. The engine's own resources are checked
-  /// before the first and after each stage game code can run in (a phase's
-  /// schedule, the console, the UI pass, the draw): one a game removed ends
-  /// the frame there as `Failed`, before the next stage reads it.
+  /// The frame, its outcome whichever way `frame_stages` ended
   fn frame_in_scope(&mut self, real_delta: Option<Duration>) -> FrameOutcome {
-    if !self.engine_resources_present() {
-      return FrameOutcome::Failed;
+    match self.frame_stages(real_delta) {
+      ControlFlow::Break(outcome) | ControlFlow::Continue(outcome) => outcome,
     }
+  }
+
+  /// The frame's stages in order. Each stage game code can run in (a
+  /// phase's schedule, the console, the UI pass, a fixed step, the draw)
+  /// goes through [`stage`](Self::stage), which checks the engine's own
+  /// resources after it: one a game removed ends the frame there as
+  /// `Failed`, before the next stage reads it. The check also runs before
+  /// the first stage.
+  fn frame_stages(
+    &mut self,
+    real_delta: Option<Duration>,
+  ) -> ControlFlow<FrameOutcome, FrameOutcome> {
+    self.stage(|_| ControlFlow::Continue(()))?;
     if let Some(error) = self.renderer().and_then(|r| r.take_fault()) {
-      return FrameOutcome::Fatal(error);
+      return ControlFlow::Break(FrameOutcome::Fatal(error));
     }
     let frame_start = Instant::now();
     self.diagnostics.timings = Default::default();
@@ -138,48 +149,31 @@ impl Engine {
       .before_frame(next_frame, &mut self.world.resource_mut::<Input>());
     self.poll_gamepads();
 
-    self.schedules.run(Phase::First, &mut self.world);
-    if !self.engine_resources_present() {
-      return FrameOutcome::Failed;
-    }
+    self.stage(|engine| engine.run_phase(Phase::First))?;
     self.handle_debug_keys();
-    self.schedules.run(Phase::PreUpdate, &mut self.world);
-    if !self.engine_resources_present() {
-      return FrameOutcome::Failed;
-    }
+    self.stage(|engine| engine.run_phase(Phase::PreUpdate))?;
     #[cfg(dev_tools)]
-    {
+    self.stage(|engine| {
       let tools_start = Instant::now();
-      self.console_tick();
-      self.diagnostics.tools_time = tools_start.elapsed();
-      if !self.engine_resources_present() {
-        return FrameOutcome::Failed;
-      }
-    }
+      engine.console_tick();
+      engine.diagnostics.tools_time = tools_start.elapsed();
+      ControlFlow::Continue(())
+    })?;
 
     let update_start = Instant::now();
     {
       profile_scope!("cpu:update");
-      self.ui.pass_index = 0;
-      self.ui_pass();
-      if !self.engine_resources_present() {
-        return FrameOutcome::Failed;
-      }
+      self.stage(|engine| {
+        engine.ui.pass_index = 0;
+        engine.ui_pass();
+        ControlFlow::Continue(())
+      })?;
       let mut step = 0;
       // A quit (from the UI pass or a step) ends the steps
       while !self.world.contains_resource::<QuitRequested>()
         && self.world.resource_mut::<Time>().try_expend_fixed_step()
       {
-        self.world.resource_mut::<Input>().set_fixed_step(step);
-        self.world.resource_mut::<Time>().set_in_fixed(true);
-        self.schedules.run(Phase::FixedUpdate, &mut self.world);
-        // Out of the step before the frame can end: `Time` may be the one gone
-        if let Some(mut time) = self.world.get_resource_mut::<Time>() {
-          time.set_in_fixed(false);
-        }
-        if !self.engine_resources_present() {
-          return FrameOutcome::Failed;
-        }
+        self.stage(|engine| engine.fixed_step(step))?;
         step += 1;
       }
       // A press nobody stepped over waits for the next frame's first step
@@ -197,44 +191,67 @@ impl Engine {
     self.diagnostics.timings.update = update_start.elapsed();
 
     if self.world.remove_resource::<QuitRequested>().is_some() {
-      return FrameOutcome::Quit;
+      return ControlFlow::Break(FrameOutcome::Quit);
     }
 
-    self.schedules.run(Phase::Update, &mut self.world);
-    if !self.engine_resources_present() {
-      return FrameOutcome::Failed;
-    }
-    self.schedules.run(Phase::PostUpdate, &mut self.world);
-    if !self.engine_resources_present() {
-      return FrameOutcome::Failed;
-    }
+    self.stage(|engine| engine.run_phase(Phase::Update))?;
+    self.stage(|engine| engine.run_phase(Phase::PostUpdate))?;
     self.apply_rumble();
-
-    let outcome = if self.window.skip_present {
-      FrameOutcome::Skipped
-    } else {
-      match self.present_frame() {
-        PresentOutcome::Fatal(error) => return FrameOutcome::Fatal(error),
-        PresentOutcome::Presented => FrameOutcome::Presented,
-        PresentOutcome::Skipped => FrameOutcome::Skipped,
-      }
-    };
-    if !self.engine_resources_present() {
-      return FrameOutcome::Failed;
-    }
-
-    self.schedules.run(Phase::Last, &mut self.world);
-    // Also before what follows the frame (the window's requests)
-    if !self.engine_resources_present() {
-      return FrameOutcome::Failed;
-    }
+    let outcome = self.stage(Self::draw_unless_skipped)?;
+    // Its check is also the one before what follows the frame (the window's requests)
+    self.stage(|engine| engine.run_phase(Phase::Last))?;
     self.clamp_schedule_ticks();
     self
       .scripted
       .input
       .after_frame(&mut self.world.resource_mut::<Input>());
     self.publish_frame_cost(frame_start);
-    outcome
+    ControlFlow::Continue(outcome)
+  }
+
+  /// Run one stage of the frame, then check that the engine's resources are
+  /// still in the world. A `Break` from `run` ends the frame at once, with
+  /// no check; a missing resource is a `Break` of its own
+  fn stage<T>(
+    &mut self,
+    run: impl FnOnce(&mut Self) -> ControlFlow<FrameOutcome, T>,
+  ) -> ControlFlow<FrameOutcome, T> {
+    let value = run(self)?;
+    if !self.engine_resources_present() {
+      return ControlFlow::Break(FrameOutcome::Failed);
+    }
+    ControlFlow::Continue(value)
+  }
+
+  /// One phase's schedule, as a stage
+  fn run_phase(&mut self, phase: Phase) -> ControlFlow<FrameOutcome> {
+    self.schedules.run(phase, &mut self.world);
+    ControlFlow::Continue(())
+  }
+
+  /// One fixed step, the `step`th of the frame
+  fn fixed_step(&mut self, step: u32) -> ControlFlow<FrameOutcome> {
+    self.world.resource_mut::<Input>().set_fixed_step(step);
+    self.world.resource_mut::<Time>().set_in_fixed(true);
+    self.schedules.run(Phase::FixedUpdate, &mut self.world);
+    // Out of the step before the frame can end: `Time` may be the one gone
+    if let Some(mut time) = self.world.get_resource_mut::<Time>() {
+      time.set_in_fixed(false);
+    }
+    ControlFlow::Continue(())
+  }
+
+  /// The draw, or `Skipped` while presenting is skipped; a fatal GPU error
+  /// ends the frame
+  fn draw_unless_skipped(&mut self) -> ControlFlow<FrameOutcome, FrameOutcome> {
+    if self.window.skip_present {
+      return ControlFlow::Continue(FrameOutcome::Skipped);
+    }
+    match self.present_frame() {
+      PresentOutcome::Fatal(error) => ControlFlow::Break(FrameOutcome::Fatal(error)),
+      PresentOutcome::Presented => ControlFlow::Continue(FrameOutcome::Presented),
+      PresentOutcome::Skipped => ControlFlow::Continue(FrameOutcome::Skipped),
+    }
   }
 
   /// Whether every one of the engine's own resources is in the world; the

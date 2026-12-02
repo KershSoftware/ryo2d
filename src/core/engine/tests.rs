@@ -4087,6 +4087,173 @@ mod failures {
     };
     assert_eq!(missing_after_step(&mut headless), "WindowRequest");
   }
+
+  /// Set by code in the stage after the one that removed a resource
+  #[derive(Clone, Default)]
+  struct Marker(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+  impl Marker {
+    fn set(&self) {
+      self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn is_set(&self) -> bool {
+      self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+  }
+
+  /// What one of a scene's hooks does in the per-stage test
+  #[derive(Clone, Copy, PartialEq)]
+  enum Does {
+    Nothing,
+    /// Takes `Look` out of the world (only the draw reads it)
+    Removes,
+    Marks,
+  }
+
+  struct StageScene {
+    ui: Does,
+    update: Does,
+    render: Does,
+    marker: Marker,
+  }
+
+  impl StageScene {
+    fn act(&self, does: Does, world: &mut World) {
+      match does {
+        Does::Nothing => {}
+        Does::Removes => {
+          world.remove_resource::<crate::core::render::Look>();
+        }
+        Does::Marks => self.marker.set(),
+      }
+    }
+  }
+
+  impl Scene for StageScene {
+    fn ui(&mut self, _ui: &mut crate::core::ui::UiContext, ctx: &mut SceneContext) -> SceneAction {
+      self.act(self.ui, ctx.world);
+      SceneAction::Continue
+    }
+
+    fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
+      self.act(self.update, ctx.world);
+      SceneAction::Continue
+    }
+
+    fn render(&mut self, _gpu: &mut crate::core::graphics::GpuRenderContext) {
+      if self.render == Does::Marks {
+        self.marker.set();
+      }
+    }
+  }
+
+  fn stage_builder(ui: Does, update: Does, render: Does, marker: &Marker) -> EngineBuilder {
+    EngineBuilder::new()
+      .resolution(64, 64)
+      .start_scene(StageScene {
+        ui,
+        update,
+        render,
+        marker: marker.clone(),
+      })
+  }
+
+  fn removes_look(world: &mut World) {
+    world.remove_resource::<crate::core::render::Look>();
+  }
+
+  fn marks(marker: &Marker) -> impl FnMut(&mut World) + Send + Sync + 'static {
+    let marker = marker.clone();
+    move |_: &mut World| marker.set()
+  }
+
+  /// One frame of `builder`'s engine (after `before`) fails naming `Look`,
+  /// and the marker the next stage would set is not set
+  fn fails_before_the_next_stage(
+    stage: &str,
+    builder: EngineBuilder,
+    marker: &Marker,
+    before: impl FnOnce(&mut crate::core::testing::HeadlessEngine),
+  ) {
+    let Some(mut headless) = crate::core::testing::HeadlessEngine::new_or_skip(builder) else {
+      return;
+    };
+    before(&mut headless);
+    let engine = headless.engine_mut();
+    let dt = engine.fixed_timestep();
+    let outcome = engine.frame(Some(dt));
+    assert!(
+      matches!(outcome, FrameOutcome::Failed),
+      "{stage}: {outcome:?}"
+    );
+    assert!(engine.ends_run(outcome), "{stage}");
+    match engine.finish_run() {
+      Err(EngineError::MissingResource("Look")) => {}
+      other => panic!("{stage}: {other:?}"),
+    }
+    assert!(!marker.is_set(), "{stage}: the next stage ran");
+  }
+
+  #[test]
+  fn each_stage_of_the_frame_is_followed_by_the_resource_check() {
+    use Does::{Marks, Nothing, Removes};
+
+    let marker = Marker::default();
+    let builder = stage_builder(Nothing, Nothing, Nothing, &marker)
+      .add_systems(Phase::First, removes_look)
+      .add_systems(Phase::PreUpdate, marks(&marker));
+    fails_before_the_next_stage("First", builder, &marker, |_| {});
+
+    let marker = Marker::default();
+    let builder =
+      stage_builder(Marks, Nothing, Nothing, &marker).add_systems(Phase::PreUpdate, removes_look);
+    fails_before_the_next_stage("PreUpdate", builder, &marker, |_| {});
+
+    #[cfg(dev_tools)]
+    {
+      let marker = Marker::default();
+      let builder = stage_builder(Marks, Nothing, Nothing, &marker).console_command(
+        ("test:remove", "Remove Look"),
+        |world, _| {
+          removes_look(world);
+          Ok(())
+        },
+      );
+      fails_before_the_next_stage("the console", builder, &marker, |headless| {
+        headless.console_open(true);
+        headless.type_text("test:remove");
+        headless.press_key(KeyCode::Enter);
+      });
+    }
+
+    let marker = Marker::default();
+    let builder = stage_builder(Removes, Marks, Nothing, &marker);
+    fails_before_the_next_stage("the UI pass", builder, &marker, |_| {});
+
+    let marker = Marker::default();
+    let builder =
+      stage_builder(Nothing, Removes, Nothing, &marker).add_systems(Phase::Update, marks(&marker));
+    fails_before_the_next_stage("a fixed step", builder, &marker, |_| {});
+
+    let marker = Marker::default();
+    let builder = stage_builder(Nothing, Nothing, Nothing, &marker)
+      .add_systems(Phase::Update, removes_look)
+      .add_systems(Phase::PostUpdate, marks(&marker));
+    fails_before_the_next_stage("Update", builder, &marker, |_| {});
+
+    // The draw's `Scene::render` is the stage after `PostUpdate`
+    let marker = Marker::default();
+    let builder = stage_builder(Nothing, Nothing, Marks, &marker)
+      .add_systems(Phase::PostUpdate, removes_look)
+      .add_systems(Phase::Last, marks(&marker));
+    fails_before_the_next_stage("PostUpdate", builder, &marker, |_| {});
+
+    // The draw has no case: `Scene::render` has the world read-only and
+    // cannot remove anything. `Last` has no later stage in the frame: its
+    // case is `a_resource_removed_in_the_last_phase_ends_the_run_before_the_requests`,
+    // where the headless requests after the frame do not run
+  }
 }
 
 #[test]
