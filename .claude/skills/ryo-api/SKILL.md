@@ -2,7 +2,7 @@
 name: ryo-api
 description: Complete API reference for ryo2d::prelude - every exported type with its signatures and use, organised by area.
 metadata:
-  version: 2.36.0
+  version: 2.37.0
 ---
 
 # Ryo2D API Reference
@@ -1715,7 +1715,7 @@ Grid A* plus steering; the game moves its agents.
 
 ## Networking
 
-Client-server over renet (UDP; WebRTC with the `matchbox` feature). The game polls its server or client each frame and forwards events itself. Full guide: `ryo-network`.
+Client-server over renet (UDP; WebRTC with the `matchbox` feature). Everything in this section is the cargo feature `network`, off by default (`ryo2d = { .., features = ["network"] }`); `matchbox` turns it on, and it is not built for the web. The game polls its server or client each frame and forwards events itself. Full guide: `ryo-network`.
 
 | Item | |
 |---|---|

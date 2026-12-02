@@ -6,7 +6,7 @@ description = "Compiles every Rust example in the agent skills, so a changed API
 publish = false
 
 [dependencies]
-ryo2d = { path = "../.." }
+ryo2d = { path = "../..", features = ["network"] }
 ryo2d-procgen = { path = "../../crates/ryo2d-procgen" }
 ryo2d-inventory = { path = "../../crates/ryo2d-inventory" }
 # What a game adds to derive its saved or networked types

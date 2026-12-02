@@ -14,6 +14,7 @@ mod project_file;
 #[path = "integration/lighting.rs"]
 mod lighting;
 
+#[cfg(feature = "network")]
 #[path = "integration/network.rs"]
 mod network;
 
@@ -56,15 +57,19 @@ mod y_sort;
 #[path = "integration/ui_tween.rs"]
 mod ui_tween;
 
+#[cfg(feature = "network")]
 #[path = "integration/network_input.rs"]
 mod network_input;
 
+#[cfg(feature = "network")]
 #[path = "integration/network_action.rs"]
 mod network_action;
 
+#[cfg(feature = "network")]
 #[path = "integration/input_handler.rs"]
 mod input_handler;
 
+#[cfg(feature = "network")]
 #[path = "integration/prediction.rs"]
 mod prediction;
 

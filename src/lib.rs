@@ -91,6 +91,10 @@ pub use bevy_ecs;
 pub const DEV_TOOLS: bool = cfg!(dev_tools);
 
 /// The prelude module - import everything you need with `use ryo2d::prelude::*`
+///
+/// The networking names (`NetworkClient`, `NetworkServer` and the rest) are here only
+/// with the cargo feature `network`, off by default (`matchbox` turns it on), and never
+/// in a web build.
 pub mod prelude {
   // The ECS derives expand to paths rooted at the kernel crate's own name;
   // bringing that name into scope through this glob is what makes
@@ -319,8 +323,9 @@ pub mod prelude {
     StateMachine, StateStack, TransitionError, TransitionResult,
   };
 
-  // Networking
-  #[cfg(not(target_arch = "wasm32"))]
+  // Networking: the cargo feature `network` (off by default; `matchbox` turns it
+  // on), native only, so without it none of these names are here
+  #[cfg(all(feature = "network", not(target_arch = "wasm32")))]
   pub use crate::core::network::{
     Channel, ClientId, ClientLike, LOCAL_HOST_ID, ListenServer, NetworkClient, NetworkClientConfig,
     NetworkError, NetworkEvent, NetworkResult, NetworkServer, NetworkServerConfig,
@@ -332,7 +337,7 @@ pub mod prelude {
   pub use crate::core::network::{IceServer, WebRtcConfig};
 
   // Network replication
-  #[cfg(not(target_arch = "wasm32"))]
+  #[cfg(all(feature = "network", not(target_arch = "wasm32")))]
   pub use crate::core::network::replication::{
     Authority, ComponentBatchMessage, ComponentRegistry, ComponentTypeId, ComponentUpdateMessage,
     DespawnEntityMessage, DirtyTracker, FullStateSyncMessage, NetworkEntity, NetworkEntityBuilder,
@@ -341,27 +346,27 @@ pub mod prelude {
   };
 
   // RPC
-  #[cfg(not(target_arch = "wasm32"))]
+  #[cfg(all(feature = "network", not(target_arch = "wasm32")))]
   pub use crate::core::network::rpc::{
     ReceivedRpc, Rpc, RpcRegistry, RpcTarget, RpcTypeId, SerializedRpc,
   };
 
   // Network input (derive macro and helpers)
-  #[cfg(not(target_arch = "wasm32"))]
+  #[cfg(all(feature = "network", not(target_arch = "wasm32")))]
   pub use crate::core::network::input::{
     InputBuffer, InputProcessor, NetworkInput, NetworkInputTrait, NetworkedInputHandler,
     SequencedInput,
   };
 
   // Network actions (local and networked execution)
-  #[cfg(not(target_arch = "wasm32"))]
+  #[cfg(all(feature = "network", not(target_arch = "wasm32")))]
   pub use crate::core::network::action::{
     ActionContext, ActionError, NetworkAction, SerializedAction, apply_received_action,
     execute_action, execute_action_broadcast, execute_action_server, try_execute_action,
   };
 
   // Client-side prediction
-  #[cfg(not(target_arch = "wasm32"))]
+  #[cfg(all(feature = "network", not(target_arch = "wasm32")))]
   pub use crate::core::network::prediction::{
     Predicted, PredictionHelper, ServerPositionUpdate, UpdateResult,
   };

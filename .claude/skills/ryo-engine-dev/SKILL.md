@@ -2,7 +2,7 @@
 name: ryo-engine-dev
 description: Working on the Ryo2D engine - the frame's phases, module map, resources, public API, crates, the dev_tools build condition, logging in engine code, profiling scopes and testing (the build without tools included).
 metadata:
-  version: 2.16.0
+  version: 2.17.0
 ---
 
 # Ryo2D Engine Developer
@@ -159,7 +159,7 @@ Engine::frame
 | `console/` | Developer console and commands (a dev tool but `Command`, `CommandSpec` and `ConsoleScope`); `src/core/console/AGENTS.md` |
 | `capture/` | Frame capture to PNG (`RYO_CAPTURE_*`) |
 | `testing/` | `HeadlessEngine` (pad, wheel, trackpad and UI-focus helpers, its in-memory saves), `UiHarness` (UI frames without a GPU), `shared_gpu`, `MemorySaves` |
-| `network/` | Client/server, replication, RPC (`ryo-network`) |
+| `network/` | Client/server, replication, RPC (`ryo-network`); the `network` feature, native only |
 | `windows/` | Dev tool windows (profiler, logger; native dev tools); they draw `CpuText` (JetBrains Mono through the text module), with no hand-made font; `src/core/windows/AGENTS.md` |
 | `logging/` | The log: the engine's `log::Log`, levels per target (`RYO_LOG`), stderr, the browser console, the log file and panic hook, the ring the dev tools read, `capture_log` for tests, the prelude's macros; `src/core/logging/AGENTS.md` |
 | `window.rs`, `cursor.rs` | Window modes and requests, cursor requests |
@@ -171,7 +171,7 @@ Engine::frame
 |------|------|
 | `src/lib.rs` | The prelude is the public surface; games use only `ryo2d::prelude::*` (plus `ryo2d::testing`) |
 | `crates/ryo2d-cli` | The `ryo2d` command (binary `ryo2d`); depends on `ryo2d`, so games never compile it |
-| `crates/ryo2d-derive` | `#[derive(NetworkInput)]`, re-exported by `ryo2d` |
+| `crates/ryo2d-derive` | `#[derive(NetworkInput)]`, re-exported by `ryo2d` with the `network` feature |
 | `crates/ryo2d-procgen`, `crates/ryo2d-inventory` | Optional crates on top of `ryo2d`, each with its own prelude and AGENTS.md |
 | `attic/` | Parked code outside the workspace, not compiled (the raycaster and its demo) |
 | `examples/demo-kit`, `examples/demos/*`, `examples/games/*` | The demo shell, feature demos, sample games |
@@ -203,15 +203,16 @@ See `ryo-ecs-internals` and `src/core/systems/AGENTS.md`. In short: derive `Comp
 
 | Layer | Where | Run |
 |-------|-------|-----|
-| Unit | beside the code (`#[cfg(test)]`) | `cargo test --lib` |
-| Integration | `tests/integration/` (target `integration`) | `cargo test --test integration` |
-| End-to-end, GPU | `tests/e2e/` with `HeadlessEngine` (target `e2e`) | `cargo test --test e2e`, `./dev.sh test:e2e` |
+| Unit | beside the code (`#[cfg(test)]`) | `cargo test --lib --features network` |
+| Integration | `tests/integration/` (target `integration`) | `cargo test --test integration --features network` |
+| End-to-end, GPU | `tests/e2e/` with `HeadlessEngine` (target `e2e`) | `cargo test --test e2e --features network`, `./dev.sh test:e2e` |
 | Demo tour | every page of every demo, headless | `./dev.sh demos:tour [demo...]` → `target/demo-tour/<demo>/page-N.png` |
 | Benchmarks | `benches/` (criterion): `foundation`, `physics`, `text` (the HUD frame, GPU), `ui` (guards: a 200-widget settings screen within 5% of 48.5 µs, its node version unchanged under 15 µs and with its focus moving every frame under 18 µs, a 2,000-node static tree under 100 µs, a 10,000-row virtual list under 50 µs and within 10% of the same at 100 rows, and a 10,000-row node list within the larger of 10% or 10 µs of the closure one; reported: an embedded node tree, the node cache's dirty check, a 1,000-row list, an empty frame; no GPU; `src/core/ui/AGENTS.md`, Benchmarks), `ui_render`, `assets` (a scene's start with `load_now` and with `load`, and a guard on the frame time of large hot reloads), `audio` (guards on 64 voices' main-thread time, 256 virtual loops ranked against 64 heard, `play`, a streamed `play` and reload landings, in an audio world; 1,024 virtual loops printed beside them), `tilemap` (GPU: guards on a static 1024 x 1024 map's frame, a one-tile edit's chunk, loop and occluder rebuilds, and a 256 x 256 map's load and landing; the record is `docs/backlog/tilemap.md`) | `cargo bench --bench ui` |
 
 - Rendering regressions: write the failing pixel assertion in `tests/e2e/` first (see `src/core/testing/AGENTS.md`).
 - UI behaviour: unit tests drive frames with `ui::test_util::UiDriver` (a `UiHarness` plus keys, pad buttons, held directions and scenes); games use the public `ryo2d::testing::UiHarness`.
 - Node tree caching: the on/off oracle (`src/core/ui/nodes/oracle_tests.rs`) is the test of record. A change to what a node's build reads or does needs a scenario there that fails without it (`src/core/ui/AGENTS.md`, Cached node trees).
+- The engine alone builds without networking (the `network` feature): `--features network` runs its tests too, as the `./dev.sh test:*` commands do. A workspace command needs nothing, as the networking demo and `leap-king` turn it on.
 - `cargo test` takes one name filter; several go after `--`: `cargo test --lib -- core::scene core::audio`.
 - Verify a rendering change from captures, not guesses: `RYO_CAPTURE_FRAMES=<n> RYO_CAPTURE_EXIT=1 RYO_CAPTURE_DIR=<abs dir>`, plus `RYO_HEADLESS=1` (no window) and `RYO_INPUT="60:Digit2 120:ArrowRight"` to reach pages behind keys (`ryo-cli`).
 

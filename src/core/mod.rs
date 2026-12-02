@@ -13,7 +13,7 @@ pub(crate) mod clipboard;
 pub mod cursor;
 pub mod input;
 pub(crate) mod input_script;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "network", not(target_arch = "wasm32")))]
 pub mod network;
 
 // Graphics & rendering
@@ -67,3 +67,49 @@ pub mod time;
 // Engine orchestration
 pub mod engine;
 pub mod scene;
+
+#[cfg(test)]
+mod tests {
+  /// One `cfg` switches networking off because nothing else in the engine names it
+  #[test]
+  fn networking_is_named_only_in_its_module_the_module_list_and_the_prelude() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let allowed = [root.join("core/mod.rs"), root.join("lib.rs")];
+    let names = [
+      "core::network",
+      "renet::",
+      "renet_netcode",
+      "matchbox_socket",
+    ];
+    let mut offenders = Vec::new();
+    let mut stack = vec![root.clone()];
+    let mut scanned = 0;
+    while let Some(dir) = stack.pop() {
+      for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+          if path != root.join("core/network") {
+            stack.push(path);
+          }
+        } else if path.extension().is_some_and(|e| e == "rs") && !allowed.contains(&path) {
+          scanned += 1;
+          let source = std::fs::read_to_string(&path).unwrap();
+          for (number, line) in source.lines().enumerate() {
+            let code = line.trim_start();
+            if !code.starts_with("//") && names.iter().any(|name| code.contains(name)) {
+              offenders.push(format!("{}:{}", path.display(), number + 1));
+            }
+          }
+        }
+      }
+    }
+    assert!(
+      scanned > 20,
+      "scanned only {scanned} files; is the root right?"
+    );
+    assert!(
+      offenders.is_empty(),
+      "networking named outside its module: {offenders:#?}"
+    );
+  }
+}

@@ -27,6 +27,7 @@ mod capture_readback;
 #[path = "e2e/headless_engine.rs"]
 mod headless_engine;
 
+#[cfg(feature = "network")]
 #[path = "e2e/network.rs"]
 mod network;
 

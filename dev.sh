@@ -499,6 +499,8 @@ case "$COMMAND" in
         ;;
     lint)
         cargo clippy --workspace --all-targets
+        # The engine alone, so without networking: the web has none, and the
+        # release line is the build without tools
         cargo clippy -p ryo2d --lib --target wasm32-unknown-unknown
         cargo clippy -p ryo2d --lib --release
         cargo clippy -p console-demo --release
@@ -509,15 +511,15 @@ case "$COMMAND" in
         ;;
     test:unit)
         echo -e "${CYAN}Running unit tests only...${NC}"
-        cargo test --lib
+        cargo test --lib --features network
         ;;
     test:integration)
         echo -e "${CYAN}Running integration tests only...${NC}"
-        cargo test --test integration
+        cargo test --test integration --features network
         ;;
     test:e2e)
         echo -e "${CYAN}Running e2e tests...${NC}"
-        cargo test --test e2e
+        cargo test --test e2e --features network
         ;;
     test:all)
         echo -e "${CYAN}Running every test in the workspace, then the release build without tools...${NC}"
@@ -542,7 +544,7 @@ case "$COMMAND" in
             echo ""
         fi
 
-        cargo llvm-cov --lib --html --output-dir target/llvm-cov/unit --open
+        cargo llvm-cov --lib --features network --html --output-dir target/llvm-cov/unit --open
 
         if [[ $? -eq 0 ]]; then
             echo ""
@@ -561,7 +563,7 @@ case "$COMMAND" in
             echo ""
         fi
 
-        cargo llvm-cov --test integration --html --output-dir target/llvm-cov/integration --open
+        cargo llvm-cov --test integration --features network --html --output-dir target/llvm-cov/integration --open
 
         if [[ $? -eq 0 ]]; then
             echo ""
@@ -580,7 +582,7 @@ case "$COMMAND" in
             echo ""
         fi
 
-        cargo llvm-cov --lib --test integration --html --output-dir target/llvm-cov/all --open
+        cargo llvm-cov --lib --test integration --features network --html --output-dir target/llvm-cov/all --open
 
         if [[ $? -eq 0 ]]; then
             echo ""
@@ -597,7 +599,7 @@ case "$COMMAND" in
         fi
 
         echo -e "${CYAN}Starting watch mode...${NC}"
-        cargo watch -x check -x test
+        cargo watch -x check -x "test --features network"
         ;;
     help)
         echo ""

@@ -8,7 +8,7 @@ The big picture: how a frame runs, where state lives and what each part of the e
 |------|------|
 | `src/core/` | The engine (the `ryo2d` crate); the prelude in `src/lib.rs` is its public surface |
 | `crates/ryo2d-cli/` | The `ryo2d` command, its own crate on top of the engine |
-| `crates/ryo2d-derive` | `#[derive(NetworkInput)]`, re-exported by the core |
+| `crates/ryo2d-derive` | `#[derive(NetworkInput)]`, re-exported by the core with the `network` feature |
 | `crates/ryo2d-procgen`, `crates/ryo2d-inventory` | Optional crates on top of `ryo2d`; a game adds them and imports their own preludes |
 | `examples/` | `demo-kit` (the demo shell), `demos/*` (one feature each), `games/*` |
 | `tests/integration`, `tests/e2e` | Integration tests and headless GPU end-to-end tests |
@@ -486,7 +486,7 @@ a camera at the centre of its view       (0,0) at the top-left
 
 ## Networking
 
-Client-server multiplayer with listen-server support. See [the network architecture](./network.md).
+Client-server multiplayer with listen-server support, the cargo feature `network` (off by default; native only). See [the network architecture](./network.md).
 
 - **Transport:** UDP via renet (unreliable, reliable ordered, reliable unordered channels); WebRTC through matchbox with the `matchbox` feature.
 - **Servers:** `NetworkServer` (dedicated), `ListenServer` (player-hosted).
@@ -537,7 +537,7 @@ Client-server multiplayer with listen-server support. See [the network architect
 | `kira` | Audio: the mixer, tracks, effects, the device (through cpal) and the mock backend |
 | `symphonia` | Decoding streamed clips (the engine's own kira decoder, `src/core/audio/stream.rs`; kira's version and formats) |
 | `gilrs` | Gamepads |
-| `renet` | Networking transport |
+| `renet` | Networking transport (the `network` feature) |
 | `puffin` | Profiling (optional) |
 | `parley`, `swash`, `fdsm` | Text layout, glyph rasterization and MSDF generation (named only in `src/core/text/`) |
 | `taffy` | UI layout: flexbox and grid (named only in `src/core/ui/layout/`) |

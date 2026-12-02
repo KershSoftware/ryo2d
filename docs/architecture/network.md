@@ -4,6 +4,8 @@
 
 Ryo2D provides a **client-server networking system** designed for casual co-op games. The architecture prioritizes simplicity and ease of use while providing the building blocks for responsive multiplayer.
 
+Networking is the cargo feature `network`, off by default: a game turns it on with `ryo2d = { .., features = ["network"] }`, and the `matchbox` feature (WebRTC) turns it on too. It is native only and is not built for the web. Without the feature `renet` and `renet_netcode` are not built and the prelude has no networking names.
+
 **Key Design Decisions:**
 - Host-authoritative model (server owns truth)
 - Listen Server support (player hosts while playing)
@@ -81,7 +83,7 @@ Built on [renet](https://github.com/lucaspoffo/renet), a reliable UDP networking
 
 ### WebRTC Transport (Optional)
 
-Enabled with the `matchbox` feature flag. Uses a **locally patched** [matchbox_socket](https://github.com/johanhelsing/matchbox) (`patches/matchbox_socket/`) for WebRTC.
+Enabled with the `matchbox` feature flag, which turns on `network` too. Uses a **locally patched** [matchbox_socket](https://github.com/johanhelsing/matchbox) (`patches/matchbox_socket/`) for WebRTC.
 
 - **STUN** - NAT hole punching for peer-to-peer connections
 - **TURN** - Relay fallback for symmetric NAT environments

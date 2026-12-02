@@ -453,6 +453,8 @@ switch ($ExampleName.ToLower()) {
     "lint" {
         cargo clippy --workspace --all-targets
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        # The engine alone, so without networking: the web has none, and the
+        # release line is the build without tools
         cargo clippy -p ryo2d --lib --target wasm32-unknown-unknown
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         cargo clippy -p ryo2d --lib --release
@@ -465,15 +467,15 @@ switch ($ExampleName.ToLower()) {
     }
     "test:unit" {
         Write-Host "Running unit tests only..." -ForegroundColor Cyan
-        cargo test --lib
+        cargo test --lib --features network
     }
     "test:integration" {
         Write-Host "Running integration tests only..." -ForegroundColor Cyan
-        cargo test --test integration
+        cargo test --test integration --features network
     }
     "test:e2e" {
         Write-Host "Running e2e tests..." -ForegroundColor Cyan
-        cargo test --test e2e
+        cargo test --test e2e --features network
     }
     "test:all" {
         Write-Host "Running every test in the workspace, then the release build without tools..." -ForegroundColor Cyan
@@ -502,7 +504,7 @@ switch ($ExampleName.ToLower()) {
             Write-Host ""
         }
 
-        cargo llvm-cov --lib --html --output-dir target/llvm-cov/unit --open
+        cargo llvm-cov --lib --features network --html --output-dir target/llvm-cov/unit --open
 
         if ($LASTEXITCODE -eq 0) {
             Write-Host ""
@@ -522,7 +524,7 @@ switch ($ExampleName.ToLower()) {
             Write-Host ""
         }
 
-        cargo llvm-cov --test integration --html --output-dir target/llvm-cov/integration --open
+        cargo llvm-cov --test integration --features network --html --output-dir target/llvm-cov/integration --open
 
         if ($LASTEXITCODE -eq 0) {
             Write-Host ""
@@ -542,7 +544,7 @@ switch ($ExampleName.ToLower()) {
             Write-Host ""
         }
 
-        cargo llvm-cov --lib --test integration --html --output-dir target/llvm-cov/all --open
+        cargo llvm-cov --lib --test integration --features network --html --output-dir target/llvm-cov/all --open
 
         if ($LASTEXITCODE -eq 0) {
             Write-Host ""

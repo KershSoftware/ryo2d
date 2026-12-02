@@ -73,8 +73,9 @@ arboard = "3.6.1"
 dirs = "6"
 notify = "7"
 pollster = "0.4"
-renet = "2.0"
-renet_netcode = "2.0"
+# Networking (the `network` feature)
+renet = { version = "2.0", optional = true }
+renet_netcode = { version = "2.0", optional = true }
 # The streamed clips' decoder (src/core/audio/stream.rs). kira's own version,
 # with the same formats kira enables, so nothing more is built
 symphonia = { version = "0.6.1", default-features = false, features = ["wav", "pcm", "ogg", "vorbis", "mp3", "flac"] }
@@ -111,7 +112,11 @@ default-fonts = []
 # always have them. The log itself, its file included, is in every build
 dev-tools = []
 profiler = ["puffin", "dev-tools"]
-matchbox = ["matchbox_socket"]
+# Networking: client-server transport, replication, RPCs and prediction
+# (src/core/network/). Native only: the web build has none
+network = ["dep:renet", "dep:renet_netcode"]
+# The WebRTC transport for NAT traversal, on top of networking
+matchbox = ["network", "matchbox_socket"]
 
 [dev-dependencies]
 tempfile = "3"

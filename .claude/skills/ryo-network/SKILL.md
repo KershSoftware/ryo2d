@@ -2,7 +2,7 @@
 name: ryo-network
 description: Multiplayer networking with Ryo2D - client-server, replication, RPCs.
 metadata:
-  version: 1.0.1
+  version: 1.1.0
 ---
 
 # Ryo2D Networking
@@ -10,6 +10,17 @@ metadata:
 You help users build multiplayer games using Ryo2D's networking system. You understand client-server architecture, state replication, and RPC patterns.
 
 **For complete API signatures, see the `ryo-api` skill.**
+
+## Turning Networking On
+
+Networking is the cargo feature `network`, off by default. Without it none of the names below are in the prelude:
+
+```toml
+[dependencies]
+ryo2d = { path = "../ryo2d", features = ["network"] }
+```
+
+The `matchbox` feature (the WebRTC transport) turns `network` on too. Networking is native only: it is not built for the web, with or without the feature.
 
 ## Architecture Overview
 
@@ -453,7 +464,7 @@ let client = NetworkClient::connect(config)?;
 ### WebRTC (Internet - requires `matchbox` feature)
 
 ```rust,ignore
-// Enable in Cargo.toml: ryo2d = { features = ["matchbox"] }
+// Enable in Cargo.toml: ryo2d = { features = ["matchbox"] } (it turns on `network` too)
 
 // Server
 let config = NetworkServerConfig {

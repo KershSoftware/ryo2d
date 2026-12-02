@@ -34,7 +34,7 @@ Suggested sources for game assets:
 |------|------|
 | `src/` | The `ryo2d` crate: `src/core/` is the engine, `src/lib.rs` the prelude (the public surface) |
 | `crates/ryo2d-cli` | The `ryo2d` command (package `ryo2d-cli`, binary `ryo2d`): depends on `ryo2d`, so games never compile it. Install with `./install.sh` or `./install.ps1` (which also install the engine source games point at), or `cargo install --path crates/ryo2d-cli` for the command alone; from a checkout `cargo run -p ryo2d-cli -- <command>` |
-| `crates/ryo2d-derive` | The `#[derive(NetworkInput)]` macro, re-exported by `ryo2d` |
+| `crates/ryo2d-derive` | The `#[derive(NetworkInput)]` macro, re-exported by `ryo2d` with the `network` feature |
 | `crates/ryo2d-procgen` | Optional procedural generation; games add the crate and `use ryo2d_procgen::prelude::*` |
 | `crates/ryo2d-inventory` | Optional items, inventories, equipment and loot; `use ryo2d_inventory::prelude::*` |
 | `examples/demo-kit`, `examples/demos/*`, `examples/games/*` | The demo shell, feature demos and sample games (workspace members) |
