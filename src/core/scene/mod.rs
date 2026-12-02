@@ -242,8 +242,8 @@ pub enum SlideDirection {
 
 /// Actions a scene can return to control scene flow.
 ///
-/// Return these from `update()` or `ui()` to tell the [`SceneManager`] what to
-/// do next.
+/// Return these from `update()` or `ui()` to tell the engine's scene stack
+/// what to do next.
 ///
 /// # Transitions
 ///

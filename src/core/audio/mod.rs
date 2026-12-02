@@ -31,11 +31,10 @@ pub(crate) use engine::Meter;
 pub(crate) use engine::{HEADLESS_SEED, register_scene_scope, stop_scene_music, unlock};
 #[cfg(test)]
 pub(crate) use engine::{in_scene, release_scene};
-#[doc(hidden)]
+// For `ryo2d::testing`, which the web has not
+#[cfg(not(target_arch = "wasm32"))]
 pub use log::{AudioLogEntry, AudioLogKind};
 pub(crate) use mix::OPEN_HZ;
-#[doc(hidden)]
-pub use mixer::BusReport;
 pub use mixer::{
   BusDef, DistortionKind, DuckDef, EffectDef, EqKind, FocusLoss, MIXER_PATH, Mixer, SnapshotBus,
   SnapshotDef,

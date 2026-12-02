@@ -317,11 +317,6 @@ impl DevWindowRenderer {
     self.modifiers
   }
 
-  /// Get mutable access to the pixel buffer for drawing.
-  pub fn pixel_buffer_mut(&mut self) -> &mut [u8] {
-    &mut self.pixel_buffer
-  }
-
   /// Check if enough time has elapsed for a render (throttling).
   pub fn should_render(&self) -> bool {
     self.last_render_time.elapsed().as_millis() >= self.render_throttle_ms as u128
@@ -488,6 +483,7 @@ impl DevWindowRenderer {
   }
 
   /// Draw text with a dark shadow for better readability on colored backgrounds.
+  #[cfg(feature = "profiler")]
   pub fn draw_text_shadowed(&mut self, text: &str, x: i32, y: i32, color: [u8; 4]) {
     const SHADOW: [u8; 4] = [0, 0, 0, 200];
     self.draw_text(text, x + 1, y + 1, SHADOW);
@@ -495,6 +491,7 @@ impl DevWindowRenderer {
   }
 
   /// Draw a tooltip near a position.
+  #[cfg(feature = "profiler")]
   pub fn draw_tooltip(&mut self, text: &str, near_x: f32, near_y: f32) {
     let padding = 6;
     let width = self.measure_text(text) + padding * 2;

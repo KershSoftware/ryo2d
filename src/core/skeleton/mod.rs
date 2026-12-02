@@ -60,9 +60,9 @@ pub use component::{
   SpringConstraintOverride, TransformConstraintOverride,
 };
 pub use constraint::{
-  IkBend, IkConstraint, IkSetup, MAX_CONSTRAINTS, MAX_IK_BONES, SkeletonConstraint,
-  SkeletonConstraintId, SpringConstraint, SpringConstraintSetup, SpringConstraintValues,
-  TransformConstraint, TransformConstraintMix, TransformConstraintOffset, TransformConstraintSetup,
+  IkBend, IkConstraint, IkSetup, MAX_CONSTRAINTS, SkeletonConstraint, SkeletonConstraintId,
+  SpringConstraint, SpringConstraintSetup, SpringConstraintValues, TransformConstraint,
+  TransformConstraintMix, TransformConstraintOffset, TransformConstraintSetup,
 };
 pub use curve::SkeletonCurve;
 pub use data::{

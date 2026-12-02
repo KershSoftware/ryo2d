@@ -32,7 +32,7 @@ Suggested sources for game assets:
 
 | Path | What |
 |------|------|
-| `src/` | The `ryo2d` crate: `src/core/` is the engine, `src/lib.rs` the prelude (the public surface) |
+| `src/` | The `ryo2d` crate: `src/core/` is the engine (private), `src/lib.rs` its roots, the public surface: `prelude`, `testing`, `logging`, the macros, and the hidden `tooling` for the CLI, tests and benches |
 | `crates/ryo2d-cli` | The `ryo2d` command (package `ryo2d-cli`, binary `ryo2d`): depends on `ryo2d`, so games never compile it. Install with `./install.sh` or `./install.ps1` (which also install the engine source games point at), or `cargo install --path crates/ryo2d-cli` for the command alone; from a checkout `cargo run -p ryo2d-cli -- <command>` |
 | `crates/ryo2d-derive` | The `#[derive(NetworkInput)]` macro, re-exported by `ryo2d` with the `network` feature |
 | `crates/ryo2d-procgen` | Optional procedural generation; games add the crate and `use ryo2d_procgen::prelude::*` |

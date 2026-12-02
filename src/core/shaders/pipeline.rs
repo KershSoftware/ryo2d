@@ -733,26 +733,10 @@ impl PostProcessPipeline {
     self.bloom_view_b = bloom_scratch(device, self.bloom_size, self.format, "Bloom Scratch B");
   }
 
-  /// Apply a chain of effects to the source in texture A.
-  ///
-  /// The source must already be copied to texture A before calling this.
-  /// Returns which buffer contains the final result.
-  pub fn apply_effects(
-    &mut self,
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    encoder: &mut wgpu::CommandEncoder,
-    effects: &[(&PostProcessEffect, f32)], // (effect, time)
-  ) -> OutputBuffer {
-    let custom = CustomChain {
-      effects: &[],
-      shaders: crate::core::ecs::no_shaders(),
-    };
-    self.apply_chain(device, queue, encoder, effects, custom, 0.0)
-  }
-
-  /// [`apply_effects`](Self::apply_effects), then the game's custom effects in
-  /// order. A custom effect whose shader is not loaded or failed to compile,
+  /// Apply a chain of effects to the source in texture A, then the game's
+  /// custom effects in order. The source must already be copied to texture A
+  /// before calling this; returns which buffer contains the final result.
+  /// A custom effect whose shader is not loaded or failed to compile,
   /// or whose pipeline isn't ready, is skipped and the image carries through.
   pub(crate) fn apply_chain(
     &mut self,
@@ -1515,19 +1499,9 @@ impl PostProcessPipeline {
     EffectPipeline { pipeline }
   }
 
-  /// Get texture A view (for copying source to)
-  pub fn texture_a_view(&self) -> &wgpu::TextureView {
-    &self.view_a
-  }
-
   /// Get texture A (for copying source to)
   pub fn texture_a(&self) -> &wgpu::Texture {
     &self.texture_a
-  }
-
-  /// Get texture B view (for lighting output)
-  pub fn texture_b_view(&self) -> &wgpu::TextureView {
-    &self.view_b
   }
 
   /// Get texture B (for lighting output)

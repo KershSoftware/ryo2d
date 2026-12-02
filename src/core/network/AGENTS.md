@@ -64,7 +64,6 @@ Both networked examples send move/jump input as an RPC (`LeapInputRpc`, `PlayerI
 
 1. **Collect clients before iterating** - `server.clients()` borrows the server
 2. **Protocol IDs must match** - Mismatched IDs cause silent connection failures
-3. **Use debug assertions** - `warn_if_not_dirty::<T>()` catches a missing `mark_dirty` (no-op in release)
-4. **Use the NetworkInput builder** - Required fields prevent missing-data bugs
-5. **Use NetworkAction for dual execution** - `execute_action_server` always applies on the server, ignoring `apply_locally()`
-6. **Use `Predicted` for client-side prediction** - Handles spawn tracking and reconciliation
+3. **Use the NetworkInput builder** - Required fields prevent missing-data bugs
+4. **Use NetworkAction for dual execution** - `execute_action_server` always applies on the server, ignoring `apply_locally()`
+5. **Use `Predicted` for client-side prediction** - Handles spawn tracking and reconciliation

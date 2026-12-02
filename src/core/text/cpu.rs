@@ -15,6 +15,8 @@ pub(crate) struct CpuText {
   font: FontId,
   px: f32,
   advance: i32,
+  // Only the profiler window's tooltips stack lines
+  #[cfg(any(test, feature = "profiler"))]
   line_height: i32,
   ascent: i32,
   raster: GlyphRasterizer,
@@ -39,12 +41,14 @@ impl CpuText {
       .advance_width(zero)
       .round() as i32;
     let ascent = metrics.ascent.round() as i32;
+    #[cfg(any(test, feature = "profiler"))]
     let line_height = ((metrics.ascent + metrics.descent).round() as i32).max(px.round() as i32);
     Some(CpuText {
       fonts,
       font,
       px,
       advance,
+      #[cfg(any(test, feature = "profiler"))]
       line_height,
       ascent,
       raster: GlyphRasterizer::new(),
@@ -59,6 +63,7 @@ impl CpuText {
   }
 
   /// Pixels between baselines of stacked lines
+  #[cfg(any(test, feature = "profiler"))]
   pub(crate) fn line_height(&self) -> i32 {
     self.line_height
   }

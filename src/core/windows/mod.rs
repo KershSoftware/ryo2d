@@ -75,6 +75,3 @@ pub mod profiler_window;
 // The logger window, and its reading of the log
 pub(crate) mod log_feed;
 pub mod logger_window;
-
-// Re-export common types for convenience
-pub use dev_window::{CHAR_HEIGHT, CHAR_WIDTH, DevWindowConfig, DevWindowRenderer, colors};

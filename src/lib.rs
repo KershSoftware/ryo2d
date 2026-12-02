@@ -46,8 +46,22 @@
 //! `update(ctx, dt)` each fixed step, `ui(ui, ctx)` once a frame and
 //! `render(gpu)` for batched GPU sprites. Scenes add their own systems with
 //! `ctx.add_systems`.
+//!
+//! ## What a game names
+//!
+//! A game reaches the engine through [`prelude`], [`testing`] (native builds),
+//! [`logging`], the log and profiler macros, [`project!`] and [`wgpu`]. The
+//! engine's modules are private, so their paths do not resolve:
+//!
+//! ```compile_fail,E0603
+//! use ryo2d::core::scene::Scene;
+//! ```
+//!
+//! ```compile_fail,E0432
+//! use ryo2d::ecs::World;
+//! ```
 
-pub mod core;
+mod core;
 
 /// What the `ryo2d` command and other tools need from the engine's insides.
 /// For tools, not for games, and with no promise of stability.
@@ -77,7 +91,6 @@ pub mod tooling {
   pub use crate::core::tilemap::padded::{PaddedSize, PaddedTilesets, padded_sizes};
 }
 
-pub use core::ecs;
 pub use core::logging;
 #[cfg(not(target_arch = "wasm32"))]
 pub use core::testing;
@@ -94,8 +107,8 @@ pub use puffin;
 /// use these (`ryo2d::wgpu`), so a game needs no `wgpu` dependency of its own.
 pub use wgpu;
 
-/// The crate behind `ryo2d::ecs`, re-exported under its own name only so the
-/// derive macros in the prelude resolve from a game crate. Never name it.
+/// The ECS crate behind the prelude, re-exported under its own name only so
+/// the derive macros in the prelude resolve from a game crate. Never name it.
 #[doc(hidden)]
 pub use bevy_ecs;
 

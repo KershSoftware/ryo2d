@@ -124,18 +124,6 @@ pub struct CustomCursorData {
   pub id: String,
 }
 
-/// Hotspot position presets for custom cursors.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum CursorHotspot {
-  /// Top-left corner (0, 0) - default for arrow cursors
-  #[default]
-  TopLeft,
-  /// Center of the cursor - good for crosshairs
-  Center,
-  /// Custom position
-  Custom(u16, u16),
-}
-
 /// Pending cursor changes to be applied to the window.
 #[derive(Resource, Debug, Default, Clone)]
 pub struct CursorRequest {

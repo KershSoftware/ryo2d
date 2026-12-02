@@ -1,6 +1,6 @@
 //! Ryo2D's ECS kernel: the entity-component types the engine is built on.
 //!
-//! Game code reaches these through `ryo2d::ecs` and the prelude. The crate
+//! Game code reaches these through the prelude. The crate
 //! that implements them is a dependency detail; nothing outside this file and
 //! `Cargo.toml` names it.
 

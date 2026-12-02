@@ -98,7 +98,7 @@ mod timing;
 
 pub use flags::DebugConfig;
 pub use overlays::{DebugStats, OverlayMode, SmoothedDebugStats, colors};
-pub use timing::{FrameCost, FrameTimings, SmoothedFrameTimings, time_block};
+pub use timing::{FrameCost, FrameTimings, SmoothedFrameTimings};
 
 pub(crate) use overlays::{
   OverlayFlags, overlay_label, overlay_shapes, overlay_stack_top, render_fps_counter,

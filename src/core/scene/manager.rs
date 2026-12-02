@@ -274,18 +274,6 @@ impl SceneManager {
     self.transition_state.is_some()
   }
 
-  /// The current transition's progress (0.0 to 1.0), or `None` without one.
-  pub fn transition_progress(&self) -> Option<f32> {
-    self.transition_state.as_ref().map(|state| {
-      let total = state.transition.duration();
-      if total.is_zero() {
-        1.0
-      } else {
-        (state.elapsed.as_secs_f32() / total.as_secs_f32()).min(1.0)
-      }
-    })
-  }
-
   /// The fade overlay's opacity (0.0 to 1.0); 0.0 without a fade.
   pub fn transition_overlay_alpha(&self) -> f32 {
     match &self.transition_state {
@@ -711,13 +699,9 @@ impl SceneManager {
   }
 
   /// Get the number of scenes on the stack.
+  #[cfg(test)]
   pub fn len(&self) -> usize {
     self.scenes.len()
-  }
-
-  /// The top scene, if any.
-  pub fn top(&self) -> Option<&dyn Scene> {
-    self.scenes.last().map(|slot| slot.scene.as_ref())
   }
 
   /// The top scene's identity, unique to each scene entered (a scene of the
@@ -726,34 +710,8 @@ impl SceneManager {
     self.scenes.last().map(|slot| slot.scope_id)
   }
 
-  /// The top scene, if any.
-  pub fn top_mut(&mut self) -> Option<&mut dyn Scene> {
-    self.scenes.last_mut().map(|slot| slot.scene.as_mut())
-  }
-
-  /// The stack for logs, bottom to top, the active scene starred:
-  /// `"[MenuScene] -> [GameplayScene] -> [PauseScene*]"`.
-  pub fn debug_stack(&self) -> String {
-    if self.scenes.is_empty() {
-      return String::from("(empty)");
-    }
-    let top = self.scenes.len() - 1;
-    self
-      .scenes
-      .iter()
-      .enumerate()
-      .map(|(i, slot)| {
-        if i == top {
-          format!("[{}*]", slot.scene.name())
-        } else {
-          format!("[{}]", slot.scene.name())
-        }
-      })
-      .collect::<Vec<_>>()
-      .join(" -> ")
-  }
-
   /// The names of all scenes in the stack (bottom to top).
+  #[cfg(test)]
   pub fn scene_names(&self) -> Vec<&str> {
     self.scenes.iter().map(|slot| slot.scene.name()).collect()
   }
@@ -3225,10 +3183,6 @@ mod tests {
     assert!(m.handle_action(SceneAction::SwitchWith(rec(&log, "b"), fade), &mut world));
     m.update_transition(0.02, &mut world);
     assert!(m.is_transitioning());
-    assert!(
-      m.transition_progress()
-        .is_some_and(|progress| progress < 1.0)
-    );
   }
 
   #[test]

@@ -334,7 +334,7 @@ impl ReplicationManager {
   /// Collect an update for every component the client hasn't acknowledged.
   ///
   /// Unbudgeted: [`broadcast_updates`](Self::broadcast_updates) caps each
-  /// batch at [`MAX_BATCH_BYTES`], this returns them all.
+  /// batch at `MAX_BATCH_BYTES`, this returns them all.
   pub fn collect_dirty_updates(
     &self,
     world: &World,
@@ -440,7 +440,7 @@ impl ReplicationManager {
   /// Changes are re-sent until acknowledged; the refresh is a safety net
   /// behind that, bounding how long a client can show a stale value. A
   /// refresh cycle is spread over broadcasts, one message of at most
-  /// [`MAX_REFRESH_BYTES`] each; changing the interval ends a running cycle.
+  /// `MAX_REFRESH_BYTES` each; changing the interval ends a running cycle.
   /// Default: `DEFAULT_REFRESH_INTERVAL` (300).
   pub fn set_refresh_interval(&mut self, interval: u64) {
     self.refresh_interval = interval;
@@ -720,7 +720,7 @@ mod tests {
   use std::collections::VecDeque;
 
   use super::*;
-  use crate::core::network::replication::AckMessage;
+  use crate::core::network::replication::messages::AckMessage;
 
   #[test]
   fn replication_manager_roles() {

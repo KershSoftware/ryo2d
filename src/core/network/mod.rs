@@ -159,7 +159,6 @@ use std::time::Duration;
 use renet::{ConnectionConfig, DefaultChannel, RenetClient, RenetServer, ServerEvent};
 
 pub mod action;
-pub mod debug;
 mod error;
 pub mod input;
 pub mod prediction;

@@ -340,6 +340,7 @@ impl SpriteGpuRenderer {
   /// uploading an id that is already cached does nothing, so upload each
   /// frame you draw it: textures neither uploaded nor drawn for 600 frames
   /// are dropped. Data that doesn't match `width`x`height` is ignored.
+  #[cfg(test)]
   pub fn upload_texture(
     &mut self,
     device: &wgpu::Device,
@@ -1100,13 +1101,6 @@ impl SpriteGpuRenderer {
       .image_texture(image)
       .is_some_and(|id| !self.registry.needs_upload(id))
   }
-
-  /// Clear the texture cache
-  pub fn clear_cache(&mut self) {
-    self.registry = TextureRegistry::new();
-    self.names.clear();
-    self.atlas.clear();
-  }
 }
 
 /// Atlas padding (texels on every side) of the effect in `params`: outline,
@@ -1181,14 +1175,6 @@ pub(crate) fn effective_shader<'a>(
   inline_shader: Option<&'a SpriteShader>,
 ) -> Option<&'a SpriteShader> {
   material.map(|m| &m.shader).or(inline_shader)
-}
-
-/// Get the shader effect from a Material or inline shader
-pub fn get_sprite_effect<'a>(
-  material: Option<&'a Material>,
-  inline_shader: Option<&'a SpriteShader>,
-) -> Option<&'a SpriteEffect> {
-  effective_shader(material, inline_shader).and_then(SpriteShader::as_builtin)
 }
 
 /// The WGSL shader for sprite rendering (loaded from external file)

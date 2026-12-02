@@ -102,4 +102,4 @@ pub use theme::{
 };
 
 // Re-export tween types
-pub use tween::{Ease, Lerp, TweenColor, TweenFloat, TweenRect, TweenVec2, UiTween, UiTweenLoop};
+pub use tween::{TweenColor, TweenFloat, TweenRect, TweenVec2, UiTween, UiTweenLoop};

@@ -32,7 +32,7 @@ There are two `PostProcessPipeline`s, one per format (`Rgba16Float` for `Hdr`, `
 
 Thresholds (bloom's, god rays', and the atmosphere's `god_rays_threshold`) are linear luminance (0.2126 R + 0.7152 G + 0.0722 B) where 1.0 is white, unbounded above. Light passes with a knee over the half threshold above the threshold, and is never clamped, so a bright source stays bright.
 
-**Critical:** `apply_effects()` returns an `OutputBuffer` that must identify whichever texture holds the final processed output, not the input to the last effect.
+**Critical:** `apply_chain()` returns an `OutputBuffer` that must identify whichever texture holds the final processed output, not the input to the last effect.
 
 ## EffectParams Layout
 

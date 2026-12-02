@@ -14,12 +14,11 @@ use std::path::PathBuf;
 
 use image::RgbaImage;
 
-pub use config::{AutoCaptureConfig, DEFAULT_CAPTURE_DIR};
+pub use config::AutoCaptureConfig;
 pub(crate) use config::{headless_pace_from_env, headless_run_from_env, start_log_for_script};
 pub use error::{CaptureError, CaptureResult};
 pub use readback::read_texture_rgba;
 pub use state::{CaptureReport, CaptureState};
-pub use writer::{default_file_name, write_png};
 
 /// A frame read back from the GPU, ready to be written.
 #[derive(Debug)]
@@ -30,7 +29,9 @@ pub struct CapturedFrame {
   pub path: PathBuf,
 }
 
-/// Where a manual capture should be written.
+/// Where a manual capture should be written. Only the developer tools (F12,
+/// the console) ask for one.
+#[cfg(any(dev_tools, test))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaptureTarget {
   /// `<capture dir>/frame-NNNNNN.png`

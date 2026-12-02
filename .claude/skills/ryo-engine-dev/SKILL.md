@@ -169,7 +169,7 @@ Engine::frame
 
 | Path | Rule |
 |------|------|
-| `src/lib.rs` | The prelude is the public surface; games use only `ryo2d::prelude::*` (plus `ryo2d::testing`) |
+| `src/lib.rs` | The crate's roots, the only public surface: games use `ryo2d::prelude::*`, `ryo2d::testing`, `ryo2d::logging` and the macros; the engine's modules are private, and the CLI, tests and benches reach what they need through the hidden `ryo2d::tooling` |
 | `crates/ryo2d-cli` | The `ryo2d` command (binary `ryo2d`); depends on `ryo2d`, so games never compile it |
 | `crates/ryo2d-derive` | `#[derive(NetworkInput)]`, re-exported by `ryo2d` with the `network` feature |
 | `crates/ryo2d-procgen`, `crates/ryo2d-inventory` | Optional crates on top of `ryo2d`, each with its own prelude and AGENTS.md |
@@ -181,7 +181,8 @@ Dependencies point toward the core: nothing in `src/` uses a crate in `crates/`,
 ## Public API
 
 - Export from the prelude what games spawn, query, implement or store: components, `Scene`, asset types and their loaders, builders, message types.
-- Engine code that keeps something built from an asset keys it by `AssetId` (and the store's version), never by a `Handle`: only handles keep assets alive, so a cache holding one keeps what the game let go. A new engine asset type is registered with its loader in `insert_registry` (`asset/mod.rs`). How to add one: `src/core/asset/AGENTS.md`. ECS items arrive through the `crate::core::ecs::*` glob, so anything `pub` in `ecs/mod.rs` is public.
+- Engine code that keeps something built from an asset keys it by `AssetId` (and the store's version), never by a `Handle`: only handles keep assets alive, so a cache holding one keeps what the game let go. A new engine asset type is registered with its loader in `insert_registry` (`asset/mod.rs`). How to add one: `src/core/asset/AGENTS.md`. ECS items arrive through the `crate::core::ecs::*` glob, so anything `pub` in `ecs/mod.rs` is in the prelude.
+- The engine's modules (`core`) are private: an item is public only when a root in `lib.rs` exports it. `ryo2d::tooling` holds what something outside `src/` names (the CLI, integration tests, benches) and nothing else. An item no root reaches is reported unused as a private one is: export it through `tooling` if something outside `src/` uses it, make it `#[cfg(test)]` if only unit tests of other things do, condition it on the feature or target whose build uses it, and delete it otherwise; never `allow` the warning. `src/core/AGENTS.md` (The public surface) has the rules and their tests.
 - Keep engine plumbing out: system functions, `SceneManager`, renderers, registration helpers.
 - Games never name `bevy_ecs`; it is re-exported (hidden) only so the derives resolve. New kernel types go through `ecs/kernel.rs`.
 - Rustdoc every public item; it is the API reference. The `ryo-api` skill mirrors the prelude.

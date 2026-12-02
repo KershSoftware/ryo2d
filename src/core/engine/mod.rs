@@ -926,7 +926,8 @@ impl Engine {
   /// failure found before then is returned; a later one is logged.
   ///
   /// With `RYO_HEADLESS=1` in a dev build this renders offscreen instead of
-  /// opening a window (see [`capture`](crate::core::capture)).
+  /// opening a window (frame capture's `RYO_CAPTURE_*` variables say which
+  /// frames it writes).
   pub fn run(mut self) -> EngineResult<()> {
     // A project that could not be used stops the run before it starts
     if self.run.exit_error.is_some() {

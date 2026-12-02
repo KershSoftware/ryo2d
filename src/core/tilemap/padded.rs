@@ -740,8 +740,8 @@ fn paint(data: &mut [u8], stride: u32, cell: PaddedCell, drawn: UVec2, from: &So
 }
 
 /// What a kept padding takes: its tileset's name, the padded image's bytes
-/// on the GPU ([`PaddedLayout::gpu_bytes`]) and its tiles' own
-/// ([`PaddedLayout::art_bytes`])
+/// on the GPU (`PaddedLayout::gpu_bytes`) and its tiles' own
+/// (`PaddedLayout::art_bytes`)
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PaddedSize {
   pub name: String,
@@ -812,7 +812,7 @@ static SERIALS: AtomicU64 = AtomicU64::new(1);
 /// landing frame. A tileset too big to pad draws nothing, and the log
 /// warns once for each version of it a map draws.
 ///
-/// Shared through the world ([`PaddedCache`]): a map's landing job pads the
+/// Shared through the world (`PaddedCache`): a map's landing job pads the
 /// tilesets the cache has no padding of yet, with their textures' levels,
 /// on its thread (`to_pad`, `ToPad::pad`), and its landing hands them over
 /// (`adopt`), so the landing frame only writes them. Padding again a

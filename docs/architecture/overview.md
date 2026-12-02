@@ -6,7 +6,7 @@ The big picture: how a frame runs, where state lives and what each part of the e
 
 | Path | What |
 |------|------|
-| `src/core/` | The engine (the `ryo2d` crate); the prelude in `src/lib.rs` is its public surface |
+| `src/core/` | The engine (the `ryo2d` crate), its modules private; the roots in `src/lib.rs` (`prelude`, `testing`, `logging` and the macros) are its public surface |
 | `crates/ryo2d-cli/` | The `ryo2d` command, its own crate on top of the engine |
 | `crates/ryo2d-derive` | `#[derive(NetworkInput)]`, re-exported by the core with the `network` feature |
 | `crates/ryo2d-procgen`, `crates/ryo2d-inventory` | Optional crates on top of `ryo2d`; a game adds them and imports their own preludes |
@@ -14,7 +14,7 @@ The big picture: how a frame runs, where state lives and what each part of the e
 | `tests/integration`, `tests/e2e` | Integration tests and headless GPU end-to-end tests |
 | `attic/` | Parked code outside the build: the raycaster and its demo, to return as `crates/ryo2d-raycast` on the render pipeline |
 
-Dependencies point toward the core: the optional crates and the `ryo2d` command (`crates/ryo2d-cli`) depend on `ryo2d`, never the reverse. The command reaches the engine's internals only through the doc-hidden `ryo2d::tooling` module.
+Dependencies point toward the core: the optional crates and the `ryo2d` command (`crates/ryo2d-cli`) depend on `ryo2d`, never the reverse. The command, the engine's integration tests and its benches reach the engine's internals only through the doc-hidden `ryo2d::tooling` module.
 
 ## Engine, World and Resources
 
@@ -30,7 +30,7 @@ main.rs
 
 A run ends in a quit or in a failure, and `run` returns which. The first failure of the run is kept and logged once, with its causes, at error level, and `run` returns it as an `EngineError` whose `Debug` prints that same report, so `fn main() -> EngineResult<()> { ...build().run() }` shows the chain and exits non-zero with no code of the game's own. A later failure is logged as a warning. What ends a run in failure: a window that cannot be created, a GPU that is lost or reports a fault, an event loop that fails, and a project file that cannot be read. A `Ryo.toml` (or the copy compiled in with `ryo2d::project!()`) that cannot be read or parsed is held by `build()`, which cannot fail, and `run` returns it before it opens anything; the engine meanwhile writes nothing to disk. A working folder that cannot be read is not a failure: the engine carries on with no project file. On the web `run` returns as it hands the loop to the browser, so only a failure from before that is returned, and later ones are logged.
 
-The world is Ryo2D's ECS: `bevy_ecs` 0.20, exposed through `ryo2d::ecs` and the prelude (`World`, `Entity`, `Query`, `Commands`, `Resource`, `Message`, ...). Game code never names the crate. Engine state that scenes and systems share is a resource; what cannot or need not be shared stays with the engine.
+The world is Ryo2D's ECS: `bevy_ecs` 0.20, exposed through the prelude (`World`, `Entity`, `Query`, `Commands`, `Resource`, `Message`, ...). Game code never names the crate. Engine state that scenes and systems share is a resource; what cannot or need not be shared stays with the engine.
 
 | Resources (in the world) | Engine-owned |
 |---|---|

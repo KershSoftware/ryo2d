@@ -1,6 +1,6 @@
 //! Ryo2D's ECS: the kernel types plus the engine's own components.
 //!
-//! Everything a game needs is exported here (and from the prelude):
+//! Everything a game needs is exported here, and through it from the prelude:
 //! `World`, `Entity`, `Query`, `Commands`, the derives, `Transform` and
 //! `GlobalTransform`, and the engine's components. The engine's own systems
 //! stay in their modules (`propagate::propagate_transforms`,

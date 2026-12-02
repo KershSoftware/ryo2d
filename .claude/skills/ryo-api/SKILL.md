@@ -21,7 +21,7 @@ Contents: [ECS kernel](#ecs-kernel) · [Transform and hierarchy](#transform-and-
 
 ## ECS kernel
 
-Ryo2D's ECS (`ryo2d::ecs`, all in the prelude) is a curated set of kernel types. Write them as Ryo2D types; never name the crate behind them.
+Ryo2D's ECS (all in the prelude) is a curated set of kernel types. Write them as Ryo2D types; never name the crate behind them.
 
 | Name | Use |
 |------|-----|

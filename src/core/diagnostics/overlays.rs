@@ -31,6 +31,7 @@ impl OverlayMode {
   /// Cycle to the next overlay mode.
   ///
   /// Off → FpsOnly → FrameTiming → FullStats → Off
+  #[cfg(any(dev_tools, test))]
   pub fn next(self) -> Self {
     match self {
       OverlayMode::Off => OverlayMode::FpsOnly,
@@ -46,6 +47,7 @@ impl OverlayMode {
   ///
   /// Note: show_fps is false when show_frame_timing is true because
   /// the frame timing overlay already displays FPS in its total line.
+  #[cfg(any(dev_tools, test))]
   pub fn to_flags(self) -> (bool, bool, bool) {
     match self {
       OverlayMode::Off => (false, false, false),
@@ -152,8 +154,6 @@ pub mod colors {
   pub const VELOCITY: [u8; 4] = [0x00, 0xff, 0xff, 0xff];
   /// Yellow for origin crosshairs
   pub const ORIGIN: [u8; 4] = [0xff, 0xff, 0x00, 0xff];
-  /// Red for error indicators
-  pub const ERROR: [u8; 4] = [0xff, 0x00, 0x00, 0xff];
   /// Amber for a skeleton's bones
   pub const BONE: [u8; 4] = [0xff, 0xc0, 0x20, 0xff];
   /// White for a skeleton's joints (its bones' origins)

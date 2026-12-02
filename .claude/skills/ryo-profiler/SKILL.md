@@ -56,7 +56,7 @@ fn ui(&mut self, ui: &mut UiContext, ctx: &mut SceneContext) -> SceneAction {
 - The values are smoothed over about 50 frames (a plain mean until then), so a change shows within a second at 60 fps; `frames()` counts the frames measured, and `fps()` is 0 until the second frame.
 - Compare a feature on and off on the same machine to see what it costs: the tilemap demo's Big map page shows the map's cost this way, the frame with the map against the frame without it, with the rest of the total (total less update, render and present) as "other".
 - `update_ms()` is the UI pass and the fixed steps alone; the asset pump, map spawning and transform propagation are in `total_ms()` only.
-- The engine smooths a raw measurement of each frame, its update, physics, render, present, wait and total times; `wait` is the time spent waiting for the window's next image, which `present` and `total` leave out.
+- The engine smooths a raw measurement of each frame, its update, render, present, wait and total times; `wait` is the time spent waiting for the window's next image, which `present` and `total` leave out.
 
 ## Instrumenting Code
 

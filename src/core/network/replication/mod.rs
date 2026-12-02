@@ -65,11 +65,11 @@ mod types;
 // Re-export public types
 pub use builder::NetworkEntityBuilder;
 pub use component::{ComponentRegistry, ComponentTypeId, Replicated, SerializedComponent};
-pub use dirty::{DirtyTracker, MAX_IN_FLIGHT_BATCHES, PendingComponent};
-pub use manager::{MAX_BATCH_BYTES, MAX_REFRESH_BYTES, ReplicationManager};
+pub use dirty::DirtyTracker;
+pub use manager::ReplicationManager;
 pub use messages::{
-  AckMessage, ComponentBatchMessage, ComponentUpdateMessage, DespawnEntityMessage,
-  FullStateSyncMessage, ReplicationMessage, SpawnEntityMessage,
+  ComponentBatchMessage, ComponentUpdateMessage, DespawnEntityMessage, FullStateSyncMessage,
+  ReplicationMessage, SpawnEntityMessage,
 };
 pub use networked_value::NetworkedValue;
 pub use types::{Authority, NetworkEntity, NetworkId};

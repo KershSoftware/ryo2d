@@ -55,15 +55,10 @@ mod manager;
 mod pipeline;
 pub(crate) mod scope;
 
-pub use effects::{EffectParams, EffectStage, GodRaysParams, PostProcessEffect};
+pub use effects::{EffectStage, PostProcessEffect};
 pub use manager::{EffectError, EffectsManager};
 pub(crate) use pipeline::CustomChain;
 pub use pipeline::{OutputBuffer, PostProcessPipeline};
-
-/// Embed core shaders at compile time
-pub mod core_shaders {
-  pub const FULLSCREEN_QUAD: &str = super::compose::COMPOSITE;
-}
 
 /// Embed post-process shaders at compile time
 pub mod post_process_shaders {

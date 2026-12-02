@@ -9,6 +9,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+#[cfg(not(target_arch = "wasm32"))]
 use image::RgbaImage;
 
 /// Default background color for the game framebuffer.
@@ -54,12 +55,13 @@ enum PresentTarget {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
   },
-  Offscreen {
-    texture: wgpu::Texture,
-  },
+  // Only the headless engine draws offscreen, which the web has not
+  #[cfg(not(target_arch = "wasm32"))]
+  Offscreen { texture: wgpu::Texture },
 }
 
 /// The texture an offscreen renderer presents into, read back by `read_frame`
+#[cfg(not(target_arch = "wasm32"))]
 fn offscreen_target(
   device: &wgpu::Device,
   width: u32,
@@ -113,6 +115,7 @@ impl PresentTarget {
           (SurfaceAction::Fatal, _) => Err(FrameError::Fatal(GpuError::Surface)),
         }
       }
+      #[cfg(not(target_arch = "wasm32"))]
       PresentTarget::Offscreen { texture } => Ok((
         None,
         texture.create_view(&wgpu::TextureViewDescriptor::default()),
@@ -124,6 +127,7 @@ impl PresentTarget {
   fn format(&self) -> wgpu::TextureFormat {
     match self {
       PresentTarget::Surface { config, .. } => config.format,
+      #[cfg(not(target_arch = "wasm32"))]
       PresentTarget::Offscreen { texture } => texture.format(),
     }
   }
@@ -131,6 +135,7 @@ impl PresentTarget {
 
 /// Construction inputs that differ between window and offscreen renderers.
 struct RendererParts {
+  #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
   instance: Option<wgpu::Instance>,
   adapter: Option<wgpu::Adapter>,
   device: Arc<wgpu::Device>,
@@ -160,6 +165,7 @@ pub struct RendererSettings {
 /// Handles wgpu rendering of the game texture to screen.
 pub struct WgpuRenderer {
   // Only set for window renderers (dev windows create extra surfaces from them)
+  #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
   instance: Option<wgpu::Instance>,
   adapter: Option<wgpu::Adapter>,
   target: PresentTarget,
@@ -327,6 +333,7 @@ impl WgpuRenderer {
     };
     surface.configure(&device, &config);
     let mut renderer = Self::from_parts(RendererParts {
+      #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
       instance: Some(instance),
       adapter: Some(adapter),
       device,
@@ -343,6 +350,7 @@ impl WgpuRenderer {
   ///
   /// The target is `width × height` (the game resolution), so frames are never
   /// letterboxed. Read them back with [`read_frame`](Self::read_frame).
+  #[cfg(test)]
   pub fn new_offscreen(
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
@@ -360,6 +368,7 @@ impl WgpuRenderer {
 
   /// [`new_offscreen`](Self::new_offscreen) with a chosen target format
   /// (tests of non-sRGB output).
+  #[cfg(test)]
   pub fn new_offscreen_with_format(
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
@@ -373,6 +382,7 @@ impl WgpuRenderer {
 
   /// An offscreen renderer standing in for a window of `mapping`'s physical
   /// size.
+  #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn new_offscreen_mapped(
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
@@ -382,6 +392,7 @@ impl WgpuRenderer {
     let (width, height) = mapping.physical_size();
     let texture = offscreen_target(&device, width, height, format);
     Self::from_parts(RendererParts {
+      #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
       instance: None,
       adapter: None,
       device,
@@ -397,6 +408,7 @@ impl WgpuRenderer {
   ///
   /// Window renderers can't read their surface back; use
   /// [`request_capture`](Self::request_capture) instead.
+  #[cfg(not(target_arch = "wasm32"))]
   pub fn read_frame(&self) -> CaptureResult<RgbaImage> {
     match &self.target {
       PresentTarget::Offscreen { texture } => read_texture_rgba(&self.device, &self.queue, texture),
@@ -409,6 +421,7 @@ impl WgpuRenderer {
   /// Build the textures, pipelines and buffers shared by every target type.
   fn from_parts(parts: RendererParts) -> Self {
     let RendererParts {
+      #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
       instance,
       adapter,
       device,
@@ -494,6 +507,7 @@ impl WgpuRenderer {
     );
 
     let mut renderer = WgpuRenderer {
+      #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
       instance,
       adapter,
       device,
@@ -580,6 +594,7 @@ impl WgpuRenderer {
   /// Get a reference to the wgpu adapter (window renderers only).
   ///
   /// Used for creating additional surfaces (e.g., profiler window).
+  #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
   pub fn adapter(&self) -> Option<&wgpu::Adapter> {
     self.adapter.as_ref()
   }
@@ -587,20 +602,9 @@ impl WgpuRenderer {
   /// Get a reference to the wgpu instance (window renderers only).
   ///
   /// Used for creating additional surfaces (e.g., profiler window).
+  #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
   pub fn instance(&self) -> Option<&wgpu::Instance> {
     self.instance.as_ref()
-  }
-
-  /// Get the main game texture view.
-  ///
-  /// GPU sprite rendering draws directly to this texture.
-  pub fn game_texture_view(&self) -> &wgpu::TextureView {
-    &self.texture_view
-  }
-
-  /// Get the format frames are presented in (surface or offscreen texture).
-  pub fn surface_format(&self) -> wgpu::TextureFormat {
-    self.target.format()
   }
 
   /// The format the world renders in: linear HDR
@@ -649,21 +653,24 @@ impl WgpuRenderer {
   /// when its size changed, and move the composite rectangle.
   pub fn set_mapping(&mut self, mapping: ScreenMapping, ui_image: (u32, u32)) {
     let (width, height) = mapping.physical_size();
-    if mapping.physical_size() != self.mapping.physical_size() {
-      match &mut self.target {
-        PresentTarget::Surface { surface, config } => {
+    let resized = mapping.physical_size() != self.mapping.physical_size();
+    match &mut self.target {
+      PresentTarget::Surface { surface, config } => {
+        if resized {
           config.width = width;
           config.height = height;
-          surface.configure(&self.device, config);
         }
-        // An offscreen target stands in for the window
-        PresentTarget::Offscreen { texture } => {
+        // At the same size, reconfiguring is how a lost or outdated surface
+        // comes back
+        surface.configure(&self.device, config);
+      }
+      // An offscreen target stands in for the window
+      #[cfg(not(target_arch = "wasm32"))]
+      PresentTarget::Offscreen { texture } => {
+        if resized {
           *texture = offscreen_target(&self.device, width, height, texture.format());
         }
       }
-    } else if let PresentTarget::Surface { surface, config } = &mut self.target {
-      // Same size: reconfiguring is how a lost or outdated surface comes back
-      surface.configure(&self.device, config);
     }
     let old = std::mem::replace(&mut self.mapping, mapping);
     if old.render_size() != mapping.render_size() {

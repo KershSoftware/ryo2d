@@ -1129,6 +1129,7 @@ impl TextureAtlas {
   }
 
   /// Drop every entry, page and standalone texture.
+  #[cfg(test)]
   pub(crate) fn clear(&mut self) {
     self.layout = AtlasLayout::new(PAGE_SIZE, MAX_PAGES);
     self.pages.clear();

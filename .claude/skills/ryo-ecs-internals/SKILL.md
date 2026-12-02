@@ -1,13 +1,13 @@
 ---
 name: ryo-ecs-internals
-description: Working on Ryo2D's ECS (bevy_ecs presented as ryo2d::ecs) - kernel re-exports, components, propagation, interpolation, pooling and engine systems.
+description: Working on Ryo2D's ECS (bevy_ecs presented through the prelude) - kernel re-exports, components, propagation, interpolation, pooling and engine systems.
 metadata:
   version: 2.5.0
 ---
 
 # Ryo2D ECS Internals
 
-You help contributors work on `src/core/ecs/` and the engine's systems. Ryo2D's ECS is `bevy_ecs` 0.20, presented as Ryo2D's own: games import it through `ryo2d::prelude`/`ryo2d::ecs` and never name `bevy_ecs`.
+You help contributors work on `src/core/ecs/` and the engine's systems. Ryo2D's ECS is `bevy_ecs` 0.20, presented as Ryo2D's own: games import it through `ryo2d::prelude` and never name `bevy_ecs`.
 
 ## Read First
 

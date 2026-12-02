@@ -52,13 +52,11 @@ pub use image::{Image, ImageError};
 pub(crate) use image::{no_images, test_handle, test_images};
 pub use parallax::{ParallaxLayer, TileMode};
 pub use render_layers::RenderLayers;
-pub use render_targets::{MAX_TARGET_SIDE, RenderTargets};
+pub use render_targets::RenderTargets;
 pub use renderer::WgpuRenderer;
 pub use screen::{Presentation, ScreenMapping};
 pub(crate) use sprite_gpu::place_in_slot;
-pub use sprite_gpu::{
-  BatchCollector, SpriteDraw, SpriteGpuRenderer, SpriteInstance, get_sprite_effect,
-};
+pub use sprite_gpu::{BatchCollector, SpriteDraw, SpriteGpuRenderer, SpriteInstance};
 pub(crate) use texture_registry::{TextureId, TextureRegistry, TextureSource};
 pub use tile::{CompositeTile, CompositeTileBuilder, TileDirection, TilePart};
 

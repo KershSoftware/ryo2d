@@ -354,7 +354,7 @@ impl ProjectLayer {
 ///   [`release_save_folder`](super::save_location::release_save_folder)) and
 ///   `RYO_EMBED_ENV` (`[env]` as JSON).
 ///
-/// The writer whose reader is [`ProjectLayer::from_embedded`].
+/// The writer whose reader is `ProjectLayer::from_embedded`.
 pub fn embedded_config_env(workspace: &Workspace) -> Vec<(&'static str, String)> {
   let config = workspace.config();
   let mut env = ProjectLayer::for_release(workspace).to_embedded_env();

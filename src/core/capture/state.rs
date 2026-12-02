@@ -4,9 +4,11 @@
 use std::path::PathBuf;
 use std::thread::JoinHandle;
 
+#[cfg(any(dev_tools, test))]
+use super::CaptureTarget;
 use super::config::AutoCaptureConfig;
 use super::writer::{default_file_name, spawn_write};
-use super::{CaptureResult, CaptureTarget, CapturedFrame};
+use super::{CaptureResult, CapturedFrame};
 use crate::core::error::ErrorReport;
 
 /// Outcome of a capture, for logging.
@@ -40,6 +42,7 @@ pub struct CaptureState {
   config: AutoCaptureConfig,
   presented: u64,
   next_scheduled: usize,
+  #[cfg(any(dev_tools, test))]
   manual: Option<CaptureTarget>,
   pending: Option<Pending>,
   writes: Vec<PendingWrite>,
@@ -53,6 +56,7 @@ impl CaptureState {
       config,
       presented: 0,
       next_scheduled: 0,
+      #[cfg(any(dev_tools, test))]
       manual: None,
       pending: None,
       writes: Vec::new(),
@@ -66,11 +70,13 @@ impl CaptureState {
   }
 
   /// Whether `RYO_CAPTURE_EXIT` ends the run after the last scheduled capture.
+  #[cfg(not(target_arch = "wasm32"))]
   pub fn exits_after_last(&self) -> bool {
     self.config.exit_after
   }
 
   /// Request a capture of the next presented frame (F12, console).
+  #[cfg(any(dev_tools, test))]
   pub fn request(&mut self, target: CaptureTarget) {
     // Captures are written to disk, which the web does not have
     if cfg!(target_arch = "wasm32") {
@@ -95,15 +101,19 @@ impl CaptureState {
       return Some(self.config.dir.join(default_file_name(frame)));
     }
 
-    let path = match self.manual.as_ref()? {
-      CaptureTarget::Default => self.config.dir.join(default_file_name(frame)),
-      CaptureTarget::Path(path) => path.clone(),
-    };
-    self.pending = Some(Pending {
-      frame,
-      scheduled: false,
-    });
-    Some(path)
+    #[cfg(any(dev_tools, test))]
+    if let Some(target) = &self.manual {
+      let path = match target {
+        CaptureTarget::Default => self.config.dir.join(default_file_name(frame)),
+        CaptureTarget::Path(path) => path.clone(),
+      };
+      self.pending = Some(Pending {
+        frame,
+        scheduled: false,
+      });
+      return Some(path);
+    }
+    None
   }
 
   /// Record that a frame reached the screen, with the renderer's capture result.
@@ -121,7 +131,9 @@ impl CaptureState {
 
     if pending.scheduled {
       self.next_scheduled += 1;
-    } else {
+    }
+    #[cfg(any(dev_tools, test))]
+    if !pending.scheduled {
       self.manual = None;
     }
 
@@ -172,6 +184,7 @@ impl CaptureState {
   }
 
   /// True if `RYO_CAPTURE_EXIT` is set and a scheduled capture failed.
+  #[cfg(not(target_arch = "wasm32"))]
   pub fn exit_with_failure(&self) -> bool {
     self.config.exit_after && self.scheduled_failed
   }

@@ -8,15 +8,10 @@ use web_time::Instant;
 ///
 /// Used to display frame timing breakdown when `show_frame_timing` is enabled.
 /// Measurements have minimal overhead (just Instant::now() calls).
-///
-/// Note: Currently, `update` includes physics time (combined in fixed timestep loop).
-/// The `physics` field is reserved for future separate measurement.
 #[derive(Debug, Clone, Default)]
 pub struct FrameTimings {
-  /// Time spent in game update logic (currently includes physics)
+  /// Time spent in game update logic, physics included
   pub update: Duration,
-  /// Time spent in physics simulation (reserved for future use)
-  pub physics: Duration,
   /// Time spent rendering (CPU side)
   pub render: Duration,
   /// Time spent running the render passes and presenting, without
@@ -202,17 +197,6 @@ impl SmoothedFrameTimings {
     }
     self.last_update = Some(now);
   }
-}
-
-/// Helper to time a code block and return the duration.
-#[inline]
-pub fn time_block<F, R>(f: F) -> (R, Duration)
-where
-  F: FnOnce() -> R,
-{
-  let start = Instant::now();
-  let result = f();
-  (result, start.elapsed())
 }
 
 #[cfg(test)]
