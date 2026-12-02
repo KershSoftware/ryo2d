@@ -22,7 +22,6 @@ use std::backtrace::Backtrace;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
-use ryo2d::ecs::kernel::{MessageCursor, Messages};
 use ryo2d::prelude::*;
 use ryo2d::testing::HeadlessEngine;
 

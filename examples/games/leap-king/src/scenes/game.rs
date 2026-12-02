@@ -6,7 +6,6 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use ryo2d::core::network::NetworkError;
 use ryo2d::prelude::*;
 
 use crate::components::*;

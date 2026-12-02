@@ -68,7 +68,7 @@ pub fn execute(args: &DevArgs) -> CliResult<()> {
 }
 
 /// Check if the project has dev profile optimisation configured
-fn check_dev_profile_optimisation(workspace: &ryo2d::core::config::Workspace) -> CliResult<()> {
+fn check_dev_profile_optimisation(workspace: &ryo2d::prelude::Workspace) -> CliResult<()> {
   let cargo_toml_path = workspace.root().join("Cargo.toml");
   offer_dev_profile(
     &cargo_toml_path,

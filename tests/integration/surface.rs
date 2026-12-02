@@ -537,3 +537,201 @@ mod testing_names {
 
 #[test]
 fn every_type_a_prelude_signature_names_can_be_named() {}
+
+/// Outside the engine nothing names one of its modules: tools, tests, benches,
+/// examples, skills and the architecture pages go through the public roots
+#[test]
+fn nothing_outside_the_engine_names_an_engine_module_path() {
+  // Built from parts so this file holds neither
+  let core_path = ["ryo2d", "::", "core", "::"].concat();
+  let ecs_path = ["ryo2d", "::", "ecs"].concat();
+  let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let mut files = Vec::new();
+  for dir in [
+    "examples",
+    "crates",
+    "tests",
+    "benches",
+    ".claude/skills",
+    "docs/architecture",
+  ] {
+    collect_scanned_files(&root.join(dir), &mut files);
+  }
+  let this_file = root.join("tests/integration/surface.rs");
+  files.retain(|file| *file != this_file);
+
+  let mut hits = Vec::new();
+  for file in &files {
+    let relative = file
+      .strip_prefix(root)
+      .expect("a file under the repository")
+      .to_string_lossy()
+      .replace('\\', "/");
+    let source =
+      std::fs::read_to_string(file).unwrap_or_else(|e| panic!("reading {}: {e}", file.display()));
+    let source = if relative.ends_with(".rs") {
+      blank_string_literals(&source)
+    } else {
+      source
+    };
+    for (index, line) in source.lines().enumerate() {
+      let names_core = line.contains(&core_path);
+      let names_ecs = line.match_indices(&ecs_path).any(|(at, _)| {
+        let rest = &line[at + ecs_path.len()..];
+        rest.starts_with("::") || rest.starts_with(';')
+      });
+      if !(names_core || names_ecs) {
+        continue;
+      }
+      let excepted = EXCEPTIONS
+        .iter()
+        .any(|(path, text, _)| *path == relative && line.contains(text));
+      if !excepted {
+        hits.push(format!("{relative}:{}: {}", index + 1, line.trim()));
+      }
+    }
+  }
+  assert!(
+    files.len() > 300,
+    "only {} files scanned: is the walk looking in the right places?",
+    files.len()
+  );
+  assert!(
+    hits.is_empty(),
+    "{} lines name an engine module path; name the prelude, ryo2d::testing, \
+     ryo2d::logging or (for the engine's own tools and tests) ryo2d::tooling:\n{}",
+    hits.len(),
+    hits.join("\n")
+  );
+}
+
+/// (file, text on the line, why it stays)
+const EXCEPTIONS: &[(&str, &str, &str)] = &[
+  (
+    ".claude/skills/ryo-profiler/SKILL.md",
+    "windows::profiler_window",
+    "a log target: the module's path, not an import",
+  ),
+  (
+    "tests/dev_tools_alloc.rs",
+    "::console` or `ryo2d::",
+    "a comment on the symbol names the test finds in backtraces",
+  ),
+];
+
+/// The `.rs`, `.md`, `.tmpl` and `.toml` files under `dir`, leaving out build
+/// output and saved data
+fn collect_scanned_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+  let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("reading {}: {e}", dir.display()));
+  for entry in entries {
+    let path = entry.expect("a directory entry").path();
+    let name = path
+      .file_name()
+      .map(|n| n.to_string_lossy().into_owned())
+      .unwrap_or_default();
+    if path.is_dir() {
+      if !matches!(name.as_str(), "target" | "dist" | "data") {
+        collect_scanned_files(&path, out);
+      }
+    } else if [".rs", ".md", ".tmpl", ".toml"]
+      .iter()
+      .any(|ext| name.ends_with(ext))
+    {
+      out.push(path);
+    }
+  }
+}
+
+/// Rust source with the contents of its string literals blanked, lines kept:
+/// a log target or a symbol's name is a module's path, not a use of it
+fn blank_string_literals(source: &str) -> String {
+  let chars: Vec<char> = source.chars().collect();
+  let mut out = String::with_capacity(source.len());
+  let blank = |c: char| if c == '\n' { '\n' } else { ' ' };
+  let mut i = 0;
+  while i < chars.len() {
+    let c = chars[i];
+    let next = chars.get(i + 1).copied();
+    if c == '/' && next == Some('/') {
+      // Comments are kept as written
+      while i < chars.len() && chars[i] != '\n' {
+        out.push(chars[i]);
+        i += 1;
+      }
+    } else if c == '/' && next == Some('*') {
+      let mut depth = 0usize;
+      while i < chars.len() {
+        if chars[i] == '/' && chars.get(i + 1) == Some(&'*') {
+          depth += 1;
+          out.push_str("/*");
+          i += 2;
+        } else if chars[i] == '*' && chars.get(i + 1) == Some(&'/') {
+          depth -= 1;
+          out.push_str("*/");
+          i += 2;
+          if depth == 0 {
+            break;
+          }
+        } else {
+          out.push(chars[i]);
+          i += 1;
+        }
+      }
+    } else if let Some(end) = (c == 'r' || c == 'b')
+      .then(|| {
+        raw_string_end(
+          &chars,
+          if c == 'b' && next == Some('r') {
+            i + 1
+          } else {
+            i
+          },
+        )
+      })
+      .flatten()
+    {
+      out.extend(chars[i..end].iter().map(|&c| blank(c)));
+      i = end;
+    } else if c == '"' {
+      out.push(' ');
+      i += 1;
+      while i < chars.len() && chars[i] != '"' {
+        let step = if chars[i] == '\\' { 2 } else { 1 };
+        out.extend(
+          chars[i..(i + step).min(chars.len())]
+            .iter()
+            .map(|&c| blank(c)),
+        );
+        i += step;
+      }
+      out.push(' ');
+      i += 1;
+    } else if c == '\'' {
+      // A character literal ('"', '\n') or a lifetime ('a): only a literal is
+      // blanked, so a quote inside one starts no string
+      let end = if next == Some('\\') {
+        let mut j = i + 2;
+        while j < chars.len() && chars[j] != '\'' {
+          j += 1;
+        }
+        j + 1
+      } else if chars.get(i + 2) == Some(&'\'') {
+        i + 3
+      } else {
+        i + 1
+      };
+      out.extend(chars[i..end.min(chars.len())].iter().map(|&c| blank(c)));
+      i = end;
+    } else if c.is_alphanumeric() || c == '_' {
+      // A whole identifier, so the `r` or `b` ending one starts no raw string
+      while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
+        out.push(chars[i]);
+        i += 1;
+      }
+    } else {
+      out.push(c);
+      i += 1;
+    }
+  }
+  out
+}

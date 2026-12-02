@@ -60,7 +60,7 @@ use serde::{Deserialize, Serialize};
 /// # Example
 ///
 /// ```
-/// use ryo2d::core::network::replication::NetworkedValue;
+/// use ryo2d::prelude::NetworkedValue;
 ///
 /// let mut health = NetworkedValue::new(100);
 ///
@@ -138,7 +138,7 @@ impl<T> NetworkedValue<T> {
   /// # Example
   ///
   /// ```
-  /// use ryo2d::core::network::replication::NetworkedValue;
+  /// use ryo2d::prelude::NetworkedValue;
   ///
   /// let mut counter = NetworkedValue::new(0);
   /// let old = counter.modify(|c| {
@@ -180,7 +180,7 @@ impl<T> NetworkedValue<T> {
   /// # Example
   ///
   /// ```
-  /// use ryo2d::core::network::replication::NetworkedValue;
+  /// use ryo2d::prelude::NetworkedValue;
   ///
   /// let mut position = NetworkedValue::new(0.0);
   /// position.set(10.0);  // Local prediction
@@ -212,7 +212,7 @@ impl<T: PartialEq> NetworkedValue<T> {
   /// # Example
   ///
   /// ```
-  /// use ryo2d::core::network::replication::NetworkedValue;
+  /// use ryo2d::prelude::NetworkedValue;
   ///
   /// let mut value = NetworkedValue::new(10);
   /// value.clear_dirty();

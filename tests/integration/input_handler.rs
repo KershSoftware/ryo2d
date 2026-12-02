@@ -1,10 +1,8 @@
 //! Integration tests for NetworkedInputHandler
 
-use ryo2d::core::ecs::{Entity, Transform, World};
-use ryo2d::core::input::Input;
-use ryo2d::core::network::Channel;
-use ryo2d::core::network::input::{
-  InputBuffer, InputProcessor, NetworkedInputHandler, SequencedInput,
+use ryo2d::prelude::{
+  Channel, Entity, Input, InputBuffer, InputProcessor, NetworkedInputHandler, SequencedInput,
+  Transform, World,
 };
 use serde::{Deserialize, Serialize};
 

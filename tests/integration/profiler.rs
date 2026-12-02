@@ -4,7 +4,7 @@
 //! These tests verify that profiling data flows correctly between
 //! the engine and profiler systems.
 
-use ryo2d::core::profiler::{ScopeCategory, strip_scope_prefix};
+use ryo2d::tooling::profiler::{ScopeCategory, strip_scope_prefix};
 
 /// Test that engine scope naming conventions are correctly categorized.
 #[test]
@@ -173,7 +173,7 @@ mod with_profiler {
   /// Test that puffin is collecting scopes when enabled.
   #[test]
   fn test_puffin_scope_collection() {
-    use ryo2d::core::profiler;
+    use ryo2d::tooling::profiler;
 
     // Initialize profiler
     profiler::init(true);

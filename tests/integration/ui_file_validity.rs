@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ryo2d::ecs::World;
+use ryo2d::prelude::World;
 use ryo2d::prelude::*;
 
 /// The files under `dir` whose names end in `suffix`, skipping build output

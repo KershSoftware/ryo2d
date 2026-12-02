@@ -333,7 +333,7 @@ mod tests {
     let log = ryo2d::logging::capture_log();
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("Ryo.toml"), ryo_toml()).unwrap();
-    let read = ryo2d::core::config::Workspace::from_path(dir.path());
+    let read = ryo2d::prelude::Workspace::from_path(dir.path());
     assert!(read.is_ok());
     let warnings = log.warnings();
     assert!(warnings.is_empty(), "{warnings:?}");

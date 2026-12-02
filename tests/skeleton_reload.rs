@@ -3,9 +3,9 @@
 
 use std::time::{Duration, Instant};
 
-use ryo2d::core::asset::pump;
 use ryo2d::prelude::*;
 use ryo2d::testing::{asset_world_over, capture_log};
+use ryo2d::tooling::pump;
 
 const PATH: &str = "rigs/hero.skeleton.ron";
 const IMAGE: &str = "rigs/hero.png";

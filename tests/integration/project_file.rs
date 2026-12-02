@@ -1,6 +1,6 @@
 //! `ryo2d::project!` reads the calling crate's Ryo.toml at compile time.
 
-use ryo2d::core::config::ProjectFile;
+use ryo2d::prelude::ProjectFile;
 
 #[test]
 fn the_project_macro_reads_a_ryo_toml_beside_the_manifest() {
@@ -17,4 +17,13 @@ fn the_project_macro_reads_a_ryo_toml_beside_the_manifest() {
 fn the_project_macro_is_none_without_a_ryo_toml() {
   let file: ProjectFile = ryo2d::project!();
   assert!(file.is_none());
+}
+
+/// The macro's output names its types by full path, so a file needs no `use`
+mod no_imports {
+  #[test]
+  fn the_project_macro_needs_no_import() {
+    let file = ryo2d::project!("tests/fixtures/project/Ryo.toml");
+    assert!(!file.is_none());
+  }
 }

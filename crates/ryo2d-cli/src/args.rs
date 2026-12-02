@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use ryo2d::ecs::UVec2;
+use ryo2d::prelude::UVec2;
 use ryo2d::testing::SheetOptions;
 
 /// Ryo2D: create, run, build and package games

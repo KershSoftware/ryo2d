@@ -36,7 +36,7 @@ struct Step {
 /// so is every save written before the engine recorded versions.
 ///
 /// ```
-/// # use ryo2d::core::saves::SaveVersions;
+/// # use ryo2d::prelude::SaveVersions;
 /// # use serde::{Deserialize, Serialize};
 /// #[derive(Serialize, Deserialize)]
 /// struct HeroV1 { hp: u32 }

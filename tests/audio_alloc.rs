@@ -9,9 +9,9 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use ryo2d::core::audio::AudioEngine;
 use ryo2d::prelude::*;
 use ryo2d::testing::{audio_step, audio_world};
+use ryo2d::tooling::AudioEngine;
 
 struct Counting;
 static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);

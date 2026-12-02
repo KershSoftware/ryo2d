@@ -52,7 +52,7 @@ pub fn execute(options: BuildArgs) -> CliResult<()> {
 /// removed, so a `RYO_EMBED_*` variable left in the shell never reaches the
 /// shipped game.
 fn release_build_command(
-  workspace: &ryo2d::core::config::Workspace,
+  workspace: &ryo2d::prelude::Workspace,
   embedded: &[(&'static str, String)],
   icon_path: &Path,
   options: BuildArgs,
@@ -84,7 +84,7 @@ fn build_warnings(options: BuildArgs) -> Vec<&'static str> {
 }
 
 /// [`release_save_folder`](ryo2d::tooling::release_save_folder), rejected before building when it can't name a folder.
-fn checked_save_folder(config: &ryo2d::core::config::WorkspaceConfig) -> CliResult<String> {
+fn checked_save_folder(config: &ryo2d::prelude::WorkspaceConfig) -> CliResult<String> {
   let folder = ryo2d::tooling::release_save_folder(config);
   if ryo2d::tooling::valid_save_folder(&folder) {
     return Ok(folder);
@@ -103,7 +103,7 @@ fn checked_save_folder(config: &ryo2d::core::config::WorkspaceConfig) -> CliResu
 
 /// Create a distributable release bundle
 fn create_release_bundle(
-  workspace: &ryo2d::core::config::Workspace,
+  workspace: &ryo2d::prelude::Workspace,
   source_binary: &Path,
   display_name: &str,
   icon_path: &PathBuf,
@@ -278,7 +278,7 @@ fn copy_dir_recursive(src: &PathBuf, dest: &PathBuf) -> CliResult<()> {
 /// - Runtime window icon (title bar, taskbar) via the engine's icon loading
 /// - Windows .exe embedding (requires game project's build.rs to use winres)
 fn resolve_icon_path(
-  workspace: &ryo2d::core::config::Workspace,
+  workspace: &ryo2d::prelude::Workspace,
   custom_logo: Option<&PathBuf>,
 ) -> CliResult<PathBuf> {
   if let Some(logo) = custom_logo {
@@ -320,7 +320,7 @@ fn resolve_icon_path(
 #[cfg(test)]
 mod tests {
   use super::*;
-  use ryo2d::core::config::{Workspace, WorkspaceConfig};
+  use ryo2d::prelude::{Workspace, WorkspaceConfig};
   use ryo2d::tooling::EMBED_KEYS;
 
   /// A workspace from Ryo.toml text, in a temporary folder kept while it lives

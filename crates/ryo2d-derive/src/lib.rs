@@ -390,7 +390,7 @@ struct FieldInfo {
 }
 
 /// Compiles the calling crate's Ryo.toml into the binary, as a
-/// `ryo2d::core::config::ProjectFile` for `EngineBuilder::project`.
+/// `ProjectFile` (in the prelude) for `EngineBuilder::project`.
 ///
 /// `project!()` looks for `Ryo.toml`, then `ryo.toml`, in the crate's folder
 /// (`CARGO_MANIFEST_DIR`) and gives `ProjectFile::none()` when neither exists.
@@ -433,11 +433,11 @@ pub fn project(input: TokenStream) -> TokenStream {
   match found {
     Some(file) => {
       let file = file.to_string_lossy().into_owned();
-      quote!(::ryo2d::core::config::ProjectFile::from_toml(
+      quote!(::ryo2d::prelude::ProjectFile::from_toml(
         include_str!(#file)
       ))
       .into()
     }
-    None => quote!(::ryo2d::core::config::ProjectFile::none()).into(),
+    None => quote!(::ryo2d::prelude::ProjectFile::none()).into(),
   }
 }

@@ -5,7 +5,6 @@ use std::net::{SocketAddr, UdpSocket};
 use std::time::Duration;
 
 use demo_kit::prelude::*;
-use ryo2d::core::network::NetworkError;
 
 use crate::components::*;
 use crate::constants::*;

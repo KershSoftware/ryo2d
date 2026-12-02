@@ -48,10 +48,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use criterion::Criterion;
-use ryo2d::core::asset::pump;
-use ryo2d::core::ecs::kernel::ChildOf;
 use ryo2d::prelude::*;
 use ryo2d::testing::{HeadlessEngine, asset_world_over, shared_gpu};
+use ryo2d::tooling::pump;
 
 /// Every engine's view
 const RESOLUTION: (u32, u32) = (1920, 1080);

@@ -980,7 +980,7 @@ const BROKEN_EFFECT: &str = "fn effect(in: EffectIn, params: Params) -> vec4<f32
 ";
 
 /// The records `log` captured naming `name`: their level, engine module
-/// (`shaders` for `ryo2d::core::shaders::…`) and message
+/// (`shaders` for a log target in the engine's shaders module) and message
 fn logged(log: &LogCapture, name: &str) -> Vec<(log::Level, Option<String>, String)> {
   log
     .records()

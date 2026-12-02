@@ -6,8 +6,8 @@ use image::RgbaImage;
 
 use super::{CliError, CliResult, Output};
 use crate::args::SheetArgs;
-use ryo2d::core::config::Workspace;
 use ryo2d::prelude::ErrorReport;
+use ryo2d::prelude::Workspace;
 use ryo2d::testing::{SheetError, SheetOptions, SheetSkeleton, skeleton_sheet};
 
 /// Execute the sheet command

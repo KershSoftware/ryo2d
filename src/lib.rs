@@ -33,7 +33,7 @@
 //!
 //! ## Architecture
 //!
-//! Ryo2D's ECS ([`ecs`], all in the prelude) holds the game state:
+//! Ryo2D's ECS (all in the [`prelude`]) holds the game state:
 //!
 //! - **Entities** are game objects: `ctx.world.spawn((Transform::from_xy(..), ..)).id()`
 //! - **Components** are data on entities (`Transform`, `Renderable`, `RigidBody`, your own)
@@ -42,7 +42,7 @@
 //!   phases; gameplay runs at a fixed rate (`EngineBuilder::fixed_hz`)
 //! - **Messages** carry buffered notifications between systems and scenes
 //!
-//! You implement the [`core::scene::Scene`] trait for your game's flow:
+//! You implement the [`Scene`](prelude::Scene) trait for your game's flow:
 //! `update(ctx, dt)` each fixed step, `ui(ui, ctx)` once a frame and
 //! `render(gpu)` for batched GPU sprites. Scenes add their own systems with
 //! `ctx.add_systems`.
@@ -62,6 +62,19 @@ pub mod tooling {
   pub use crate::core::logging::stderr_on;
   #[cfg(not(target_arch = "wasm32"))]
   pub use crate::core::ui::file::check::{check_files, ui_files_under};
+
+  // For the engine's own tests and benches, and the tile grids demo's test
+  pub use crate::core::asset::pump;
+  pub use crate::core::audio::{AudioEngine, audio_system};
+  pub use crate::core::capture::read_texture_rgba;
+  pub use crate::core::ecs::propagate::propagate_transforms;
+  pub use crate::core::gameplay::register_gameplay_systems;
+  pub use crate::core::messages::register_engine_messages;
+  pub use crate::core::profiler;
+  pub use crate::core::schedule::EngineSchedules;
+  pub use crate::core::systems::register_juice_systems;
+  pub use crate::core::tilemap::edit_schedules;
+  pub use crate::core::tilemap::padded::{PaddedSize, PaddedTilesets, padded_sizes};
 }
 
 pub use core::ecs;
@@ -69,7 +82,7 @@ pub use core::logging;
 #[cfg(not(target_arch = "wasm32"))]
 pub use core::testing;
 /// Compiles the game's Ryo.toml into the binary: `ryo2d::project!()`, for
-/// [`core::engine::EngineBuilder::project`]
+/// [`EngineBuilder::project`](prelude::EngineBuilder::project)
 pub use ryo2d_derive::project;
 
 // Re-export puffin so that profile_scope!/profile_function! macros resolve

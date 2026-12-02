@@ -1,10 +1,9 @@
 //! Helpers for driving engine systems in integration tests.
 
-use ryo2d::core::gameplay::register_gameplay_systems;
-use ryo2d::core::messages::register_engine_messages;
-use ryo2d::core::schedule::EngineSchedules;
-use ryo2d::core::systems::register_juice_systems;
 use ryo2d::prelude::*;
+use ryo2d::tooling::{
+  EngineSchedules, register_engine_messages, register_gameplay_systems, register_juice_systems,
+};
 
 /// A world with a `hz` fixed clock and the engine messages, plus the juice
 /// systems (animation, tweens, squash and stretch) in the fixed update, as

@@ -80,9 +80,9 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use criterion::{BatchSize, Criterion};
-use ryo2d::core::asset::pump;
 use ryo2d::prelude::*;
 use ryo2d::testing::{HeadlessEngine, shared_gpu};
+use ryo2d::tooling::pump;
 
 const SIZES: [u32; 4] = [32, 64, 128, 256];
 const PER_SIZE: u32 = 10;
@@ -238,8 +238,8 @@ impl SceneFiles {
   }
 
   /// A fresh registry over the folder
-  fn registry(&self) -> (AssetServer, ryo2d::ecs::World) {
-    let mut world = ryo2d::ecs::World::new();
+  fn registry(&self) -> (AssetServer, World) {
+    let mut world = World::new();
     let server = AssetServer::new(DiskSource::new(self.dir.path()));
     server.register_asset::<Image>(&mut world);
     server.register_loader(ImageLoader);
@@ -253,7 +253,7 @@ impl SceneFiles {
 
   /// A fresh registry whose workers have started: an image loaded through
   /// them and pumped in
-  fn registry_with_workers(&self) -> (AssetServer, ryo2d::ecs::World, Handle<Image>) {
+  fn registry_with_workers(&self) -> (AssetServer, World, Handle<Image>) {
     let (server, mut world) = self.registry();
     let warm = server.load::<Image>(WARM);
     pump_until_done(&server, &mut world, &[warm.id().untyped()]);
@@ -262,7 +262,7 @@ impl SceneFiles {
 }
 
 /// Pumps until every one of `ids` is loaded
-fn pump_until_done(server: &AssetServer, world: &mut ryo2d::ecs::World, ids: &[UntypedAssetId]) {
+fn pump_until_done(server: &AssetServer, world: &mut World, ids: &[UntypedAssetId]) {
   loop {
     pump(world);
     let progress = server.progress(ids);
@@ -1151,7 +1151,7 @@ fn parent_source(n: usize) -> String {
 }
 
 /// Pumps until `count` values wait, or ten seconds pass
-fn pump_until_waiting(server: &AssetServer, world: &mut ryo2d::ecs::World, count: usize) {
+fn pump_until_waiting(server: &AssetServer, world: &mut World, count: usize) {
   let start = Instant::now();
   while server.waiting_count() < count {
     assert!(
@@ -1178,7 +1178,7 @@ fn pump_waiting() {
       files,
       open: Arc::default(),
     };
-    let mut world = ryo2d::ecs::World::new();
+    let mut world = World::new();
     let server = AssetServer::new(source.clone());
     server.register_asset::<UiFile>(&mut world);
     server.register_loader(UiFileLoader);

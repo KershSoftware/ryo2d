@@ -3,7 +3,7 @@
 //! Provides the core data structure for storing and manipulating generated maps.
 
 use super::config::{GridRect, TileType};
-use ryo2d::core::navigation::NavigationGrid;
+use ryo2d::prelude::NavigationGrid;
 
 /// The number of cells in a `width` by `height` grid, counted in `usize` so
 /// that a game's sizes cannot wrap the count (on a 32-bit target a count

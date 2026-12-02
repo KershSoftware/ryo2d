@@ -129,7 +129,7 @@ Despawning a parent despawns its descendants. Never make an entity its own ances
 
 Interpolation: add the `Interpolated` marker (covers descendants) to draw between the previous and current fixed step. The engine keeps `PreviousGlobalTransform { pub global: GlobalTransform, pub skip: bool }` on those entities. `GlobalTransform` is always the true state; only drawing blends.
 
-Engine systems for tests and tools, outside the prelude: `ryo2d::ecs::propagate::propagate_transforms`, `ryo2d::ecs::interpolate::snapshot_previous_transforms`, `ryo2d::ecs::interpolate::render_global(global: &GlobalTransform, previous: Option<&PreviousGlobalTransform>, alpha: f32) -> GlobalTransform`.
+The engine's own systems (transform propagation, the interpolation snapshot and the rest) run in its phases by themselves: they are not a game's to call.
 
 ---
 
@@ -534,7 +534,7 @@ EngineBuilder::new()
 
 Settings resolve in order: engine defaults, `Ryo.toml` (or values embedded by `ryo2d build`, or the `project` file), builder calls, then the player's `system.json` values for the settings `with_user_preferences` keeps. Every builder call that is a setting has a `Ryo.toml` key and wins over it; only `window_size` has none. A build without the developer tools ignores `[debug]` (the `ui_*` switches stay on), but not the builder's `ui_cache`, `ui_fragments` and `ui_retain`.
 
-The result is the engine's own `ryo2d::core::engine::EngineConfig` (not in the prelude, read-only after the build; nothing public returns one, so games do not read it): `settings: ResolvedSettings` (`ryo2d::core::config::ResolvedSettings`: a public field for each `Ryo.toml` key, `title`, `resolution: (u32, u32)`, `target_fps`, `fixed_hz`, `resizable`, `ui_scale: Option<f32>`, `ui_resolution`, `particle_budget`, `background_fps`, ..., plus `resolution_set` and `window_size`), `debug: DebugConfig` (the switches the run begins with), `presentation: Presentation`, `initial_window_size: Option<(u32, u32)>` and `initial_display_mode: DisplayMode` (the window's first size and mode: the player's when kept), `icon_path: Option<PathBuf>`.
+The resolved settings stay the engine's own, read-only after the build: no game reads them, and what a game needs of them (the screen's size, for one) comes through `ctx` (`ctx.screen()`).
 
 The resolution model: `resolution(w, h)` (or `[system] resolution` in `Ryo.toml`) fixes screen space at `w`x`h` units: the UI, the mouse and `ctx.screen().size()` use it, and the main camera's `Projection::Fit` shows exactly that world area. The frame renders at the window's physical resolution, scaled by any factor to fit the window and centred with bars where the aspect ratios differ (`Presentation::Fit`), so it fills a full-screen window and stays sharp. `pixel_art(w, h)` instead renders into a `w`x`h` target scaled by a whole number, centred with bars, nearest sampling, sprites snapped to whole target pixels. With neither, the game is resolution-independent: the world renders at the window's physical size, the main camera keeps 1280x720 world units in view (a wider window shows more world), and screen space is the window in logical pixels. `window_size(w, h)` sets the window's starting logical size (by default the resolution, shrunk to fit 1280x720 when larger; for pixel art the largest whole multiple that fits 1280x720).
 

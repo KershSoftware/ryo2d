@@ -1,6 +1,6 @@
 //! Integration tests for NetworkInput derive macro
 
-use ryo2d::core::network::input::NetworkInput;
+use ryo2d::prelude::NetworkInput;
 use serde::{Deserialize, Serialize};
 
 /// Test input with required fields

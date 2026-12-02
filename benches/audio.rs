@@ -85,10 +85,9 @@ use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
 use criterion::Criterion;
-use ryo2d::core::asset::pump;
-use ryo2d::core::audio::{AudioEngine, AudioLogKind, audio_system};
 use ryo2d::prelude::*;
-use ryo2d::testing::{audio_step, audio_world, audio_world_over};
+use ryo2d::testing::{AudioLogKind, audio_step, audio_world, audio_world_over};
+use ryo2d::tooling::{AudioEngine, audio_system, pump};
 
 /// A 60 Hz frame: the clock's step, and the guards' pace
 const FRAME: Duration = Duration::from_nanos(16_666_667);

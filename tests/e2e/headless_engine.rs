@@ -1,6 +1,5 @@
 //! E2E tests for ryo2d::testing::HeadlessEngine.
 
-use ryo2d::core::config::UserPreferenceFilter;
 use ryo2d::prelude::*;
 use ryo2d::testing::{HeadlessEngine, HeadlessError, StepOutcome};
 

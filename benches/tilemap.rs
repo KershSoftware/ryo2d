@@ -100,7 +100,7 @@
 //!   the loops through the cell and reshapes their chunk colliders, and its
 //!   collider sync, which builds the new shapes for Rapier; each run on the
 //!   engine's world in a schedule of its own, commands applied:
-//!   `ryo2d::core::tilemap::edit_schedules`) and the occluder rebuild (the
+//!   `ryo2d::tooling::edit_schedules`) and the occluder rebuild (the
 //!   occluder sync, commands applied). A frame passes between edits, as in a
 //!   game, so their data is not in cache. Beside them, with no target: the
 //!   edit frame's whole step over an ordinary frame's, the loop and occluder
@@ -197,11 +197,9 @@ use base64::Engine as _;
 use common::{BACK, COLUMNS, RING, ROCK, atlas_pixels, cave_cells, hash, pick, rocky, tileset};
 use criterion::{BatchSize, Criterion};
 use glam::DVec2;
-use ryo2d::core::asset::pump;
-use ryo2d::core::tilemap::padded::PaddedTilesets;
-use ryo2d::ecs::Schedule;
 use ryo2d::prelude::*;
 use ryo2d::testing::{HeadlessEngine, asset_world_over, shared_gpu};
+use ryo2d::tooling::{PaddedTilesets, pump};
 
 /// The spec's static frame: a map's frame over an empty frame's
 const STATIC_TARGET: Duration = Duration::from_micros(50);
@@ -1917,7 +1915,7 @@ fn edit_guard() {
         engine.step_frames(WARM as u32).expect("the warm-up frames");
         assert_case_drawn(&mut engine, grid, case, at);
       }
-      let mut schedules = ryo2d::core::tilemap::edit_schedules();
+      let mut schedules = ryo2d::tooling::edit_schedules();
       // Their first runs set them up
       for schedule in schedules.iter_mut() {
         schedule.run(engine.world_mut());

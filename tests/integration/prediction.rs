@@ -1,8 +1,7 @@
 //! Integration tests for client-side prediction
 
-use ryo2d::core::ecs::{Entity, Transform, World};
-use ryo2d::core::network::prediction::{
-  Predicted, PredictionHelper, ServerPositionUpdate, UpdateResult,
+use ryo2d::prelude::{
+  Entity, Predicted, PredictionHelper, ServerPositionUpdate, Transform, UpdateResult, World,
 };
 
 fn create_player(world: &mut World, owner: u64) -> Entity {

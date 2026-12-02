@@ -28,9 +28,9 @@ use std::collections::BTreeSet;
 use common::{
   LANDING, click, engine_on, landed_maps, layer_grid, spawned_map, step_resting, warnings,
 };
-use ryo2d::core::tilemap::padded::{PaddedSize, padded_sizes};
 use ryo2d::prelude::*;
 use ryo2d::testing::{HeadlessEngine, LogCapture};
+use ryo2d::tooling::{PaddedSize, padded_sizes};
 use tile_grids_demo::{Ball, ChunkLabel, Digger, Runner, demo};
 
 /// The pages this file tests, in the demo's order, and how many there are

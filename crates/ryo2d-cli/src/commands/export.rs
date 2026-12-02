@@ -79,7 +79,7 @@ pub fn execute() -> CliResult<()> {
 
 /// The version: Ryo.toml's `[project] version` as the workspace read it, else
 /// Cargo.toml's `[package] version`
-fn get_project_version(workspace: &ryo2d::core::config::Workspace) -> Option<String> {
+fn get_project_version(workspace: &ryo2d::prelude::Workspace) -> Option<String> {
   workspace
     .config()
     .version
@@ -269,7 +269,7 @@ mod tests {
       "[project]\nversion = \"1.2.3\"\n",
     )
     .unwrap();
-    let workspace = ryo2d::core::config::Workspace::from_path(dir.path()).unwrap();
+    let workspace = ryo2d::prelude::Workspace::from_path(dir.path()).unwrap();
     assert_eq!(get_project_version(&workspace).as_deref(), Some("1.2.3"));
   }
 
@@ -281,7 +281,7 @@ mod tests {
       "[package]\nname = \"g\"\nversion = \"0.4.0\"\n",
     )
     .unwrap();
-    let workspace = ryo2d::core::config::Workspace::from_path(dir.path()).unwrap();
+    let workspace = ryo2d::prelude::Workspace::from_path(dir.path()).unwrap();
     assert_eq!(get_project_version(&workspace).as_deref(), Some("0.4.0"));
   }
 

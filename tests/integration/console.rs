@@ -462,7 +462,7 @@ fn timescale_sets_the_clock_and_refuses_nan() {
 
 #[test]
 fn log_level_shows_and_sets() {
-  use ryo2d::core::logging::{level, set_level};
+  use ryo2d::logging::{level, set_level};
   // A target nothing else logs to: levels are process-wide
   let target = "game::console_level_test";
   let before = level(target);

@@ -16,7 +16,7 @@ mod sheet;
 use std::process::ExitCode;
 
 use clap::Parser;
-use ryo2d::core::config::Workspace;
+use ryo2d::prelude::Workspace;
 
 use crate::args::{Cli, Command, NetplayCommand};
 use crate::error::{CliError, CliResult};
