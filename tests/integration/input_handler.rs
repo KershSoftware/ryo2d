@@ -1,9 +1,7 @@
 //! Integration tests for NetworkedInputHandler
 
-use ryo2d::prelude::{
-  Channel, Entity, Input, InputBuffer, InputProcessor, NetworkedInputHandler, SequencedInput,
-  Transform, World,
-};
+use ryo2d::prelude::{Channel, Entity, Input, NetworkedInputHandler, Transform, World};
+use ryo2d::tooling::network::{InputBuffer, InputProcessor, SequencedInput};
 use serde::{Deserialize, Serialize};
 
 /// Simple input type for testing

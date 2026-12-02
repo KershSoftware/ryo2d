@@ -490,7 +490,7 @@ Client-server multiplayer with listen-server support, the cargo feature `network
 
 - **Transport:** UDP via renet (unreliable, reliable ordered, reliable unordered channels); WebRTC through matchbox with the `matchbox` feature.
 - **Servers:** `NetworkServer` (dedicated), `ListenServer` (player-hosted).
-- **Replication:** `NetworkEntity`, `Authority`, `DirtyTracker`, `ReplicationManager`; **RPC:** `RpcRegistry`; **prediction:** `Predicted`, `PredictionHelper`.
+- **Replication:** `NetworkEntity`, `Authority`, `ReplicationManager` (its dirty tracking inside); **RPC:** `Rpc`, `SerializedRpc`; **prediction:** `Predicted`, `PredictionHelper`. The wire messages, the registries and the dirty tracker are the engine's, not in the prelude.
 
 ## Modules
 

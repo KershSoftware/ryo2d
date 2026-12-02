@@ -30,7 +30,7 @@ Ryo2D uses **renet** for reliable networking with a host-authoritative model. Su
 ┌─────────────────────────────────────────────────────────────┐
 │                        Game Code                            │
 │  ┌───────────────────────────────────────────────────────┐  │
-│  │         ReplicationManager + RpcRegistry              │  │
+│  │        ReplicationManager + Rpc + NetworkAction       │  │
 │  └─────────────────────────┬─────────────────────────────┘  │
 │                            │                                │
 │  ┌─────────────────┐  ┌────┴────┐  ┌─────────────────┐      │

@@ -62,6 +62,7 @@ struct ClientDelivery {
 ///
 /// ```
 /// use ryo2d::prelude::*;
+/// use ryo2d::tooling::network::DirtyTracker;
 ///
 /// let mut tracker = DirtyTracker::new();
 /// let network_id = NetworkId::new();

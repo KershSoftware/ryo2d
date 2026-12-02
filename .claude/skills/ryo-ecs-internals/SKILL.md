@@ -46,7 +46,7 @@ src/core/schedule.rs Phase, FixedSet, UpdateSet, PostUpdateSet, EngineSchedules,
 src/core/messages/   engine message types, register_message, SceneMessages
 ```
 
-`ecs/mod.rs` re-exports the public items, and the prelude glob-imports `crate::core::ecs::*`: **anything `pub` in `ecs/mod.rs` (including `pub use kernel::*`) is in every game's prelude.** Keep crate-internal items `pub(crate)`.
+`ecs/mod.rs` re-exports the public items, and the prelude glob-imports `crate::core::ecs::*`: **anything `pub` in `ecs/mod.rs` (including `pub use kernel::*`) is in every game's prelude.** Keep crate-internal items `pub(crate)`, the modules themselves included (`pub(crate) mod propagate;`): a `pub mod` there would put the module's name in every game file.
 
 ## The Kernel Rule
 

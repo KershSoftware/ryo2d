@@ -225,6 +225,7 @@ type EntityComponentSerializer = Box<
 ///
 /// ```
 /// use ryo2d::prelude::*;
+/// use ryo2d::tooling::network::ComponentRegistry;
 ///
 /// let mut registry = ComponentRegistry::new();
 /// registry.register::<Transform>();

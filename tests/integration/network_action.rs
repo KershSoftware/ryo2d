@@ -1,8 +1,7 @@
 //! Integration tests for NetworkAction trait
 
-use ryo2d::prelude::{
-  ActionContext, Channel, NetworkAction, RpcTypeId, SerializedAction, World, apply_received_action,
-};
+use ryo2d::prelude::{ActionContext, Channel, NetworkAction, RpcTypeId, World};
+use ryo2d::tooling::network::{SerializedAction, apply_received_action};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::rc::Rc;

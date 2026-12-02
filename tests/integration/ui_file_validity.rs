@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use ryo2d::prelude::World;
 use ryo2d::prelude::*;
+use ryo2d::tooling::{ImageLoader, ThemeLoader, UiFileLoader};
 
 /// The files under `dir` whose names end in `suffix`, skipping build output
 fn files_ending(dir: &Path, suffix: &str, found: &mut Vec<PathBuf>) {

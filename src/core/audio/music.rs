@@ -15,7 +15,7 @@ use crate::core::hash::FastSet;
 
 /// A music track, loaded from a `.music.ron` file
 /// (`ctx.assets().load::<Music>("music/theme.music.ron")`, see
-/// [`MusicLoader`](crate::core::asset::MusicLoader) for the file) or made in
+/// `MusicLoader` for the file) or made in
 /// code, and played by the engine's one music player with
 /// `ctx.audio().play_music(&handle)`.
 ///

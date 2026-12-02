@@ -82,7 +82,7 @@ use std::time::{Duration, Instant, SystemTime};
 use criterion::{BatchSize, Criterion};
 use ryo2d::prelude::*;
 use ryo2d::testing::{HeadlessEngine, shared_gpu};
-use ryo2d::tooling::pump;
+use ryo2d::tooling::{FontLoader, ImageLoader, UiFileLoader, pump};
 
 const SIZES: [u32; 4] = [32, 64, 128, 256];
 const PER_SIZE: u32 = 10;

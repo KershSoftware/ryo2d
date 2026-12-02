@@ -2,7 +2,7 @@
 name: ryo-assets
 description: "Assets - loading images, SVG, shaders, fonts, UI files, themes, audio (clips, sound and music definitions, the mixer), particle effects, skeletons and tile maps (Tiled maps, tilesets and worlds, LDtk projects) through the registry (load_now and load), asset paths, handles and what keeps an asset alive, load states and loading screens, embedded assets with add, hot reload and AssetEvent, custom asset types and loaders, and the debug checker."
 metadata:
-  version: 1.12.0
+  version: 1.13.0
 ---
 
 # Ryo2D Assets
@@ -275,7 +275,7 @@ fn update(&mut self, ctx: &mut SceneContext, _dt: f32) -> SceneAction {
 
 ## 8. Your own asset types
 
-A level format, say: a name on the first line, its background image's path on the second.
+A game's own type comes with its own loader, written with `AssetLoader`; the engine's loaders are not exported, and a game never names them (the engine registers them for its own types). A level format, say: a name on the first line, its background image's path on the second.
 
 <!-- with: struct Title; impl Scene for Title {} -->
 ```rust

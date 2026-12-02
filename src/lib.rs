@@ -79,6 +79,9 @@ pub mod tooling {
 
   // For the engine's own tests and benches, and the tile grids demo's test
   pub use crate::core::asset::pump;
+  pub use crate::core::asset::{
+    AudioClipLoader, FontLoader, ImageLoader, MusicLoader, SoundLoader, ThemeLoader, UiFileLoader,
+  };
   pub use crate::core::audio::{AudioEngine, audio_system};
   pub use crate::core::capture::read_texture_rgba;
   pub use crate::core::ecs::propagate::propagate_transforms;
@@ -89,6 +92,19 @@ pub mod tooling {
   pub use crate::core::systems::register_juice_systems;
   pub use crate::core::tilemap::edit_schedules;
   pub use crate::core::tilemap::padded::{PaddedSize, PaddedTilesets, padded_sizes};
+
+  /// The networking's wire messages and dispatch, which its tests drive directly
+  #[cfg(all(feature = "network", not(target_arch = "wasm32")))]
+  pub mod network {
+    pub use crate::core::network::action::{SerializedAction, apply_received_action};
+    pub use crate::core::network::input::{InputBuffer, InputProcessor, SequencedInput};
+    pub use crate::core::network::replication::{
+      ComponentBatchMessage, ComponentRegistry, ComponentUpdateMessage, DespawnEntityMessage,
+      DirtyTracker, FullStateSyncMessage, ReplicationMessage, SerializedComponent,
+      SpawnEntityMessage,
+    };
+    pub use crate::core::network::rpc::RpcRegistry;
+  }
 }
 
 pub use core::logging;
@@ -164,9 +180,7 @@ pub mod prelude {
   pub use winit::keyboard::KeyCode;
 
   // Audio
-  pub use crate::core::asset::{
-    AudioClipLoader, AudioClipSettings, ClipMode, MixerLoader, MusicLoader, SoundLoader,
-  };
+  pub use crate::core::asset::{AudioClipSettings, ClipMode};
   pub use crate::core::audio::{
     Audio, AudioClip, AudioClipError, AudioEmitter, AudioListener, AudioView, BusDef,
     DistortionKind, DuckDef, EffectDef, EqKind, Falloff, FocusLoss, LimitRule, MIXER_PATH, Mixer,
@@ -221,7 +235,7 @@ pub mod prelude {
   pub use crate::core::gameplay::{
     Checkpoint, CheckpointReached, Dash, KillZone, Killed, MoveBindings, MoveIntent, MovementEvent,
     MovementEventKind, PickedUp, Pickup, PlatformerMovement, PlatformerState, Respawn,
-    TopDownMovement, TopDownState, WallJump, read_move_bindings,
+    TopDownMovement, TopDownState, WallJump,
   };
 
   // 2D lighting
@@ -233,10 +247,8 @@ pub mod prelude {
   // Assets
   pub use crate::core::asset::{
     Asset, AssetChanges, AssetError, AssetEvent, AssetId, AssetLoader, AssetPath, AssetServer,
-    AssetSettings, AssetSource, Assets, AssetsView, BitmapFontLoader, CheckContext, DiskSource,
-    FontLoader, FontSettings, Handle, ImageLoader, ImageSettings, LoadContext, LoadState,
-    MemorySource, ParticleEffectLoader, Progress, ShaderLoader, SkeletonLoader, SvgSize,
-    ThemeLoader, UiFileLoader, UntypedAssetId,
+    AssetSettings, AssetSource, Assets, AssetsView, CheckContext, DiskSource, FontSettings, Handle,
+    ImageSettings, LoadContext, LoadState, MemorySource, Progress, SvgSize, UntypedAssetId,
   };
   pub use crate::core::asset::{AssetStats, TypeStats};
 
@@ -283,12 +295,11 @@ pub mod prelude {
   pub use crate::core::tilemap::{
     CHUNK_SIZE, CellOutline, ChunkEvent, ChunkOwned, ChunkRequest, ChunkTiles, Climber,
     FloorChanged, GridShape, ImageLayer, IntGrid, IntGridKey, Lattice, LayerGrid, LayerInfo,
-    LayerKind, LayerRef, LdtkLevel, LdtkLoader, LdtkProject, MapEvent, MapFloor, MapFloors,
-    MapGrid, MapIds, MapLayer, MapLayerRef, MapObject, MapObjectData, MapOccluder, MapRoot,
-    MapStream, MapTile, MapsView, Neighbour, NeighbourDirection, ObjectShape, Properties,
-    PropertyValue, SavedChunks, StaggerAxis, StaggerIndex, StreamAnchor, StreamStatus, Tile,
-    TileData, TileFlip, TileFrame, TileGrid, TileLayerData, TileMap, TileShape,
-    TileTransformations, TileWorld, TileWorldLoader, TiledMapLoader, TiledTilesetLoader, Tileset,
+    LayerKind, LayerRef, LdtkLevel, LdtkProject, MapEvent, MapFloor, MapFloors, MapGrid, MapIds,
+    MapLayer, MapLayerRef, MapObject, MapObjectData, MapOccluder, MapRoot, MapStream, MapTile,
+    MapsView, Neighbour, NeighbourDirection, ObjectShape, Properties, PropertyValue, SavedChunks,
+    StaggerAxis, StaggerIndex, StreamAnchor, StreamStatus, Tile, TileData, TileFlip, TileFrame,
+    TileGrid, TileLayerData, TileMap, TileShape, TileTransformations, TileWorld, Tileset,
     TilesetImage, TilesetSource, URect, WangColor, WangKind, WangSet, WangTile, WorldLayout,
     WorldLevel, WorldLevelOf, WorldRef,
   };
@@ -370,30 +381,23 @@ pub mod prelude {
   // Network replication
   #[cfg(all(feature = "network", not(target_arch = "wasm32")))]
   pub use crate::core::network::replication::{
-    Authority, ComponentBatchMessage, ComponentRegistry, ComponentTypeId, ComponentUpdateMessage,
-    DespawnEntityMessage, DirtyTracker, FullStateSyncMessage, NetworkEntity, NetworkEntityBuilder,
-    NetworkId, NetworkedValue, Replicated, ReplicationManager, ReplicationMessage,
-    SerializedComponent, SpawnEntityMessage,
+    Authority, ComponentTypeId, NetworkEntity, NetworkEntityBuilder, NetworkId, NetworkedValue,
+    Replicated, ReplicationManager,
   };
 
   // RPC
   #[cfg(all(feature = "network", not(target_arch = "wasm32")))]
-  pub use crate::core::network::rpc::{
-    ReceivedRpc, Rpc, RpcRegistry, RpcTarget, RpcTypeId, SerializedRpc,
-  };
+  pub use crate::core::network::rpc::{ReceivedRpc, Rpc, RpcTarget, RpcTypeId, SerializedRpc};
 
   // Network input (derive macro and helpers)
   #[cfg(all(feature = "network", not(target_arch = "wasm32")))]
-  pub use crate::core::network::input::{
-    InputBuffer, InputProcessor, NetworkInput, NetworkInputTrait, NetworkedInputHandler,
-    SequencedInput,
-  };
+  pub use crate::core::network::input::{NetworkInput, NetworkInputTrait, NetworkedInputHandler};
 
   // Network actions (local and networked execution)
   #[cfg(all(feature = "network", not(target_arch = "wasm32")))]
   pub use crate::core::network::action::{
-    ActionContext, ActionError, NetworkAction, SerializedAction, apply_received_action,
-    execute_action, execute_action_broadcast, execute_action_server, try_execute_action,
+    ActionContext, ActionError, NetworkAction, execute_action, execute_action_broadcast,
+    execute_action_server, try_execute_action,
   };
 
   // Client-side prediction

@@ -33,7 +33,7 @@ pub const MIXER_PATH: &str = "audio/mixer.mixer.ron";
 
 /// The bus tree, loaded from a `.mixer.ron` file (the engine loads
 /// [`MIXER_PATH`] if the game has one; see
-/// [`MixerLoader`](crate::core::asset::MixerLoader) for the file).
+/// `MixerLoader` for the file).
 ///
 /// The standard buses always exist: `master`, and under it `music`, `sfx`,
 /// `ui`, `voice` and `ambience`. A mixer adjusts them and adds a game's own

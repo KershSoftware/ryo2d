@@ -6,12 +6,12 @@
 //! stay in their modules (`propagate::propagate_transforms`,
 //! `interpolate::render_global`, ...).
 
-pub mod interpolate;
-pub mod kernel;
-pub mod pooling;
-pub mod propagate;
-pub mod transform;
-pub mod world_ext;
+pub(crate) mod interpolate;
+pub(crate) mod kernel;
+pub(crate) mod pooling;
+pub(crate) mod propagate;
+pub(crate) mod transform;
+pub(crate) mod world_ext;
 
 mod components;
 mod floor;

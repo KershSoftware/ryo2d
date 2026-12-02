@@ -735,3 +735,104 @@ fn blank_string_literals(source: &str) -> String {
   }
   out
 }
+
+#[test]
+fn the_prelude_exports_none_of_the_engines_loaders() {
+  let loaders: Vec<String> = prelude_exports()
+    .into_iter()
+    .map(|e| e.name)
+    .filter(|n| n.ends_with("Loader") && n != "AssetLoader")
+    .collect();
+  assert!(
+    loaders.is_empty(),
+    "the prelude exports the engine's loaders {loaders:?}; a game writes its own \
+     with AssetLoader and never names the engine's"
+  );
+}
+
+/// Every function, module, macro and crate the prelude exports, by what it is.
+/// One more is a line here, written on purpose.
+const LOWER_CASE: &[(&str, &str)] = &[
+  ("debug", "macro"),
+  ("error", "macro"),
+  ("info", "macro"),
+  ("trace", "macro"),
+  ("warn", "macro"),
+  ("warn_once", "macro"),
+  ("profile_function", "macro"),
+  ("profile_scope", "macro"),
+  ("bevy_ecs", "the crate the derives expand to"),
+  ("rand", "crate"),
+  ("steering", "module of steering functions"),
+  ("pass_ids", "module of pass names"),
+  ("widgets", "module of the UI's builder types"),
+  ("downcast_return", "function"),
+  ("falloff_gain_db", "function"),
+  ("pan_for", "function"),
+  ("volume_to_db", "function"),
+  ("parse_resolution", "function"),
+  ("execute_action", "function"),
+  ("execute_action_broadcast", "function"),
+  ("execute_action_server", "function"),
+  ("try_execute_action", "function"),
+];
+
+#[test]
+fn every_function_and_module_in_the_prelude_is_listed() {
+  let exported: Vec<String> = prelude_exports()
+    .into_iter()
+    .filter(|e| e.module.is_none())
+    .map(|e| e.name)
+    .filter(|n| n.starts_with(|c: char| c.is_ascii_lowercase()))
+    .collect();
+  let unlisted: Vec<&String> = exported
+    .iter()
+    .filter(|n| !LOWER_CASE.iter().any(|(listed, _)| listed == n))
+    .collect();
+  let missing: Vec<&str> = LOWER_CASE
+    .iter()
+    .map(|(listed, _)| *listed)
+    .filter(|listed| !exported.iter().any(|n| n == listed))
+    .collect();
+  assert!(
+    unlisted.is_empty(),
+    "the prelude exports {unlisted:?}, which LOWER_CASE does not list: a system, a \
+     loader's helper or an engine module is not a game's to name"
+  );
+  assert!(
+    missing.is_empty(),
+    "LOWER_CASE lists {missing:?}, which the prelude does not export"
+  );
+}
+
+#[test]
+fn the_prelude_carries_no_networking_wire_or_dispatch_name() {
+  // What the transport and replication send and how they dispatch it: the
+  // engine's, not a game's
+  const WIRE_AND_DISPATCH: &[&str] = &[
+    "ComponentBatchMessage",
+    "ComponentUpdateMessage",
+    "DespawnEntityMessage",
+    "FullStateSyncMessage",
+    "SpawnEntityMessage",
+    "ReplicationMessage",
+    "SerializedComponent",
+    "SerializedAction",
+    "ComponentRegistry",
+    "RpcRegistry",
+    "DirtyTracker",
+    "InputBuffer",
+    "InputProcessor",
+    "SequencedInput",
+    "apply_received_action",
+  ];
+  let exported: Vec<String> = prelude_exports()
+    .into_iter()
+    .map(|e| e.name)
+    .filter(|n| WIRE_AND_DISPATCH.contains(&n.as_str()))
+    .collect();
+  assert!(
+    exported.is_empty(),
+    "the prelude exports the networking's wire and dispatch names {exported:?}"
+  );
+}

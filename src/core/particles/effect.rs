@@ -255,7 +255,7 @@ impl SubEmitter {
 /// Angles are in degrees. Build one with [`ParticleEffect::new`] and the `with_*`
 /// builders, start from a preset such as [`ParticleEffect::fire`], or load one
 /// from a `.particles.ron` file
-/// ([`ParticleEffectLoader`](crate::core::asset::ParticleEffectLoader)).
+/// (`ParticleEffectLoader`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParticleEffect {
   /// Particles per second, on top of the bursts

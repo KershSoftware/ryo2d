@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use ryo2d::prelude::World;
 use ryo2d::prelude::*;
+use ryo2d::tooling::{AudioClipLoader, MusicLoader, SoundLoader};
 
 /// The sample games that play sound
 const GAMES: [&str; 4] = ["breakout", "bullet-hell", "flappy", "leap-king"];

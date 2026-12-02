@@ -13,7 +13,7 @@ use crate::core::asset::{Asset, Handle};
 
 /// A sound definition: how one sound plays, loaded from a `.sound.ron` file
 /// (`ctx.assets().load::<Sound>("sfx/step.sound.ron")`, see
-/// [`SoundLoader`](crate::core::asset::SoundLoader) for the file) or made in
+/// `SoundLoader` for the file) or made in
 /// code, and played with `ctx.audio().play(&handle)`.
 ///
 /// Each play picks one of its clips by weight, avoiding the latest picks
