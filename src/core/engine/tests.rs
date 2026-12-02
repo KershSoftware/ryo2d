@@ -3,8 +3,12 @@
 use super::*;
 use winit::keyboard::KeyCode;
 
+use super::builder::apply_launch_overrides;
+use crate::core::asset::AssetSource;
 use crate::core::audio::VolumeKind;
-use crate::core::scene::{SceneAction, SceneContext};
+use crate::core::config::DisplayMode;
+use crate::core::render::UiResolution;
+use crate::core::scene::{Scene, SceneAction, SceneContext};
 use crate::core::settings::persist::{DEBOUNCE, SettingsSaveFailed, SettingsWriter};
 
 struct EmptyScene;
@@ -42,7 +46,7 @@ fn builder_only_fields_survive_resolve() {
   assert_eq!(r.config.settings.target_fps, 144);
   assert_eq!(r.config.settings.fixed_hz, 120);
   assert!(!r.config.settings.resizable);
-  assert_eq!(r.config.window_size, Some((800, 600)));
+  assert_eq!(r.config.initial_window_size, Some((800, 600)));
   assert_eq!(r.config.settings.ui_scale, Some(2.0));
 }
 
@@ -168,7 +172,10 @@ fn missing_preference_keys_fall_through_to_builder_and_project() {
     .start_scene(EmptyScene)
     .resolve_in(Some(&ws), false);
   assert_eq!(r.config.settings.resolution, (800, 600));
-  assert_eq!(r.config.display_mode, DisplayMode::BorderlessFullscreen);
+  assert_eq!(
+    r.config.initial_display_mode,
+    DisplayMode::BorderlessFullscreen
+  );
   assert!(!r.settings.vsync());
   assert_eq!(r.settings.volume(VolumeKind::Master), 0.3);
   assert!(r.config.debug.show_fps);
@@ -198,9 +205,9 @@ fn the_player_file_overrides_the_project_for_kept_settings_only() {
   assert_eq!(r.settings.volume(VolumeKind::Master), 0.1);
   assert_eq!(r.settings.volume(VolumeKind::Music), 0.2);
   assert!(r.settings.vsync());
-  assert_eq!(r.config.display_mode, DisplayMode::Windowed);
+  assert_eq!(r.config.initial_display_mode, DisplayMode::Windowed);
   // The player's window size sizes the window; the game keeps its resolution
-  assert_eq!(r.config.window_size, Some((1600, 900)));
+  assert_eq!(r.config.initial_window_size, Some((1600, 900)));
   assert_eq!(r.config.settings.resolution, (800, 600));
 
   // Settings outside the filter come from the builder and Ryo.toml
@@ -208,8 +215,11 @@ fn the_player_file_overrides_the_project_for_kept_settings_only() {
   assert_eq!(r.settings.volume(VolumeKind::Master), 0.1);
   assert_eq!(r.settings.volume(VolumeKind::Music), 0.4);
   assert!(!r.settings.vsync());
-  assert_eq!(r.config.display_mode, DisplayMode::BorderlessFullscreen);
-  assert_eq!(r.config.window_size, Some((800, 600)));
+  assert_eq!(
+    r.config.initial_display_mode,
+    DisplayMode::BorderlessFullscreen
+  );
+  assert_eq!(r.config.initial_window_size, Some((800, 600)));
 }
 
 #[test]
@@ -229,7 +239,11 @@ fn a_headless_engine_reads_settings_from_its_memory_store_and_never_from_disk() 
     .start_scene(EmptyScene)
     .resolve_in(Some(&ws), true);
   assert_eq!(r.settings.volume(VolumeKind::Music), 0.6, "the store's");
-  assert_eq!(r.config.window_size, Some((320, 180)), "not the disk's");
+  assert_eq!(
+    r.config.initial_window_size,
+    Some((320, 180)),
+    "not the disk's"
+  );
 
   // Its own store, when it is given none
   let r = EngineBuilder::new()
@@ -258,7 +272,7 @@ fn saved_720p_survives_a_different_ryo_toml_resolution() {
     .with_user_preferences([crate::core::config::UserPreference::Resolution])
     .start_scene(EmptyScene)
     .resolve_in(Some(&ws), false);
-  assert_eq!(r.config.window_size, Some((1280, 720)));
+  assert_eq!(r.config.initial_window_size, Some((1280, 720)));
   assert_eq!(r.config.settings.resolution, (1920, 1080));
   let raw = std::fs::read_to_string(dir.path().join("data/system.json")).unwrap();
   assert!(raw.contains("1280x720"));
@@ -754,7 +768,7 @@ fn repeated_builder_calls_and_filters() {
     .start_scene(EmptyScene)
     .resolve_in(Some(&ws), false);
   assert_eq!(r.settings.volume(VolumeKind::Master), 0.2);
-  assert_eq!(r.config.window_size, Some((1600, 900)));
+  assert_eq!(r.config.initial_window_size, Some((1600, 900)));
   // Vsync isn't in either filter: the last builder call wins
   assert!(r.settings.vsync());
 }
@@ -1011,7 +1025,7 @@ fn the_default_is_resolution_independent_and_resizable() {
   let config = EngineConfig::default();
   assert_eq!(config.presentation, Presentation::ResolutionIndependent);
   assert!(config.settings.resizable);
-  assert_eq!(config.window_size, None);
+  assert_eq!(config.initial_window_size, None);
 }
 
 #[test]
@@ -1846,7 +1860,7 @@ fn window_info_holds_the_display_mode_after_a_change() {
   let mut engine = EngineBuilder::new()
     .start_scene(EmptyScene)
     .build_headless();
-  assert_eq!(engine.config.display_mode, DisplayMode::Windowed);
+  assert_eq!(engine.config.initial_display_mode, DisplayMode::Windowed);
 
   engine.follow_os_window(DisplayMode::BorderlessFullscreen, None);
   assert_eq!(
@@ -1854,7 +1868,7 @@ fn window_info_holds_the_display_mode_after_a_change() {
     DisplayMode::BorderlessFullscreen
   );
   assert_eq!(
-    engine.config.display_mode,
+    engine.config.initial_display_mode,
     DisplayMode::Windowed,
     "the build's mode"
   );

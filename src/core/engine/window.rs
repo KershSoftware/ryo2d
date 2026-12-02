@@ -755,7 +755,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
     let (width, height) = initial_window_size(
       self.config.presentation,
       self.config.settings.resolution,
-      self.config.window_size,
+      self.config.initial_window_size,
     );
 
     let display_mode = self.world.resource::<WindowInfo>().display_mode();

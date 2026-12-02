@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::*;
 use crate::core::saves::{MemorySaves, SaveFinished, SaveOp, SavesView};
-use crate::core::scene::{SceneAction, SceneContext};
+use crate::core::scene::{Scene, SceneAction, SceneContext};
 use crate::core::testing::HeadlessEngine;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

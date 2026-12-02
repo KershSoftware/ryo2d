@@ -8,7 +8,7 @@ use super::*;
 use crate::core::asset::{AssetError, AssetEvent, Assets, AssetsView, Handle, MemorySource};
 use crate::core::ecs::kernel::{MessageCursor, Messages};
 use crate::core::graphics::{Image, WgpuRenderer};
-use crate::core::scene::{SceneAction, SceneContext};
+use crate::core::scene::{Scene, SceneAction, SceneContext};
 use crate::core::ui::{Theme, UiTheme};
 
 struct Idle;

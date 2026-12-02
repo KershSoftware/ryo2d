@@ -63,7 +63,7 @@ The fixtures are `tests/fixtures/saves/system-format1.json`, `system-format2.jso
 
 ## In the engine
 
-**Start-up** (`EngineBuilder::resolve_in`, `engine/mod.rs`):
+**Start-up** (`EngineBuilder::resolve_in`, `engine/builder.rs`):
 
 - **Defaults.** `resolve_settings` gives the resolved settings (engine defaults, then the project, then the builder); `player_defaults` turns them into the game's `EngineValues`. The default window size is the window the game opens (`initial_window_size` of the presentation, resolution and builder `window_size`), in logical pixels.
 - **Kept.** The kept filter is every `with_user_preferences` filter combined. The builder's `game_settings::<T>(key)` and `game_settings_versioned::<T>(key, versions)` register sections into the builder's `SectionRegistry` at the call (so a gap in the versions panics there), and it moves into `Settings`.

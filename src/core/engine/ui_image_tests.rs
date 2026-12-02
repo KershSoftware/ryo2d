@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::*;
 use crate::core::asset::{Assets, DiskSource, Handle};
 use crate::core::graphics::{Image, WgpuRenderer};
-use crate::core::scene::{SceneAction, SceneContext};
+use crate::core::scene::{Scene, SceneAction, SceneContext};
 use crate::core::ui::immediate::UiCommand;
 use crate::core::ui::{Rect, UiArgs, UiContext, UiNode};
 use glam::Vec2;

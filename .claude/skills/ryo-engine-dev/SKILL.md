@@ -2,7 +2,7 @@
 name: ryo-engine-dev
 description: Working on the Ryo2D engine - the frame's phases, module map, resources, public API, crates, the dev_tools build condition, logging in engine code, profiling scopes and testing (the build without tools included).
 metadata:
-  version: 2.15.0
+  version: 2.16.0
 ---
 
 # Ryo2D Engine Developer
@@ -122,7 +122,7 @@ Engine::frame
 
 | Module | Purpose |
 |--------|---------|
-| `engine/` | `Engine`, `EngineBuilder`, `EngineConfig`; `frame.rs` the loop, `extract.rs` world-to-draw-list and present, `window.rs` the winit handler, `frozen.rs` the build config's read-only holder |
+| `engine/` | `Engine`; `builder.rs` `EngineBuilder` and the resolution of a build, `config.rs` `EngineConfig`; `frame.rs` the loop, `extract.rs` world-to-draw-list and present, `window.rs` the winit handler, `frozen.rs` the build config's read-only holder |
 | `schedule.rs` | `Phase`, the sets, `EngineSchedules`, `SceneSchedules` |
 | `time.rs` | `Time` and the three clocks |
 | `input/`, `input_script.rs` | `Input` rebuilt each frame from `InputEvent`s (virtual pad events included), the last-used device; `actions.rs` named actions with bindings, groups, rebinding with swaps and saved overrides; `labels.rs` prompt labels and `PadFamily`; `RYO_INPUT` scripting (keys, mouse, wheel, pad buttons, sticks) |
