@@ -44,10 +44,11 @@ Engine::frame
 │                     drain_save_results (finished saves as SaveFinished, the settings
 │                     file's results to its writer, SettingsSaveFailed); then the console (a dev
 │                     tool; while open: the log's new records, animation, input, commands)
-├─ UI pass            resolve first, once a frame, against last frame's UI records: the
-│                     pointer, the wheel, then focus and navigation from the ui.* actions;
-│                     then each visible scene bottom-up: its node trees (unchanged subtrees
-│                     copied, unchanged nodes replayed), then Scene::ui (each top-level container
+├─ UI pass            Engine::ui_pass (engine/ui_pass.rs): resolve first, once a frame, against
+│                     last frame's UI records: the pointer, the wheel, then focus and
+│                     navigation from the ui.* actions; then each visible scene bottom-up:
+│                     its node trees (unchanged subtrees copied, unchanged nodes replayed),
+│                     then Scene::ui (each top-level container
 │                     laid out by Taffy when its show() returns, popups at the scene's end),
 │                     debug overlays, console; consumption and used actions applied to Input;
 │                     a SceneAction applies at once (a scene change redraws the UI once)
@@ -122,7 +123,7 @@ Engine::frame
 
 | Module | Purpose |
 |--------|---------|
-| `engine/` | `Engine`; `builder.rs` `EngineBuilder` and the resolution of a build, `config.rs` `EngineConfig`; `frame.rs` the loop, `extract.rs` world-to-draw-list and present, `window.rs` the winit handler, `frozen.rs` the build config's read-only holder |
+| `engine/` | `Engine`; `builder.rs` `EngineBuilder` and the resolution of a build, `config.rs` `EngineConfig`; `frame.rs` the loop, `ui_pass.rs` the UI pass and its state (`UiPassState`), `extract.rs` world-to-draw-list and present, `window.rs` the winit handler, `frozen.rs` the build config's read-only holder |
 | `schedule.rs` | `Phase`, the sets, `EngineSchedules`, `SceneSchedules` |
 | `time.rs` | `Time` and the three clocks |
 | `input/`, `input_script.rs` | `Input` rebuilt each frame from `InputEvent`s (virtual pad events included), the last-used device; `actions.rs` named actions with bindings, groups, rebinding with swaps and saved overrides; `labels.rs` prompt labels and `PadFamily`; `RYO_INPUT` scripting (keys, mouse, wheel, pad buttons, sticks) |

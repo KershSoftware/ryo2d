@@ -1,60 +1,33 @@
 //! One frame: clocks, input, the UI pass, the fixed steps, then render.
 
-use std::sync::Arc;
 use std::time::Duration;
 use web_time::Instant;
 
-use glam::Vec2;
-use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use super::rumble::GilrsBackend;
 use super::{Engine, FrameOutcome, PresentOutcome, QuitRequested, SceneHost};
-use crate::core::asset::AssetsView;
 use crate::core::audio::AudioEngine;
 use crate::core::config::DisplayMode;
 #[cfg(dev_tools)]
 use crate::core::console::Console;
-use crate::core::diagnostics as overlays;
 use crate::core::diagnostics::FrameCost;
+use crate::core::ecs::kernel::CheckChangeTicks;
 use crate::core::ecs::kernel::Messages;
-use crate::core::ecs::kernel::{CheckChangeTicks, DetectChanges};
 use crate::core::ecs::{On, Res, ResMut, Resource, World};
 use crate::core::error::EngineError;
-use crate::core::input::{Binding, Input, InputEvent, PlayerEvent, PlayerJoined, PlayerPadLost};
+use crate::core::input::{Input, InputEvent, PlayerEvent, PlayerJoined, PlayerPadLost};
 use crate::core::messages::update_messages;
-use crate::core::scene::{Applied, SceneAction};
+use crate::core::scene::Applied;
 use crate::core::schedule::Phase;
 use crate::core::settings::Settings;
 use crate::core::settings::apply::diff;
 use crate::core::settings::persist::SettingsWriter;
 use crate::core::shaders::EffectsManager;
-use crate::core::text::TextIcons;
 use crate::core::time::Time;
-use crate::core::ui::interact::{
-  PointerInput, PointerOutcome, apply_scroll_requests, resolve_pointer, route_wheel,
-};
-use crate::core::ui::memory::UiSound;
-use crate::core::ui::nav::{NavInput, resolve_focus};
-use crate::core::ui::theme::{Theme, load_skin, refresh_skins, use_followed};
-use crate::core::ui::widgets::rebind::note_rebind;
-use crate::core::ui::{ThemeSound, ThemeSoundSource, UiContext, UiInput, UiTheme};
+use crate::core::ui::UiTheme;
 use crate::core::window::{WindowInfo, WindowRequest};
 use crate::profile_scope;
-
-/// The UI's direction actions: Up, Down, Left, Right
-const NAV_DIRECTIONS: [&str; 4] = ["ui.up", "ui.down", "ui.left", "ui.right"];
-
-/// What the frame's UI pass did besides drawing, kept for
-/// `HeadlessEngine::ui_snapshot`: the input the last pass consumed, the
-/// presses its rebinding rows captured, and the UI actions navigation used
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Default)]
-pub(crate) struct UiPassLog {
-  pub(crate) consumed: UiInput,
-  pub(crate) rebinds: Vec<crate::core::ui::immediate::PendingRebind>,
-  pub(crate) used: Vec<&'static str>,
-}
 
 /// The real delta the loop chose for this frame: `Some` for headless runs
 /// and tests, `None` for the wall clock.
@@ -186,7 +159,7 @@ impl Engine {
     let update_start = Instant::now();
     {
       profile_scope!("cpu:update");
-      self.ui_pass_index = 0;
+      self.ui.pass_index = 0;
       self.ui_pass();
       if !self.engine_resources_present() {
         return FrameOutcome::Failed;
@@ -627,7 +600,7 @@ impl Engine {
     }
     let real_dt = self.world.resource::<Time>().real.delta();
     let to_screen = self.console_pixel_scale();
-    let to_ui = self.ui_space.mouse_scale;
+    let to_ui = self.ui.space.mouse_scale;
     let log_scope = self.log_scope;
     let submitted =
       self
@@ -709,487 +682,6 @@ impl Engine {
       .unwrap_or_default()
   }
 
-  /// The UI pass: the scenes' `ui` (visible scenes, bottom-up), then the
-  /// debug overlays and the console, before any fixed step. What it consumes
-  /// is hidden from gameplay for the frame, and the scene action it returns
-  /// applies at once. When that action brings a new scene to the top, the UI
-  /// is drawn again so the frame shows the new scene's UI, not none; once
-  /// only, so a scene that switches on every call cannot loop.
-  ///
-  /// The UI memory and layout keep one frame per engine frame: they begin
-  /// with the first pass and end after the last.
-  fn ui_pass(&mut self) {
-    for _ in 0..2 {
-      let Some(action) = self.draw_ui() else {
-        break;
-      };
-      if matches!(action, SceneAction::Continue) {
-        break;
-      }
-      let (applied, top_changed) = with_host(&mut self.world, |world, host| {
-        let scenes = &mut host.scenes;
-        let before = scenes.top_scope();
-        let applied = scenes.apply(action, world);
-        (applied, scenes.top_scope() != before)
-      });
-      if applied == Applied::Quit {
-        self.world.insert_resource(QuitRequested);
-        break;
-      }
-      if !top_changed {
-        break;
-      }
-    }
-    if self.ui_pass_index > 0 {
-      self.ui_memory.end_frame();
-      self.ui_layout.end_frame();
-      // Node records not drawn this frame go, as widget state does
-      crate::core::ui::nodes::end_frame(&mut self.world, &self.ui_memory);
-    }
-  }
-
-  /// A trackpad's logical pixels in the console's units
-  #[cfg(dev_tools)]
-  fn console_pixel_scale(&self) -> f32 {
-    self.ui_space.mouse_scale * self.logical_to_screen()
-  }
-
-  /// Screen units per logical window pixel (1 without a renderer, where
-  /// the pointer is not mapped either)
-  fn logical_to_screen(&self) -> f32 {
-    self.renderer().map_or(1.0, |renderer| {
-      let scale = renderer.mapping().scale();
-      if scale.is_finite() && scale > 0.0 {
-        self.world.resource::<WindowInfo>().scale_factor() as f32 / scale
-      } else {
-        1.0
-      }
-    })
-  }
-
-  /// Resolve the frame's pointer (`input`, in UI units) against last
-  /// frame's records of the top scene, the console blocking it while shown
-  fn resolve_pointer(&mut self, input: &UiInput, theme: &Theme) -> PointerOutcome {
-    let buttons = [MouseButton::Left, MouseButton::Right];
-    let (x, y) = input.mouse_position();
-    let pointer = PointerInput {
-      position: Vec2::new(x, y),
-      pressed: buttons.map(|b| input.mouse_pressed(b)),
-      released: buttons.map(|b| input.mouse_released(b)),
-      down: buttons.map(|b| input.mouse_down(b)),
-      time: f64::from(self.world.resource::<Time>().real.elapsed()),
-      double_click: f64::from(theme.metrics.double_click),
-    };
-    let top = with_host(&mut self.world, |_, host| host.scenes.top_scope());
-    let console = self.console_rect();
-    let outcome = resolve_pointer(
-      &mut self.ui_memory,
-      &pointer,
-      top,
-      console.as_slice(),
-      theme.metrics.drag_threshold,
-    );
-    // Then the wheel: the scroll areas under the pointer take it, never
-    // under the console. The wheel over the UI is consumed whether or not
-    // an area moved (`outcome.consume_wheel`), as a press over it is.
-    apply_scroll_requests(&mut self.ui_memory);
-    let (wheel_x, wheel_y) = input.scroll_wheel_lines();
-    // A trackpad moves content as far as the pointer would move: logical
-    // pixels to screen units to UI units, the pointer's scales with no offset
-    let (pixel_x, pixel_y) = input.scroll_pixels();
-    let to_ui = self.ui_space.mouse_scale * self.logical_to_screen();
-    let pixels = Vec2::new(pixel_x, pixel_y) * to_ui;
-    let shift = input.key_down(KeyCode::ShiftLeft) || input.key_down(KeyCode::ShiftRight);
-    let blocked = console.iter().any(|c| c.contains(x, y));
-    let taken = !blocked
-      && route_wheel(
-        &mut self.ui_memory,
-        pointer.position,
-        Vec2::new(wheel_x, wheel_y),
-        pixels,
-        shift,
-        top,
-        theme.metrics.scroll_line,
-      );
-    PointerOutcome {
-      consume_wheel: outcome.consume_wheel || taken,
-      ..outcome
-    }
-  }
-
-  /// Where the open console is, which takes the pointer from the UI
-  #[cfg(dev_tools)]
-  fn console_rect(&self) -> Option<crate::core::ui::Rect> {
-    self
-      .world
-      .get_resource::<Console>()
-      .filter(|console| console.visible)
-      .map(Console::window_rect)
-  }
-
-  /// No console: a build without tools
-  #[cfg(not(dev_tools))]
-  fn console_rect(&self) -> Option<crate::core::ui::Rect> {
-    None
-  }
-
-  /// The console's cursor over the game's this frame (`None`: no opinion)
-  #[cfg(dev_tools)]
-  pub(super) fn console_cursor(&self) -> Option<crate::core::cursor::CursorStyle> {
-    self.console_cursor
-  }
-
-  /// No console: a build without tools
-  #[cfg(not(dev_tools))]
-  pub(super) fn console_cursor(&self) -> Option<crate::core::cursor::CursorStyle> {
-    None
-  }
-
-  /// Resolve the keyboard and gamepad focus from the UI actions, after the
-  /// pointer, and hide the actions it used from gameplay
-  fn resolve_navigation(&mut self, theme: &Theme) {
-    let top = with_host(&mut self.world, |_, host| host.scenes.top_scope());
-    let dt = self.world.resource::<Time>().real.delta();
-    let input = self.world.resource::<Input>();
-    let nav = NavInput {
-      pressed: NAV_DIRECTIONS.map(|action| input.ui_action_pressed(action)),
-      held: NAV_DIRECTIONS.map(|action| input.ui_action_held(action)),
-      confirm: input.ui_action_pressed("ui.confirm"),
-      back: input.ui_action_pressed("ui.back"),
-      next: input.ui_action_pressed("ui.next"),
-      shift: input.key_down(KeyCode::ShiftLeft) || input.key_down(KeyCode::ShiftRight),
-      tab_next: input.ui_action_pressed("ui.tab_next"),
-      tab_prev: input.ui_action_pressed("ui.tab_prev"),
-      right_stick: Vec2::from(input.ui_right_stick()),
-      device: input.last_device(),
-      dt,
-      repeat_delay: theme.metrics.repeat_delay,
-      repeat_rate: theme.metrics.repeat_rate,
-    };
-    let pointer = &self.ui_memory.interact;
-    let moved = pointer.pointer != pointer.prev_pointer;
-    let outcome = resolve_focus(&mut self.ui_memory, &nav, top, moved);
-    take_actions(
-      &mut self.world.resource_mut::<Input>(),
-      &outcome.used,
-      &mut self.ui_binding_capture,
-    );
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-      self.ui_pass_log.used = outcome.used;
-    }
-  }
-
-  /// The theme for this UI pass: a followed theme asset that changed is
-  /// used, and the images of new skins are loaded
-  fn refresh_ui_theme(&mut self) -> Arc<Theme> {
-    let loaded = &mut self.theme_generation;
-    self
-      .world
-      .resource_scope(|world, mut theme: crate::core::ecs::Mut<UiTheme>| {
-        use_followed(&mut theme, world);
-        let mut assets = AssetsView::new(world);
-        refresh_skins(&mut theme, loaded, |source| load_skin(&mut assets, source));
-        theme.shared()
-      })
-  }
-
-  /// What the theme's UI sounds play, found again when its generation
-  /// changes (so a starting theme's on the first pass): what a theme file's
-  /// loader gave, or the file a theme made in code names, loaded through
-  /// the registry, which warns once about one that does not load (that
-  /// sound stays silent)
-  fn load_ui_sounds(&mut self, theme: &Theme) {
-    let generation = self.world.resource::<UiTheme>().generation();
-    if self.sounds_generation == Some(generation) {
-      return;
-    }
-    self.sounds_generation = Some(generation);
-    let assets = AssetsView::new(&mut self.world);
-    for (slot, event) in self.ui_sounds.iter_mut().zip(UiSound::ALL) {
-      let sound = theme.sounds.get(event);
-      *slot = match (&sound.sound, sound.path.as_deref()) {
-        (Some(source), _) => Some(source.clone()),
-        (None, Some(path)) if ThemeSound::is_definition(path) => {
-          Some(ThemeSoundSource::Sound(assets.load(path)))
-        }
-        (None, Some(path)) => Some(ThemeSoundSource::Clip(assets.load(path))),
-        (None, None) => None,
-      };
-    }
-  }
-
-  /// Play the theme's sound for each event this frame's UI raised, through
-  /// the audio engine on the `ui` bus at the theme's volume. One still
-  /// loading is refused (logged), with no warning
-  fn play_ui_sounds(&mut self, theme: &Theme) {
-    let raised = &self.ui_memory.interact.sounds;
-    let from = self.sounds_played.min(raised.len());
-    let fresh = &raised[from..];
-    self.sounds_played = raised.len();
-    let Some(volume_db) = theme.sounds.gain() else {
-      return;
-    };
-    if fresh.is_empty() {
-      return;
-    }
-    let sounds = &self.ui_sounds;
-    self
-      .world
-      .try_resource_scope(|world, mut engine: crate::core::ecs::Mut<AudioEngine>| {
-        for &event in fresh {
-          let source = UiSound::ALL
-            .iter()
-            .zip(sounds)
-            .find_map(|(kind, source)| (*kind == event).then_some(source.as_ref()))
-            .flatten();
-          if let Some(source) = source {
-            engine.play_ui(world, source.playable(), volume_db);
-          }
-        }
-      });
-  }
-
-  /// Bring what prompts read up to date: the last device and pad family,
-  /// every action's bindings (copied again only when they changed) and the
-  /// game's glyphs (when `TextIcons` changed)
-  fn refresh_prompts(&mut self) {
-    let input = self.world.resource::<Input>();
-    let prompts = Arc::make_mut(&mut self.prompts);
-    prompts.sync_input(input.last_device(), input.pad_family(), input.actions());
-    match self.world.get_resource_ref::<TextIcons>() {
-      Some(icons) if self.prompt_icons != Some(icons.last_changed()) => {
-        prompts.icons = TextIcons::clone(&icons);
-        prompts.generation += 1;
-        self.prompt_icons = Some(icons.last_changed());
-      }
-      Some(_) => {}
-      None => {
-        if self.prompt_icons.is_some() {
-          prompts.generation += 1;
-        }
-        prompts.icons = TextIcons::default();
-        self.prompt_icons = None;
-      }
-    }
-  }
-
-  /// Record one UI pass into the frame's UI commands (replacing any earlier
-  /// pass's) and apply what it consumed; `None` before the GPU is up.
-  fn draw_ui(&mut self) -> Option<SceneAction> {
-    self.renderer()?;
-    let started = Instant::now();
-    self.ui_commands.clear();
-    // Fonts added since the pump (a scene's `on_enter`) are laid out with
-    crate::core::text::fonts_follow_assets(&mut self.world);
-    self
-      .text
-      .watch_loads(self.world.get_resource::<crate::core::asset::AssetServer>());
-    if let Some(fonts) = self.world.get_resource::<crate::core::text::Fonts>() {
-      self.text.sync(fonts);
-    }
-    // Scenes that exited leave nothing behind in the UI's memory
-    for scope in with_host(&mut self.world, |_, host| host.scenes.take_exited()) {
-      self.ui_memory.forget_scene(scope);
-      crate::core::ui::nodes::despawn_scene_roots(&mut self.world, scope);
-    }
-    // Trees whose UI file changed are brought in line before they are drawn
-    crate::core::ui::nodes::reload_trees(&mut self.world, &mut self.ui_sources);
-    // The node trees replay their clean subtrees unless caching is off, and
-    // copy those they kept unless fragments are off
-    crate::core::ui::nodes::set_cache_enabled(&mut self.world, self.debug.ui_cache);
-    crate::core::ui::nodes::set_fragments_enabled(&mut self.world, self.debug.ui_fragments);
-    let theme = self.refresh_ui_theme();
-    let theme_generation = self.world.resource::<UiTheme>().generation();
-    self.load_ui_sounds(&theme);
-    self.refresh_prompts();
-    let space = self.ui_space;
-    let mut snapshot =
-      UiInput::snapshot(self.world.resource::<Input>()).with_mouse_scale(space.mouse_scale);
-    // A rerun pass replaces the first pass's records; the pointer is
-    // resolved once a frame, against last frame's records
-    let first_pass = self.ui_pass_index == 0;
-    if first_pass {
-      self.sounds_played = 0;
-      self.ui_memory.begin_frame();
-      self.ui_layout.begin_frame();
-      let outcome = self.resolve_pointer(&snapshot, &theme);
-      for (button, consume) in [MouseButton::Left, MouseButton::Right]
-        .into_iter()
-        .zip(outcome.consume_press)
-      {
-        if consume {
-          snapshot.consume_mouse(button);
-        }
-      }
-      if outcome.consume_wheel {
-        snapshot.consume_scroll();
-      }
-      self.resolve_navigation(&theme);
-      // A node list's thumb drag is followed before its pool is chosen; its
-      // `show` follows it again
-      crate::core::ui::widgets::scroll::drag_ahead(
-        &mut self.ui_memory,
-        theme.metrics.sizes.scrollbar,
-      );
-      // List pools follow this frame's scrolling before any tree is drawn
-      let frame = self.ui_memory.frame();
-      crate::core::ui::nodes::update_lists(&mut self.world, &mut self.ui_memory, frame, space.size);
-    } else {
-      self.ui_memory.restart_pass();
-    }
-    self.ui_pass_index += 1;
-    // A press on the console is the console's, whatever the button:
-    // neither the scenes' widgets nor gameplay see it, and it stays hidden
-    // through its holds and release (`ui_mouse_capture`). A drag begun in
-    // the game keeps its holds and release over the console
-    #[cfg(dev_tools)]
-    if let Some(console) = self.world.get_resource::<Console>()
-      && console.visible
-    {
-      let (mouse_x, mouse_y) = snapshot.mouse_position();
-      if console.window_rect().contains(mouse_x, mouse_y) {
-        snapshot.consume_mouse_presses();
-      }
-    }
-    let real_dt = self.world.resource::<Time>().real.delta();
-    // Overlays and the console still lay out in whole UI units
-    let height = space.size.y.ceil() as u32;
-    // The UI sizes images as the store holds them now
-    self.ui_images.refresh(&mut self.world);
-    let (action, consumed, rebinds) = {
-      let mut ui = UiContext::new(
-        &mut self.ui_commands,
-        &mut self.text,
-        &mut self.ui_memory,
-        &mut self.ui_layout,
-        space,
-        snapshot,
-        Arc::clone(&theme),
-        theme_generation,
-        &self.ui_images,
-      );
-      ui.set_dt(real_dt);
-      ui.set_prompts(Arc::clone(&self.prompts));
-      let action = with_host(&mut self.world, |world, host| {
-        host.scenes.ui_pass(world, &mut ui)
-      });
-
-      // Overlays draw over game UI, its open lists included: stats (top),
-      // FPS, frame timing (bottom). They are the engine's, scene 0.
-      ui.begin_scene(0, false);
-      ui.set_layer(crate::core::ui::immediate::OVERLAY_LAYER);
-      let debug = &self.debug;
-      if debug.show_stats {
-        overlays::render_stats(&mut ui, &self.smoothed_stats, height);
-      }
-      if debug.show_fps {
-        overlays::render_fps_counter(
-          &mut ui,
-          self.smoothed_timings.fps as u64,
-          height,
-          debug.show_frame_timing,
-        );
-      }
-      if debug.show_frame_timing {
-        overlays::render_frame_timing(&mut ui, &self.smoothed_timings, height);
-      }
-      if debug.show_ui_debug {
-        crate::core::ui::debug::draw_debug_overlay(&mut ui);
-      }
-      if debug.show_ui_rebuilds {
-        let dt = if self.ui_pass_index == 1 {
-          real_dt
-        } else {
-          0.0
-        };
-        let top = overlays::overlay_stack_top(
-          &ui,
-          (debug.show_stats, debug.show_fps, debug.show_frame_timing),
-          height,
-        );
-        self
-          .ui_rebuilds
-          .draw(&mut ui, &self.world, dt, self.ui_retain.stats, top);
-      }
-      // The console over everything
-      #[cfg(dev_tools)]
-      if self
-        .world
-        .get_resource::<Console>()
-        .is_some_and(|c| c.visible)
-        && let Some(mut console) = self.world.get_resource_mut::<Console>()
-      {
-        console.render(&mut ui, space.size.x.ceil() as u32, height);
-      }
-      ui.end_scene();
-      let rebinds = ui.take_rebinds();
-      (action, ui.into_input(), rebinds)
-    };
-    self.ui_commands.end_pass();
-    // A rerun pass adds to the frame's first
-    if first_pass {
-      self.ui_pass_time = started.elapsed();
-    } else {
-      self.ui_pass_time += started.elapsed();
-    }
-
-    let mut input = self.world.resource_mut::<Input>();
-    consumed.apply_consumed(&mut input);
-    // Back a scene took with `ui.back()`, and the tab keys a tabs widget took
-    let interact = &self.ui_memory.interact;
-    let capture = &mut self.ui_binding_capture;
-    if interact.back_taken {
-      take_actions(&mut input, &["ui.back"], capture);
-    }
-    if interact.tab_taken {
-      take_actions(&mut input, &["ui.tab_next", "ui.tab_prev"], capture);
-    }
-    // The presses rebinding rows captured are bound now (and saved, through
-    // the bindings' dirty flag); each stays the UI's until it is released,
-    // and a row whose binding came from another action says what moved
-    let now = interact.now;
-    for rebind in &rebinds {
-      let rebound = input
-        .actions_mut()
-        .rebind(&rebind.action, rebind.slot, rebind.binding);
-      input.consume_binding(&rebind.binding);
-      if input.binding_down_raw(&rebind.binding) && !capture.contains(&rebind.binding) {
-        capture.push(rebind.binding);
-      }
-      if let Some(note) = rebound.note() {
-        note_rebind(&mut self.ui_memory, rebind, note, now);
-      }
-    }
-    // A binding of an action the UI used stays the UI's until it is
-    // released, even once the UI that used it is gone (a Confirm held after
-    // Resume closed the menu)
-    for binding in capture.iter() {
-      input.consume_binding(binding);
-    }
-    capture.retain(|binding| input.binding_down_raw(binding));
-    // A press the UI took stays the UI's until the button is released: its
-    // held frames and the release are hidden from gameplay as well
-    for button in consumed.mouse_presses_taken() {
-      if !self.ui_mouse_capture.contains(&button) {
-        self.ui_mouse_capture.push(button);
-      }
-    }
-    for &button in &self.ui_mouse_capture {
-      input.consume_mouse(button);
-    }
-    self
-      .ui_mouse_capture
-      .retain(|&button| consumed.mouse_held_raw(button));
-    self.play_ui_sounds(&theme);
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-      self.ui_pass_log.consumed = consumed;
-      self.ui_pass_log.rebinds = rebinds;
-    }
-    Some(action)
-  }
-
   /// Wait out the rest of the frame at `target_fps` (sleep, then spin for
   /// the last stretch, which sleep cannot hit exactly).
   pub(super) fn pace_frame(&self) {
@@ -1212,20 +704,6 @@ impl Engine {
     }
     while start.elapsed() < target {
       std::hint::spin_loop();
-    }
-  }
-}
-
-/// Hide every binding of the `actions` from the rest of the frame, and add
-/// each one that is down to `capture`, which hides it until its release
-fn take_actions(input: &mut Input, actions: &[&str], capture: &mut Vec<Binding>) {
-  for action in actions {
-    let bindings = input.actions().bindings(action).to_vec();
-    for binding in &bindings {
-      input.consume_binding(binding);
-      if input.binding_down_raw(binding) && !capture.contains(binding) {
-        capture.push(*binding);
-      }
     }
   }
 }
@@ -1423,6 +901,7 @@ mod tests {
   use crate::core::scene::{Scene, SceneAction, SceneContext};
   use crate::core::schedule::Phase;
   use std::time::Duration;
+  use winit::event::MouseButton;
 
   #[derive(Resource, Default)]
   struct Steps(u32);
@@ -2360,7 +1839,8 @@ mod tests {
     // The arriving scene's UI is in the switching frame, and only its own:
     // the first pass's commands are gone
     let drawn: Vec<(Rect, Color)> = e
-      .ui_commands
+      .ui
+      .commands
       .commands()
       .map(|command| match command {
         UiCommand::Rect { rect, fill, .. } => (*rect, *fill),
@@ -2403,7 +1883,8 @@ mod tests {
     // Layers sort before submission: every console command must be on a
     // layer above the open list's
     let layers: Vec<u8> = e
-      .ui_commands
+      .ui
+      .commands
       .commands()
       .map(UiCommand::draw_layer)
       .collect();
@@ -2471,10 +1952,10 @@ mod tests {
     let above = above.lock().unwrap().clone();
     assert_eq!((below.len(), above.len()), (1, 1), "one pass each");
     assert!(
-      e.ui_memory.current(below[0]).is_none(),
+      e.ui.memory.current(below[0]).is_none(),
       "the first pass's record is discarded"
     );
-    let record = e.ui_memory.current(above[0]).copied();
+    let record = e.ui.memory.current(above[0]).copied();
     assert_eq!(
       record.map(|r| r.rect),
       Some(crate::core::ui::Rect::new(0.0, 0.0, 20.0, 20.0))
@@ -2502,9 +1983,9 @@ mod tests {
     });
     e.frame(Some(Duration::from_millis(20)));
     let id = ids.lock().unwrap()[0];
-    assert!(e.ui_memory.current(id).is_some(), "drawn before it popped");
+    assert!(e.ui.memory.current(id).is_some(), "drawn before it popped");
     e.frame(Some(Duration::from_millis(20)));
-    assert!(e.ui_memory.prev(id).is_none(), "forgotten once it exited");
+    assert!(e.ui.memory.prev(id).is_none(), "forgotten once it exited");
   }
 
   #[test]
@@ -3258,7 +2739,7 @@ mod tests {
       .start_scene(Idle)
       .build_headless();
     e.init_gpu(WgpuRenderer::new_offscreen(device, queue, 1400, 1000), 1.0);
-    assert_eq!(e.ui_space.mouse_scale, 0.5);
+    assert_eq!(e.ui.space.mouse_scale, 0.5);
     e.world.resource_mut::<Console>().toggle();
     for _ in 0..10 {
       e.frame(Some(Duration::from_micros(16_667)));
@@ -3360,7 +2841,7 @@ mod tests {
       .start_scene(Idle)
       .build_headless();
     let plain = e.console_pixel_scale();
-    e.ui_space.mouse_scale = 0.5;
+    e.ui.space.mouse_scale = 0.5;
     assert_eq!(e.console_pixel_scale(), plain * 0.5);
   }
 
@@ -3385,7 +2866,7 @@ mod tests {
       .build_headless();
     e.init_gpu(WgpuRenderer::new_offscreen(device, queue, 320, 240), 1.0);
     let outlined = |e: &Engine| {
-      e.ui_commands.commands().any(|c| {
+      e.ui.commands.commands().any(|c| {
         matches!(c, UiCommand::Rect { rect, layer, border: Some(_), .. } if *layer == OVERLAY_LAYER && *rect == AT)
       })
     };

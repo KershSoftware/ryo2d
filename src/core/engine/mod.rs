@@ -13,6 +13,7 @@ mod frozen;
 mod gpu;
 mod rumble;
 mod slow_frame;
+mod ui_pass;
 mod window;
 
 #[cfg(dev_tools)]
@@ -27,6 +28,7 @@ use frozen::Frozen;
 use gpu::GpuState;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
+use ui_pass::UiPassState;
 use web_time::Instant;
 
 use gilrs::Gilrs;
@@ -181,56 +183,10 @@ pub struct Engine {
   schedules: EngineSchedules,
   /// What drawing a frame keeps from one frame to the next
   draw: DrawState,
-  // Text layout, synced with `Fonts`
-  text: TextEngine,
-  // UI: the frame's recorded draws and the UI space they are in
-  ui_commands: UiCommands,
-  /// What the UI sizes images by, brought in line with the world's store
-  /// at the start of each UI pass
-  ui_images: crate::core::ui::image_sizes::ImageSizes,
-  /// The UI space; `set_ui_space` changes it
-  ui_space: UiSpace,
-  /// The UI scale the build (Ryo.toml or the builder) or a `WindowRequest`
-  /// asked for (`None`: the automatic scale), which the UI space is
-  /// computed at
-  requested_ui_scale: Option<f32>,
-  /// UI render retention: what the UI image holds
-  ui_retain: crate::core::render::ui_retain::UiRetain,
+  /// The UI pass's state, and what the draw reads after it
+  ui: UiPassState,
   /// The draws the last frame's `ui` pass was given (0 when it did not run)
   ui_draw_count: u32,
-  /// Mouse buttons whose press the UI took: until released, their held
-  /// state and release are the UI's too
-  ui_mouse_capture: Vec<winit::event::MouseButton>,
-  /// Bindings of the UI actions the UI used (a direction, Confirm, Back,
-  /// Tab, a tab switch): until released, gameplay never sees them
-  ui_binding_capture: Vec<crate::core::input::Binding>,
-  /// What input prompts read (the last device, the bindings, the game's
-  /// glyphs), refreshed before each UI pass and read by world text
-  prompts: std::sync::Arc<crate::core::ui::immediate::PromptContext>,
-  /// When `TextIcons` last changed as `prompts` copied it
-  prompt_icons: Option<crate::core::ecs::kernel::Tick>,
-  /// What the UI remembers between frames: records, widget state, focus
-  ui_memory: UiMemory,
-  /// The `debug:ui-rebuilds` overlay's outlines
-  ui_rebuilds: crate::core::ui::debug::RebuildsOverlay,
-  /// Lays the UI's containers out, kept between frames
-  ui_layout: LayoutEngine,
-  /// The query `reload_trees` keeps over the trees built from UI files
-  ui_sources: crate::core::ui::nodes::SourceQuery,
-  /// The `UiTheme` generation whose skin images are loaded
-  theme_generation: Option<u64>,
-  /// The `UiTheme` generation whose sounds are loaded
-  sounds_generation: Option<u64>,
-  /// What the theme's UI sounds play, by event (`UiSound::ALL`'s order)
-  ui_sounds: [Option<crate::core::ui::ThemeSoundSource>; 5],
-  /// How many of this frame's UI sounds were played already (a rerun pass
-  /// appends to the frame's list)
-  sounds_played: usize,
-  /// UI passes run this frame (a scene switched from `ui` runs a second)
-  ui_pass_index: u32,
-  /// What the frame's UI pass did besides drawing, for headless snapshots
-  #[cfg(not(target_arch = "wasm32"))]
-  ui_pass_log: frame::UiPassLog,
   /// The console's cursor override this frame (`None` = no opinion); the
   /// console itself is the world's `Console`
   #[cfg(dev_tools)]
@@ -825,29 +781,31 @@ impl Engine {
         freed_shaders: Vec::new(),
         missing_image,
       },
-      text: TextEngine::new(),
-      ui_commands: UiCommands::default(),
-      ui_images: Default::default(),
-      ui_space: initial_ui_space,
-      requested_ui_scale,
-      ui_retain: Default::default(),
+      ui: UiPassState {
+        text: TextEngine::new(),
+        commands: UiCommands::default(),
+        images: Default::default(),
+        space: initial_ui_space,
+        requested_scale: requested_ui_scale,
+        retain: Default::default(),
+        mouse_capture: Vec::new(),
+        binding_capture: Vec::new(),
+        prompts: Default::default(),
+        prompt_icons: None,
+        memory: UiMemory::new(),
+        rebuilds: Default::default(),
+        layout: LayoutEngine::new(),
+        sources: Default::default(),
+        // None: the starting theme's skins load on the first pass
+        theme_generation: None,
+        sounds_generation: None,
+        sounds: Default::default(),
+        sounds_played: 0,
+        pass_index: 0,
+        #[cfg(not(target_arch = "wasm32"))]
+        pass_log: ui_pass::UiPassLog::default(),
+      },
       ui_draw_count: 0,
-      ui_mouse_capture: Vec::new(),
-      ui_binding_capture: Vec::new(),
-      prompts: Default::default(),
-      prompt_icons: None,
-      ui_memory: UiMemory::new(),
-      ui_rebuilds: Default::default(),
-      ui_layout: LayoutEngine::new(),
-      ui_sources: Default::default(),
-      // None: the starting theme's skins load on the first pass
-      theme_generation: None,
-      sounds_generation: None,
-      ui_sounds: Default::default(),
-      sounds_played: 0,
-      ui_pass_index: 0,
-      #[cfg(not(target_arch = "wasm32"))]
-      ui_pass_log: frame::UiPassLog::default(),
       #[cfg(dev_tools)]
       console_cursor: None,
       #[cfg(dev_tools)]
@@ -1351,7 +1309,7 @@ impl Engine {
     };
     let space = UiSpace::of(
       &mapping,
-      self.requested_ui_scale,
+      self.ui.requested_scale,
       self.config.settings.ui_resolution,
     );
     renderer.set_mapping(mapping, space.image);
@@ -1366,7 +1324,7 @@ impl Engine {
       let mapping = renderer.mapping();
       let space = UiSpace::of(
         &mapping,
-        self.requested_ui_scale,
+        self.ui.requested_scale,
         self.config.settings.ui_resolution,
       );
       self.set_ui_space(space);
@@ -1375,7 +1333,7 @@ impl Engine {
 
   /// The UI is now in `space`, and `WindowInfo` holds its scale
   fn set_ui_space(&mut self, space: UiSpace) {
-    self.ui_space = space;
+    self.ui.space = space;
     self
       .world
       .resource_mut::<WindowInfo>()
@@ -1429,18 +1387,18 @@ impl Engine {
   /// The UI's memory: its records, focus and widget state
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn ui_memory(&self) -> &UiMemory {
-    &self.ui_memory
+    &self.ui.memory
   }
 
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn ui_memory_mut(&mut self) -> &mut UiMemory {
-    &mut self.ui_memory
+    &mut self.ui.memory
   }
 
   /// What the UI's render step did in the last frame
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn ui_render_stats(&self) -> crate::core::render::UiRenderStats {
-    self.ui_retain.stats
+    self.ui.retain.stats
   }
 
   /// The draws the last frame's `ui` pass was given
@@ -1601,13 +1559,13 @@ impl Engine {
   /// The UI commands the last frame recorded
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn ui_commands(&self) -> &UiCommands {
-    &self.ui_commands
+    &self.ui.commands
   }
 
   /// What the last frame's UI pass did besides drawing
   #[cfg(not(target_arch = "wasm32"))]
-  pub(crate) fn ui_pass_log(&self) -> &frame::UiPassLog {
-    &self.ui_pass_log
+  pub(crate) fn ui_pass_log(&self) -> &ui_pass::UiPassLog {
+    &self.ui.pass_log
   }
 
   /// The top scene's scope id (`None` with no scene)

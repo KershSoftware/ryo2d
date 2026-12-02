@@ -351,7 +351,7 @@ impl Engine {
       // of the engine's own resources, so a missing one ends the run at the
       // next check
       if self.world.contains_resource::<Fonts>() {
-        layout_world_text(&mut self.world, &mut self.text, &self.prompts);
+        layout_world_text(&mut self.world, &mut self.ui.text, &self.ui.prompts);
         let render_scale = self
           .world
           .get_resource::<ScreenMapping>()
@@ -369,7 +369,7 @@ impl Engine {
         if let Some(mut fonts) = self.world.get_resource_mut::<Fonts>() {
           prewarm(
             fonts.bypass_change_detection(),
-            &self.text,
+            &self.ui.text,
             &mut text_targets,
           );
         }
@@ -379,7 +379,12 @@ impl Engine {
           alpha,
           game_time,
         };
-        emit_world_text(&mut self.world, &self.text, &text_frame, &mut text_targets);
+        emit_world_text(
+          &mut self.world,
+          &self.ui.text,
+          &text_frame,
+          &mut text_targets,
+        );
       }
       // Trails (world-space points), lines (at their entity) and the debug
       // overlays join the line stream as their points, one draw-list item
@@ -509,7 +514,7 @@ impl Engine {
       // The UI, last: the frame's UI commands through the UI camera. On the
       // pixel-art target it snaps like the world; at window resolution it
       // does not
-      let ui_on_target = pixel_art && self.ui_space.image == rend.render_size();
+      let ui_on_target = pixel_art && self.ui.space.image == rend.render_size();
       let sources = match (
         self.world.get_resource::<Fonts>(),
         self.world.get_resource::<TextEffects>(),
@@ -517,7 +522,7 @@ impl Engine {
       ) {
         (Some(fonts), Some(effects), Some(icons)) => Some(TextSources {
           fonts,
-          engine: &self.text,
+          engine: &self.ui.text,
           effects,
           icons,
           images: images_of(&self.world),
@@ -531,15 +536,15 @@ impl Engine {
       // or drawn (render module notes, "UI render retention")
       let retain = self.debug.ui_retain;
       if !retain {
-        self.ui_retain.clear();
+        self.ui.retain.clear();
       }
       let images = images_of(&self.world);
       let showing = gpu.showing_old();
       let env = UiRenderEnv {
-        space: self.ui_space,
+        space: self.ui.space,
         on_target: ui_on_target,
         text: sources.is_some(),
-        fonts: self.text.generation(),
+        fonts: self.ui.text.generation(),
         // By the version each sheet's texture shows, as the stamps are
         bitmaps: self.world.get_resource::<Fonts>().map_or(0, |fonts| {
           fonts.bitmap_stamp(|sheet| shown_version(images, showing, sheet))
@@ -552,8 +557,9 @@ impl Engine {
       };
       let ui_kept = retain
         && self
-          .ui_retain
-          .keep(&self.ui_commands, stamps, env, rend.ui_image_epoch());
+          .ui
+          .retain
+          .keep(&self.ui.commands, stamps, env, rend.ui_image_epoch());
       let mut text_targets = TextTargets {
         raster: &mut self.draw.glyph_raster,
         sprites: gpu,
@@ -568,7 +574,7 @@ impl Engine {
       let ui_built = !ui_kept;
       if ui_built {
         ui_renderer.build(
-          &self.ui_commands,
+          &self.ui.commands,
           env,
           retain,
           (sources.as_ref(), images_of(&self.world)),
@@ -580,10 +586,10 @@ impl Engine {
       // those it was drawn with, and a frame without UI none
       if ui_kept {
         ui_renderer.image_kept();
-      } else if self.ui_commands.is_empty() {
+      } else if self.ui.commands.is_empty() {
         ui_renderer.release();
       }
-      let ui_pass = ui_built && !self.ui_commands.is_empty();
+      let ui_pass = ui_built && !self.ui.commands.is_empty();
       let ((texts_built, texts_reused), (runs_copied, runs_built), slot_runs_copied) = if ui_built {
         (
           ui_renderer.text_counts(),
@@ -593,7 +599,7 @@ impl Engine {
       } else {
         ((0, 0), (0, 0), 0)
       };
-      self.ui_retain.stats = UiRenderStats {
+      self.ui.retain.stats = UiRenderStats {
         kept: ui_kept,
         texts_built,
         texts_reused,
@@ -607,8 +613,8 @@ impl Engine {
       // batch makes for them)
       if ui_pass {
         let globals = CameraGlobals::new(
-          &ui_view(&self.ui_space),
-          self.ui_space.image,
+          &ui_view(&self.ui.space),
+          self.ui.space.image,
           game_time,
           real_time,
           ui_on_target,
@@ -654,8 +660,8 @@ impl Engine {
         )),
         _ => None,
       };
-      self.ui_retain.stats.instances_written = ui_frame.map_or(0, |frame| frame.written());
-      self.text.end_frame();
+      self.ui.retain.stats.instances_written = ui_frame.map_or(0, |frame| frame.written());
+      self.ui.text.end_frame();
       (entity_sprites, particles_drawn, lights, ui_kept, ui_frame)
     };
 
@@ -696,7 +702,7 @@ impl Engine {
           shaders: shaders_of(world),
           server: world.get_resource::<crate::core::asset::AssetServer>(),
           ui_frame,
-          ui_size: self.ui_space.image,
+          ui_size: self.ui.space.image,
           ui_kept,
           cameras: &self.draw.camera_draws,
           time: real_time,
@@ -708,9 +714,10 @@ impl Engine {
     // What the UI image holds now
     match &result {
       Ok(()) => self
-        .ui_retain
+        .ui
+        .retain
         .presented(ui_kept, rend.ui_drawn(), rend.ui_image_epoch()),
-      Err(_) => self.ui_retain.lost(),
+      Err(_) => self.ui.retain.lost(),
     }
 
     let outcome = match result {

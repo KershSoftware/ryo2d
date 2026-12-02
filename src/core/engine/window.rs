@@ -399,7 +399,7 @@ impl Engine {
 
   /// Apply a requested UI scale (`None`: the automatic scale).
   fn apply_ui_scale(&mut self, scale: Option<f32>) {
-    self.requested_ui_scale = scale;
+    self.ui.requested_scale = scale;
     self.refresh_ui_space();
   }
 

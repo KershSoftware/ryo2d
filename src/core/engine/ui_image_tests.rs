@@ -36,7 +36,8 @@ fn step(engine: &mut Engine) {
 /// Where the last UI pass drew `image`
 fn drawn(engine: &Engine, image: &Handle<Image>) -> Vec<Rect> {
   engine
-    .ui_commands
+    .ui
+    .commands
     .commands()
     .filter_map(|command| match command {
       UiCommand::Sprite { sprite, rect, .. } if sprite == image => Some(*rect),
@@ -48,7 +49,8 @@ fn drawn(engine: &Engine, image: &Handle<Image>) -> Vec<Rect> {
 /// Where the last UI pass drew the text `text`
 fn text_at(engine: &Engine, text: &str) -> Option<Vec2> {
   engine
-    .ui_commands
+    .ui
+    .commands
     .commands()
     .find_map(|command| match command {
       UiCommand::Text { layout, origin, .. } if layout.text() == text => Some(*origin),

@@ -1689,9 +1689,9 @@ fn a_scale_factor_change_reaches_the_window_info_the_input_and_the_mapping_toget
   );
   assert_eq!(
     engine.world.resource::<WindowInfo>().ui_scale(),
-    engine.ui_space.px_scale
+    engine.ui.space.px_scale
   );
-  assert_eq!(engine.ui_space.px_scale, 3.0);
+  assert_eq!(engine.ui.space.px_scale, 3.0);
 }
 
 #[test]
