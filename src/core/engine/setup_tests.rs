@@ -61,8 +61,8 @@ macro_rules! assets {
 /// Every component the engine's set-up puts in its world, by name.
 pub(crate) fn world_names() -> HashMap<TypeId, String> {
   use crate::core::{
-    audio, gameplay, graphics, input, lighting, particles, physics, render, saves, scene, settings,
-    skeleton, text, tilemap, ui,
+    audio, gameplay, graphics, input, lighting, particles, physics, render, saves, scene_scope,
+    settings, skeleton, text, tilemap, ui,
   };
   let mut names = named![
     // bevy_ecs's own
@@ -104,8 +104,8 @@ pub(crate) fn world_names() -> HashMap<TypeId, String> {
     text::TextIcons,
     text::TextEffects,
     ui::UiTheme,
-    scene::PhysicsPaused,
-    scene::SceneScopes,
+    physics::PhysicsPaused,
+    scene_scope::SceneScopes,
     tilemap::padded::PaddedCache,
     super::frame::PendingTickCheck,
     physics::PhysicsConfig,

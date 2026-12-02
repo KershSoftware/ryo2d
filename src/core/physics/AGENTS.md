@@ -13,7 +13,7 @@ Rapier2D 0.36 behind `Physics` (a resource), driven by the systems in `src/core/
 | `triggers.rs` | `TriggerContents` and the system that keeps it |
 | `query.rs` | `QueryFilter`, `Hit`, `Overlap`, `PointHit`, `Touch`, and the `Physics` query, force and contact-state methods |
 | `world.rs` | `Physics`: the Rapier sets, the entity maps, the event collector, queued pushes |
-| `sync.rs` | The systems that keep the world and Rapier in step |
+| `sync.rs` | The systems that keep the world and Rapier in step, and `PhysicsPaused`, which their run condition reads |
 | `one_way.rs` | One-way colliders: the direction encoding, the contact rule the step's hooks apply and the character rule |
 | `hooks.rs` | `EngineHooks`, the hooks `Physics::step` passes Rapier (the floor filter, and the one-way contact rule), and a collider's floor in its user data (see Floors) |
 | `tiles.rs` | `TileColliders`, `TileCell`, `SlopeCorner`, `CellShape`: the grid (signed cells stored by chunk), its parts and `rebuild_tile_colliders`; `CellRect`, a rectangle of signed cells (`min` included, `max` not), which tile maps' grids give their bounds and extent in (physics is the lower layer, so the tilemap module takes it from here); `tiles/outline.rs` keeps the outlines between steps, `tiles/runs.rs` the one-way runs, `tiles/shape.rs` prepares authored shapes |

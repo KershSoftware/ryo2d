@@ -69,7 +69,7 @@ mod tests {
   use super::test_util::*;
   use super::{MoveIntent, PlatformerMovement};
   use crate::core::ecs::Velocity;
-  use crate::core::scene::PhysicsPaused;
+  use crate::core::physics::PhysicsPaused;
 
   #[test]
   fn a_character_mid_jump_keeps_its_velocity_while_physics_is_paused() {

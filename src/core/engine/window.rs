@@ -17,13 +17,12 @@ use winit::window::{CustomCursor, Window, WindowAttributes, WindowId};
 #[cfg(target_arch = "wasm32")]
 use super::WebStartup;
 use super::frame::should_pace_frames;
-use super::{Engine, EngineEvent, FrameOutcome, GpuState, SceneHost};
+use super::{Engine, EngineError, EngineEvent, FrameOutcome, GpuState, SceneHost};
 use crate::core::audio::AudioEngine;
 use crate::core::config::DisplayMode;
 #[cfg(dev_tools)]
 use crate::core::cursor::CursorStyle;
 use crate::core::cursor::{CursorRequest, CursorResolver, CursorShape};
-use crate::core::error::EngineError;
 use crate::core::graphics::WgpuRenderer;
 use crate::core::graphics::renderer::RendererSettings;
 use crate::core::graphics::screen::initial_window_size;

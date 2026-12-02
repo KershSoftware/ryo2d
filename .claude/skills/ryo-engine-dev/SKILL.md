@@ -130,7 +130,7 @@ Engine::frame
 
 | Module | Purpose |
 |--------|---------|
-| `engine/` | `Engine` and the parts declared in `mod.rs`; `builder.rs` `EngineBuilder` and the resolution of a build, `config.rs` `EngineConfig`; `gpu.rs` `GpuState`; `frame.rs` the frame's stages and their runner, `ui_pass.rs` the UI pass and its state (`UiPassState`), `extract.rs` `DrawState` and the draw's stages (world to draw list, and present), `window.rs` the winit handler and the window's, cursor's and developer windows' state, `rumble.rs` the pads' motors, `slow_frame.rs` the slow-frame warnings, `frozen.rs` the build config's read-only holder |
+| `engine/` | `Engine` and the parts declared in `mod.rs`; `builder.rs` `EngineBuilder` and the resolution of a build, `config.rs` `EngineConfig`; `error.rs` `EngineError` and `EngineResult`; `gpu.rs` `GpuState`; `frame.rs` the frame's stages and their runner, `ui_pass.rs` the UI pass and its state (`UiPassState`), `extract.rs` `DrawState` and the draw's stages (world to draw list, and present), `window.rs` the winit handler and the window's, cursor's and developer windows' state, `rumble.rs` the pads' motors, `slow_frame.rs` the slow-frame warnings, `frozen.rs` the build config's read-only holder |
 | `schedule.rs` | `Phase`, the sets, `EngineSchedules`, `SceneSchedules` |
 | `time.rs` | `Time` and the three clocks |
 | `input/`, `input_script.rs` | `Input` rebuilt each frame from `InputEvent`s (virtual pad events included), the last-used device; `actions.rs` named actions with bindings, groups, rebinding with swaps and saved overrides; `labels.rs` prompt labels and `PadFamily`; `RYO_INPUT` scripting (keys, mouse, wheel, pad buttons, sticks) |
@@ -151,6 +151,7 @@ Engine::frame
 | `ui/` | `UiContext` and absolute drawing (`immediate/`); ids (`id.rs`), `UiMemory` (records, widget state, focus memory), layout over Taffy (`layout/`, the only Taffy code), the subtree and its resolution (`tree.rs`), containers, widgets (`widgets/`), popups and modals, the pointer and wheel resolve (`interact.rs`), focus and navigation (`nav.rs`), the theme (`theme/`), node trees (`nodes/`) and their cache (`nodes/cache.rs`, the records and the dirty set; `tape.rs`, what a build pushed and its replay; `fragment.rs`, the unchanged subtrees kept and copied), UI files (`file/`), virtual lists (`widgets/list.rs`, `nodes/list.rs`), the `debug:ui` and `debug:ui-rebuilds` overlays (`debug.rs`) |
 | `hash.rs` | The engine's fast hasher (`FastHasher`, `FastMap`, `FastSet`, `fast_hash`) for keys it makes itself: ids, the UI's memory and layout maps, the text caches; never SipHash, never saved |
 | `types.rs` | `Color` and `Rect`, the plain value types the whole engine uses, and `parse_hex` (`#rrggbb` or `#rrggbbaa`); a foundation module, naming nothing else of the engine |
+| `scene_scope.rs` | `SceneScope`, `SceneScopes` and `register_scene_scope`: what a module that owns things for each scene (audio, particles, skeletons, the console's commands) registers with the scene stack; a foundation module, naming only `ecs` |
 | `asset/` | The asset registry: `AssetId` and `Handle`, the `Assets<T>` stores, `AssetServer` (keys, loaders, sources, worker threads), the pump (`pump.rs`), the watcher and its debounce (`watch.rs`), the engine's loaders (`loaders/`); `src/core/asset/AGENTS.md` |
 | `audio/` | The audio engine on kira: `AudioEngine` (device or mock backend, the voice table, limits, holds, reloads, the web's unlock), the bus tree and mixer, snapshots and ducks, spatial sound, the music player, the streamed clips' decoder (`stream.rs`), `audio_system`; `src/core/audio/AGENTS.md` |
 | `config/` | The project: `Workspace` and `Ryo.toml` reading (misspelt keys warned), the project-settings table declared once (`project_table.rs`: Ryo.toml, `RYO_EMBED_*`, `src/build.rs`), `resolve_settings`, `ProjectFile` (`ryo2d::project!()`), the save location and the browser store's name, the preference filter; `src/core/config/AGENTS.md` |
@@ -164,7 +165,7 @@ Engine::frame
 | `windows/` | Dev tool windows (profiler, logger; native dev tools); they draw `CpuText` (JetBrains Mono through the text module), with no hand-made font; `src/core/windows/AGENTS.md` |
 | `logging/` | The log: the engine's `log::Log`, levels per target (`RYO_LOG`), stderr, the browser console, the log file and panic hook, the ring the dev tools read, `capture_log` for tests, the prelude's macros; `src/core/logging/AGENTS.md` |
 | `window.rs`, `cursor.rs` | Window modes and requests, cursor requests |
-| `profiler.rs`, `error.rs` | Puffin macros, error types |
+| `profiler.rs`, `error.rs` | Puffin macros; `ErrorReport`, to print any error with its causes (each error type lives beside what it describes) |
 
 ## Workspace
 
@@ -195,7 +196,7 @@ In engine code:
 
 - Engine code that keeps something built from an asset keys it by `AssetId` (and the store's version), never by a `Handle`: only handles keep assets alive, so a cache holding one keeps what the game let go. A new engine asset type is registered with its loader by its module's `register_assets`, which the engine's set-up (`insert_registry`, `engine/mod.rs`) calls from one list in a fixed order. How to add one: `src/core/asset/AGENTS.md`.
 - Rustdoc every public item; it is the API reference.
-- No `unwrap()` in library code; return `Result` with the module's error type (`error.rs` re-exports them).
+- No `unwrap()` in library code; return `Result` with the module's error type, which lives in the module.
 - **A game's values never panic or hang a public function.** Where a value has a nearest meaning, use it (a frame duration of zero becomes the shortest allowed); where it has none, make something that does nothing (an occluder with too few vertices casts no shadow, a generator given no room returns no points). Either way `warn_once!` naming the function and the value. A function that builds data from raw bytes returns a `Result` (`Image::from_rgba`). Only a mistake in a game's set-up that fails the first time the line runs, whatever the player does, may panic, and it says so under `# Panics`.
 
 ## Errors

@@ -22,6 +22,7 @@
 
 mod builder;
 mod config;
+mod error;
 mod extract;
 mod frame;
 mod frozen;
@@ -38,6 +39,7 @@ use builder::ResolvedBuild;
 #[cfg(any(target_arch = "wasm32", test))]
 use builder::{apply_settings_file, read_settings_file};
 pub use config::EngineConfig;
+pub use error::{EngineError, EngineResult};
 use extract::DrawState;
 use frozen::Frozen;
 use gpu::GpuState;
@@ -64,7 +66,7 @@ use crate::core::diagnostics::{
 use crate::core::ecs::interpolate::snapshot_previous_transforms;
 use crate::core::ecs::propagate::propagate_transforms;
 use crate::core::ecs::{FallbackErrorHandler, IntoScheduleConfigs, Mut, Resource, World};
-use crate::core::error::{EngineError, EngineResult, ErrorReport};
+use crate::core::error::ErrorReport;
 use crate::core::gameplay::register_gameplay_systems;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::core::graphics::Presentation;
@@ -82,7 +84,7 @@ use crate::core::particles::{
 #[cfg(not(target_arch = "wasm32"))]
 use crate::core::particles::{StepState, run_particle_step, run_unscaled_step};
 use crate::core::physics::sync::register_physics_systems;
-use crate::core::physics::{Physics, PhysicsConfig};
+use crate::core::physics::{Physics, PhysicsConfig, PhysicsPaused};
 use crate::core::render::batch::Batch2D;
 use crate::core::render::ui_renderer::UiRenderer;
 use crate::core::render::{
@@ -91,7 +93,7 @@ use crate::core::render::{
 use crate::core::saves::{
   MemorySaves, QUIT_FLUSH_GIVE_UP, QUIT_FLUSH_WARN, SaveService, drain_save_results,
 };
-use crate::core::scene::{PhysicsPaused, SceneManager};
+use crate::core::scene::SceneManager;
 use crate::core::schedule::{
   EngineSchedules, FixedSet, Phase, PostUpdateSet, SceneSystems, UpdateSet,
 };

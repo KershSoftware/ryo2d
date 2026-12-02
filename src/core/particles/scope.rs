@@ -5,7 +5,7 @@
 
 use super::store::ParticleStore;
 use crate::core::ecs::World;
-use crate::core::scene::{SceneScope, register_scene_scope as register_scene_scope_in};
+use crate::core::scene_scope::{SceneScope, register_scene_scope as register_scene_scope_in};
 
 /// The scene stack's view of the particles: the emitters a scene's code
 /// adds are that scene's, held with it, and left to no scene as it exits

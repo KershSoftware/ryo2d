@@ -41,9 +41,14 @@ use crate::core::ecs::{
   ParamSet, Query, Ref, RemovedComponents, Res, ResMut, Resource, SystemChangeTick, Tick,
   Transform, Vec2, Velocity, With, Without, World, entity_order,
 };
-use crate::core::scene::PhysicsPaused;
 use crate::core::schedule::{EngineSchedules, FixedSet, Phase};
 use crate::core::time::Time;
+
+/// Whether physics (and with it the movement presets, knockback and pickup
+/// respawn timers) steps this frame, kept by the scene manager from the
+/// stack's shape and the top scene's `is_physics_paused`.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PhysicsPaused(pub bool);
 
 /// Run condition: physics steps unless the scene stack paused it.
 pub(crate) fn physics_enabled(paused: Res<PhysicsPaused>) -> bool {
@@ -995,7 +1000,6 @@ mod tests {
   use crate::core::physics::CollisionStarted;
   use crate::core::physics::test_util::*;
   use crate::core::physics::{ColliderShape, TriggerContents};
-  use crate::core::scene::PhysicsPaused;
   use crate::core::schedule::{EngineSchedules, Phase};
 
   fn drop_for_one_second(hz: u32) -> f32 {

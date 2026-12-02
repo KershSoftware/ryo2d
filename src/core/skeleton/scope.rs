@@ -5,7 +5,7 @@
 
 use super::component::Skeleton;
 use crate::core::ecs::{Allow, Disabled, Resource, World};
-use crate::core::scene::{SceneScope, register_scene_scope as register_scene_scope_in};
+use crate::core::scene_scope::{SceneScope, register_scene_scope as register_scene_scope_in};
 
 /// What the world keeps of its skeletons as a whole: the scene whose code
 /// runs, which a skeleton added now belongs to, the scenes held, how many

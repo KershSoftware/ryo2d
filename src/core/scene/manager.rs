@@ -8,16 +8,15 @@ use crate::core::ecs::kernel::CheckChangeTicks;
 use crate::core::graphics::GpuRenderContext;
 use crate::core::input::Input;
 use crate::core::messages::SceneMessages;
+use crate::core::physics::PhysicsPaused;
+use crate::core::scene_scope::{MAX_SCENE_SCOPES, SceneHolds, SceneScopes};
 use crate::core::schedule::SceneSchedules;
 use crate::core::time::Time;
 use crate::core::ui::UiContext;
 use crate::profile_scope;
 
 use super::cleanup::execute_cleanup;
-use super::{
-  Applied, MAX_SCENE_SCOPES, PhysicsPaused, Scene, SceneAction, SceneCleanup, SceneContext,
-  SceneHolds, SceneScopes, Transition,
-};
+use super::{Applied, Scene, SceneAction, SceneCleanup, SceneContext, Transition};
 
 /// A scene on the stack with what it owns: its systems, its message read
 /// positions and its console scope.
@@ -765,7 +764,7 @@ mod tests {
   use crate::core::ecs::kernel::{IntoScheduleConfigs, ScheduleSystem};
   use crate::core::ecs::{Allow, Component, Disabled, ResMut, Resource, Transform, World};
   use crate::core::messages::{register_message, update_messages};
-  use crate::core::scene::SceneScope;
+  use crate::core::scene_scope::SceneScope;
   use crate::core::schedule::{Phase, SceneScheduleError};
   use std::sync::{Arc, Mutex};
 

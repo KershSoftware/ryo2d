@@ -5,6 +5,7 @@ pub mod ecs;
 pub mod error;
 pub(crate) mod hash;
 pub mod messages;
+pub(crate) mod scene_scope;
 pub mod types;
 
 // Core systems

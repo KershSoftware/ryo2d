@@ -2,7 +2,7 @@
 
 use crate::core::capture::CaptureError;
 use crate::core::config::ProjectError;
-use crate::core::error::EngineError;
+use crate::core::engine::EngineError;
 use crate::core::graphics::GpuError;
 
 /// Errors from running the engine headless (`ryo2d::testing`)

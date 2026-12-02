@@ -5698,9 +5698,9 @@ impl Drop for EngineState {
 /// scene scopes, so that it is left after them: what a callback queued is
 /// applied once their scopes are back
 pub(crate) fn register_scene_scope(world: &mut World) {
-  crate::core::scene::register_scene_scope(
+  crate::core::scene_scope::register_scene_scope(
     world,
-    crate::core::scene::SceneScope {
+    crate::core::scene_scope::SceneScope {
       enter: enter_scene,
       leave: leave_scene,
       hold: |world, holds| hold_scenes(world, holds.silenced.iter().copied()),

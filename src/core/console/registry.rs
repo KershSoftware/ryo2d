@@ -15,9 +15,8 @@ use super::command::{CommandSpec, ConsoleCommand, WorldHandler};
 use crate::core::capture::CaptureTarget;
 use crate::core::diagnostics::{DebugConfig, OverlayMode};
 use crate::core::ecs::{Resource, World};
-use crate::core::scene::{
-  Scene, SceneContext, SceneScope, register_scene_scope as register_scene_scope_in,
-};
+use crate::core::scene::{Scene, SceneContext};
+use crate::core::scene_scope::{SceneScope, register_scene_scope as register_scene_scope_in};
 use crate::core::settings::apply::AppliedSettings;
 
 /// A built-in command's handler: the world and the engine's own state.

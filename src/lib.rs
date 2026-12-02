@@ -160,8 +160,7 @@ pub mod prelude {
 
   // Scenes
   pub use crate::core::scene::{
-    PhysicsPaused, Scene, SceneAction, SceneCleanup, SceneContext, SlideDirection, Transition,
-    downcast_return,
+    Scene, SceneAction, SceneCleanup, SceneContext, SlideDirection, Transition, downcast_return,
   };
 
   // The engine, its builder and the project file it takes
@@ -233,8 +232,8 @@ pub mod prelude {
     AngularVelocity, BodyKind, CellRect, CellShape, CharacterController, CharacterHit,
     CharacterMode, CharacterState, Collider, ColliderShape, CollisionStarted, CollisionStopped,
     Contact, ContactForce, Hit, Joint, JointAnchor, JointBroken, JointKind, JointMotor, Overlap,
-    Physics, PhysicsConfig, PointHit, QueryFilter, RigidBody, SlopeCorner, TileCell, TileColliders,
-    Touch, TriggerContents, TriggerEntered, TriggerExited,
+    Physics, PhysicsConfig, PhysicsPaused, PointHit, QueryFilter, RigidBody, SlopeCorner, TileCell,
+    TileColliders, Touch, TriggerContents, TriggerEntered, TriggerExited,
   };
 
   // Gameplay
@@ -357,7 +356,8 @@ pub mod prelude {
   }
 
   // Errors
-  pub use crate::core::error::{EngineError, EngineResult, ErrorReport};
+  pub use crate::core::engine::{EngineError, EngineResult};
+  pub use crate::core::error::ErrorReport;
   pub use crate::core::graphics::{GpuError, ImageError};
 
   // Navigation and pathfinding

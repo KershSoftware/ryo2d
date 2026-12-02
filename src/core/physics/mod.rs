@@ -30,6 +30,7 @@ pub use events::{
 };
 pub use joint::{Joint, JointAnchor, JointKind, JointMotor};
 pub use query::{Hit, Overlap, PointHit, QueryFilter, Touch};
+pub use sync::PhysicsPaused;
 pub(crate) use sync::physics_enabled;
 pub(crate) use tiles::hex::HexCells;
 #[cfg(test)]

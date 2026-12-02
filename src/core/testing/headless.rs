@@ -1095,7 +1095,7 @@ impl HeadlessLogFeed {
 mod tests {
   use super::*;
   use crate::core::config::ProjectError;
-  use crate::core::error::EngineError;
+  use crate::core::engine::EngineError;
   use crate::core::scene::{Scene, SceneAction, SceneContext};
 
   struct EmptyScene;

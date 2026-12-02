@@ -7,7 +7,7 @@ use web_time::Instant;
 use winit::keyboard::KeyCode;
 
 use super::rumble::GilrsBackend;
-use super::{Engine, FrameOutcome, PresentOutcome, QuitRequested, SceneHost};
+use super::{Engine, EngineError, FrameOutcome, PresentOutcome, QuitRequested, SceneHost};
 use crate::core::audio::AudioEngine;
 use crate::core::config::DisplayMode;
 #[cfg(dev_tools)]
@@ -15,7 +15,6 @@ use crate::core::console::Console;
 use crate::core::diagnostics::FrameCost;
 use crate::core::ecs::kernel::{CheckChangeTicks, Messages};
 use crate::core::ecs::{On, Res, ResMut, Resource, World};
-use crate::core::error::EngineError;
 use crate::core::input::{Input, InputEvent, PlayerEvent, PlayerJoined, PlayerPadLost};
 use crate::core::messages::update_messages;
 use crate::core::scene::Applied;
@@ -73,7 +72,7 @@ pub(crate) const ENGINE_RESOURCES: &[EngineResource] = &[
   resource::<crate::core::cursor::CursorRequest>("CursorRequest"),
   resource::<crate::core::physics::Physics>("Physics"),
   resource::<crate::core::physics::PhysicsConfig>("PhysicsConfig"),
-  resource::<crate::core::scene::PhysicsPaused>("PhysicsPaused"),
+  resource::<crate::core::physics::PhysicsPaused>("PhysicsPaused"),
   resource::<crate::core::lighting::OccluderIndex>("OccluderIndex"),
   resource::<PendingTickCheck>("PendingTickCheck"),
   resource::<Settings>("Settings"),

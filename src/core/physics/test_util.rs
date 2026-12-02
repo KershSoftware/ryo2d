@@ -4,7 +4,7 @@ use super::sync::{PhysicsSchedule, register_physics_systems};
 use super::{Collider, Physics, PhysicsConfig, RigidBody};
 use crate::core::ecs::test_util::insert_unrelated;
 use crate::core::ecs::{Entity, Mut, Transform, World};
-use crate::core::scene::PhysicsPaused;
+use crate::core::physics::PhysicsPaused;
 use crate::core::schedule::{EngineSchedules, Phase};
 use crate::core::time::Time;
 

@@ -513,6 +513,8 @@ Client-server multiplayer with listen-server support, the cargo feature `network
 | `navigation/` | Grids, A* pathfinding, agents, steering |
 | `state_machine/` | Generic state machines and stacks |
 | `types.rs` | `Color` and `Rect`, the plain value types the whole engine uses |
+| `scene_scope.rs` | What a module that owns things for each scene registers with the scene stack (`SceneScope`, `SceneScopes`) |
+| `error.rs` | `ErrorReport`, to print any error with its causes; each error type lives beside what it describes, the engine's `EngineError` in `engine/` |
 | `asset/` | The asset registry (handles, stores, the server, loaders, worker threads, the pump, hot reload) |
 | `audio/` | The audio engine: the device or mock backend, the bus tree and mix, voices and limits, spatial sound, music, the streamed clips' decoder |
 | `text/` | Fonts, text styles, rich text and markup, layout, glyph rasterization, effects and reveal, world text (`Text2d`), `CpuText` for the dev windows |
