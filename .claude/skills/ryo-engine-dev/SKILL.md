@@ -83,14 +83,18 @@ Engine::frame
 │                     emitters on real time); after Camera,
 │                     audio_system: voice commands, mixer rebuilds, reloads, music, the listener
 │                     and emitters, the game clock's holds and rates, the mock backend's render
-├─ render             present_frame (engine/extract.rs): Scene::render (GPU batches), queries
-│                     the world into the draw list (world space, sorted once: sprites, particle runs, entities,
-│                     tile maps' visible chunks, built into the batch's chunk store when changed,
-│                     trails' and lines' points (the GPU builds them), world text; parallax and debug shapes per camera),
-│                     the UI: UI commands, then the UI renderer (its own instances), then the UI image,
-│                     then the composite,
-│                     plans the cameras, lays each camera's items into the 2D batch's draws
-│                     (Batch2D::prepare, uploaded once), runs the RenderPipeline:
+├─ render             present_frame (engine/extract.rs): draw_frame's stages, in order:
+│                     sync_gpu_assets (images, shaders, font faces) → render_scenes (Scene::render,
+│                     GPU batches; the capture asked for) → collect_lights (lights, lighting settings,
+│                     god rays) → plan_cameras (targets, cameras, their uniforms) → collect_world (the
+│                     draw list, world space, sorted once: scene sprites, particle runs, parallax per
+│                     camera, tile maps' visible chunks, built into the batch's chunk store when
+│                     changed, entities, world text) → collect_overlays (shadows and light items,
+│                     trails' and lines' points (the GPU builds them), debug shapes per camera)
+│                     → build_ui (UI commands into the UI renderer's own instances, unless the UI
+│                     image is kept) → prepare_batches (camera uniforms, the sort, Batch2D::prepare:
+│                     each camera's items into the 2D batch's draws, uploaded once) → finish_ui
+│                     (the UI renderer's frame) → record_stats → render_pipeline, the RenderPipeline:
 │                     per camera: clear → world → lighting → unlit_world (Rgba16Float, linear)
 │                     per frame:  cameras → hdr_effects → tonemap → transition → post_process
 │                                 → ui → composite → capture   (tonemap writes the display image)
@@ -100,6 +104,7 @@ Engine::frame
 
 - Phases are `bevy_ecs` schedules owned by `EngineSchedules` (`schedule.rs`); sets are `FixedSet`, `UpdateSet`, `PostUpdateSet`. Every schedule uses the single-threaded executor.
 - The UI pass and render are not schedules; they are engine methods between phases.
+- Each stage of the draw is a private function in `engine/extract.rs` over the parts it needs (`GpuState`, `DrawState`, `UiPassState`, the world, `Diagnostics`, ...), never over `&mut Engine`: `draw_frame` holds the borrow of the GPU state and passes each stage disjoint borrows, and what crosses stages is `Copy` values or small structs of them, never a `Vec` made in the frame. `draw_frame` keeps the render timer, the `cpu:render` scope (`render_scenes` to `finish_ui`), the `gpu:present` scope and present timer, the vsync wait and the presented frame. A new step of the draw goes into the stage whose work it is, at its place there, or becomes a stage of its own at its place in `draw_frame`'s list, moving no other step and no timer (`src/core/render/AGENTS.md`, Building the Frame).
 - Engine systems are registered in `register_engine_systems` (`engine/mod.rs`), `register_juice_systems` (`systems/mod.rs`), `register_physics_systems` (`physics/sync.rs`), `register_gameplay_systems` (`gameplay/mod.rs`) and `register_tilemap_systems` (`tilemap/mod.rs`). Games add theirs with `EngineBuilder::add_systems` or `SceneContext::add_systems`.
 - Three clocks (`time.rs`): `real` (wall), `game` (capped, scaled, pausable), `fixed` (constant steps fed by game time). Fixed-step code uses `time.fixed.timestep()`; real-time effects use `time.real`. Sprite shader globals carry game time in `x`.
 

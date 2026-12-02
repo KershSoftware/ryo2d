@@ -3,9 +3,10 @@
 
 use web_time::Instant;
 
-use super::{Engine, GpuState, PresentOutcome, SceneHost};
+use super::{Diagnostics, Engine, GpuState, PresentOutcome, SceneHost, UiPassState, WindowState};
 use crate::core::asset::{Asset, AssetEvent, AssetId};
-use crate::core::diagnostics::{DebugStats, OverlayFlags, overlay_shapes};
+use crate::core::capture::CaptureState;
+use crate::core::diagnostics::{DebugConfig, DebugStats, OverlayFlags, overlay_shapes};
 use crate::core::ecs::interpolate::render_global;
 use crate::core::ecs::kernel::{MessageCursor, Messages};
 use crate::core::ecs::kernel::{QueryState, SystemIdMarker};
@@ -18,23 +19,27 @@ use crate::core::graphics::camera_mut::main_view;
 use crate::core::graphics::renderer::FrameError;
 use crate::core::graphics::{
   Camera2d, CameraView, GpuRenderContext, Image, Presentation, RenderLayers, RenderTargets,
-  ScreenMapping, images_of,
+  ScreenMapping, SpriteGpuRenderer, WgpuRenderer, images_of,
 };
 use crate::core::graphics::{ParallaxLayer, parallax};
 use crate::core::lighting::{
-  FrameLight, Light2D, LightOccluder2D, LightingSettings, OccluderIndex, ShadowQuality,
+  FrameLight, Light2D, LightOccluder2D, LightingRenderer, LightingSettings, OccluderIndex,
+  ShadowQuality,
 };
 use crate::core::particles::{DEFAULT_PARTICLE_BUDGET, ParticleStore};
-use crate::core::render::batch::{Filter, LineLook, line_points, push_polyline, trail_points};
+use crate::core::render::batch::{
+  Batch2D, Filter, LineLook, line_points, push_polyline, trail_points,
+};
 use crate::core::render::text::{
   TextSources, TextTargets, WorldTextFrame, emit_world_text, layout_world_text, prewarm,
 };
 use crate::core::render::tiles::TileLayerFrame;
 use crate::core::render::ui::{UI_CAMERA, ui_view};
+use crate::core::render::ui_renderer::UiFrame;
 use crate::core::render::ui_retain::{StampSources, UiRenderEnv, shown_version};
 use crate::core::render::{
   DebugDraw, DrawKind, FrameScene, LightingFrame, RenderPipeline, SpriteLook, SpriteShading,
-  UiRenderStats, plan_cameras,
+  UiRenderStats,
 };
 use crate::core::settings::Settings;
 use crate::core::shaders::EffectsManager;
@@ -110,644 +115,62 @@ impl Engine {
     if self.window.minimized {
       return PresentOutcome::Skipped;
     }
-    // Borrowed for the frame, beside `self.world` and the draw's fields
-    let Some(GpuState {
-      renderer: rend,
-      sprites: gpu,
-      batch,
-      ui: ui_renderer,
-      lighting,
-    }) = self.gpu.as_mut()
-    else {
+    // Borrowed for the frame, beside `self.world` and the other parts
+    let Some(gpu) = self.gpu.as_mut() else {
       return PresentOutcome::Skipped;
     };
 
     let camera = main_view(&mut self.world);
-    // Images freed since the last frame lose their textures at once, and
-    // changed ones start their new ones, before anything draws; the checker
-    // stands in for images that are not loaded (debug builds)
-    let missing = Some(self.draw.missing_image.id());
-    image_changes(
-      &self.world,
-      &mut self.draw.image_events,
-      (&mut self.draw.freed_images, &mut self.draw.changed_images),
-    );
-    gpu.sync_images(
-      rend.device(),
-      self.draw.freed_images.drain(..),
-      self.draw.changed_images.drain(..),
-      images_of(&self.world),
-      missing,
-    );
-    // Shaders freed since the last frame lose their pipelines at once
-    freed_since(
-      &self.world,
-      &mut self.draw.shader_events,
-      &mut self.draw.freed_shaders,
-    );
-    let shaders = shaders_of(&self.world);
-    gpu.sync_shaders(&self.draw.freed_shaders, shaders);
-    rend.sync_shaders(&self.draw.freed_shaders, shaders);
-    // New versions of shaders already drawn, made off the main thread, take
-    // over before anything draws
-    batch.sync_shaders(rend.device(), gpu);
-    // Faces freed or changed since the last frame lose their glyphs, before
-    // any text is drawn
-    if let Some(fonts) = self.world.get_resource::<Fonts>() {
-      gpu.sync_fonts(fonts);
-    }
-    let (alpha, real_time, game_time) = {
+    sync_gpu_assets(gpu, &mut self.draw, &self.world);
+    let clocks = {
       let time = self.world.resource::<Time>();
-      (
-        time.fixed.overstep_fraction(),
-        time.real.elapsed(),
-        time.game.elapsed(),
-      )
+      FrameClocks {
+        alpha: time.fixed.overstep_fraction(),
+        real_time: time.real.elapsed(),
+        game_time: time.game.elapsed(),
+      }
     };
 
-    let (entity_sprites, particles_drawn, lights, ui_kept, ui_frame) = {
+    let (counts, ui_build, gpu) = {
       profile_scope!("cpu:render");
-
-      // The scenes' GPU-batched sprites
-      self.draw.batch_collector.clear();
-      if let Some(mut host) = self.world.remove_non_send::<SceneHost>() {
-        let mut gpu_ctx = GpuRenderContext::new(
-          &mut self.draw.batch_collector,
-          gpu,
-          &camera,
-          rend.screen_size(),
-          &self.world,
-        );
-        host.scenes.render(&mut gpu_ctx);
-        self.world.insert_non_send(host);
-      }
-
-      if let Some(path) = self.scripted.capture.path_for_next_frame() {
-        rend.request_capture(path);
-      }
-
-      // Lights at their world position (occluders are read from the
-      // occluder index as the shadows are planned, below)
-      let mut lights = std::mem::take(&mut self.draw.lights);
-      // Kept, so a frame makes no query state
-      let light_query = self
-        .draw
-        .light_query
-        .get_or_insert_with(|| self.world.query::<LightItem>());
-      lights_to_draw(&self.world, light_query, alpha, &mut lights);
-      let mut settings = self.world.resource_mut::<LightingSettings>();
-      lighting.set_enabled(
-        settings
-          .bypass_change_detection()
-          .resolve(!lights.is_empty()),
-      );
-      let settings = self.world.resource::<LightingSettings>();
-      lighting.set_ambient(*settings.ambient());
-      lighting.set_atmosphere(settings.atmosphere().clone());
-      let mut effects = self.world.resource_mut::<EffectsManager>();
-      // Where each light draws, lifted on a floor
-      let lights_at = lights.iter().map(|l| (l.position + l.lift, &l.light));
-      crate::core::lighting::update_god_rays(
-        &mut effects,
-        lights_at,
-        &camera,
-        rend.screen_size(),
-        lighting.atmosphere(),
-      );
-
-      // The render targets' textures, then the cameras in render order and
-      // each one's uniforms: its matrix, image size, clocks and pixel
-      // snapping (sprite effects and custom sprite shaders animate on game
-      // time)
-      let targets = self.world.get_resource::<RenderTargets>();
-      if let Some(targets) = targets {
-        gpu.sync_targets(rend.device(), targets);
-      }
-      let lit = lighting.is_enabled();
-      let mut cameras = self
-        .world
-        .query::<(Entity, &Camera2d, &CameraView, Option<&RenderLayers>)>();
-      plan_cameras(
-        cameras.iter(&self.world),
-        rend.render_size(),
-        lit,
-        self.world.get_resource::<RenderTargets>(),
-        &mut self.draw.camera_draws,
-        &mut self.draw.targetless_cameras,
-      );
-      for &camera in &self.draw.targetless_cameras {
-        if self.draw.warned_targetless.insert(camera) {
-          log::warn!(
-            "{camera:?} renders into a render target that does not exist; it draws nothing"
-          );
-        }
-      }
-      lighting.sync_cameras(rend.device(), &self.draw.camera_draws);
-      let pixel_art = matches!(self.config.presentation, Presentation::PixelArt { .. });
-      // Their uniforms are synced once the UI camera is known (below)
-      self.draw.camera_globals.clear();
-      self
-        .draw
-        .camera_globals
-        .extend(self.draw.camera_draws.iter().map(|camera| {
-          let size = camera.rect.size();
-          let globals = CameraGlobals::new(&camera.view, size, game_time, real_time, pixel_art);
-          (camera.entity, globals)
-        }));
-
-      // The list, and the streams its triangle and mesh items are ranges
-      // of: the entity drawer adds the meshes, and trails, lines and debug
-      // shapes the line stream
-      self.draw.list.clear();
-      batch.lines().clear();
-      batch.meshes().clear();
-      self.draw.batch_collector.push_to(
-        &mut self.draw.list,
-        DrawKind::Sprite,
-        gpu,
-        images_of(&self.world),
-      );
-      // The engine's particles: one run per emitter the cameras see
-      let particles_drawn = {
-        profile_scope!("cpu:render:particles");
-        let start = Instant::now();
-        let drawn = self.draw.particles.collect(
-          &mut self.world,
-          &mut self.draw.list,
-          gpu,
-          alpha,
-          &self.draw.camera_draws,
-        );
-        let took = start.elapsed();
-        if let Some(mut store) = self.world.get_resource_mut::<ParticleStore>() {
-          store.times.draw = took;
-        }
-        drawn
-      };
-      // Parallax layers, laid out for each camera from its own view
-      let mut quads = std::mem::take(&mut self.draw.parallax);
-      let mut parallax_layers = self
-        .world
-        .query::<(&ParallaxLayer, Option<&RenderLayers>)>();
-      let images = images_of(&self.world);
-      for (layer, layers) in parallax_layers.iter(&self.world) {
-        let layers = layers.copied().unwrap_or_default();
-        let Some(shown) = gpu.shown_image(layer.sprite.id(), images) else {
-          continue;
-        };
-        let (width, height) = shown.size();
-        let texels = Vec2::new(width as f32, height as f32);
-        let texture = gpu.shown_texture(shown);
-        let look = SpriteLook {
-          shading: SpriteShading::Plain,
-          blend: layer.blend,
-          filter: layer.filter,
-          lit: layer.lighting,
-        };
-        for camera in &self.draw.camera_draws {
-          if !camera.layers.intersects(&layers) {
-            continue;
-          }
-          parallax::layout(layer, texels, &camera.view, &mut quads);
-          for quad in &quads {
-            let seen = (layers, None, Some(camera.entity));
-            let z = layer.z_order;
-            let list = &mut self.draw.list;
-            list.push_sprite_in(DrawKind::Sprite, z, texture, look, *quad, seen);
-          }
-        }
-      }
-      // Spawned maps' layers: their visible chunks (built into the batch's
-      // chunk store when they change), rows and tile objects, which take
-      // their places among the entities' draws, and image layers
-      let tile_frame = TileLayerFrame {
-        cameras: &self.draw.camera_draws,
-        alpha,
-        game_time,
-      };
-      self.draw.tiles.collect(
-        &mut self.world,
-        &tile_frame,
-        gpu,
-        batch.chunks_mut(),
-        &mut self.draw.list,
-      );
-      let entity_start = Instant::now();
-      let entity_sprites = self.draw.entities.collect(
-        &mut self.world,
-        &self.draw.camera_draws,
-        alpha,
-        gpu,
-        rend.device(),
-        rend.queue(),
-        &mut self.draw.list,
-        batch.meshes(),
-        self.draw.tiles.ordered(),
-      );
-      self.diagnostics.entity_draw_time = entity_start.elapsed();
-      self.draw.parallax = quads;
-      // World text: lay out what changed, build the glyphs asked for ahead,
-      // then each camera's glyph quads. The read is tolerant: `Fonts` is one
-      // of the engine's own resources, so a missing one ends the run at the
-      // next check
-      if self.world.contains_resource::<Fonts>() {
-        layout_world_text(&mut self.world, &mut self.ui.text, &self.ui.prompts);
-        let render_scale = self
-          .world
-          .get_resource::<ScreenMapping>()
-          .map_or(1.0, |mapping| {
-            mapping.render_size().0 as f32 / mapping.screen_size().x
-          });
-        let mut text_targets = TextTargets {
-          raster: &mut self.draw.glyph_raster,
-          sprites: gpu,
-          device: rend.device(),
-          queue: rend.queue(),
-          list: &mut self.draw.list,
-          warned: &mut self.draw.text_warned,
-        };
-        if let Some(mut fonts) = self.world.get_resource_mut::<Fonts>() {
-          prewarm(
-            fonts.bypass_change_detection(),
-            &self.ui.text,
-            &mut text_targets,
-          );
-        }
-        let text_frame = WorldTextFrame {
-          cameras: &self.draw.camera_draws,
-          render_scale,
-          alpha,
-          game_time,
-        };
-        emit_world_text(
-          &mut self.world,
-          &self.ui.text,
-          &text_frame,
-          &mut text_targets,
-        );
-      }
-      // Trails (world-space points), lines (at their entity) and the debug
-      // overlays join the line stream as their points, one draw-list item
-      // each, unless no camera sees them; the GPU builds their triangles
-      let line_stream = batch.lines();
-      // The shadowed lights the lit cameras see, each with its casting edges
-      // from the occluder index, read where they are drawn and on their
-      // floors (the atlas is drawn before the camera passes); then every
-      // light, reading its slot of the atlas, for the lit cameras whose
-      // layers and view reach it
-      if lit {
-        // Kept, so a frame makes no query state: the planner reads only
-        // the occluders the index finds, one by one, through it
-        let query = self
-          .draw
-          .occluder_query
-          .get_or_insert_with(|| self.world.query::<OccluderItem>());
-        let world = &self.world;
-        let quality = world
-          .get_resource::<Settings>()
-          .map_or_else(ShadowQuality::default, Settings::shadow_quality);
-        // Lights past the cap draw unshadowed (warned once a run)
-        lighting.plan_shadows(
-          rend.device(),
-          quality,
-          &lights,
-          &self.draw.camera_draws,
-          world.get_resource::<OccluderIndex>(),
-          |entity| Some(planned_occluder(query.get(world, entity).ok()?, alpha)),
-        );
-        let slots = lighting.shadow_slots();
-        for (i, light) in lights.iter().enumerate() {
-          let slot = slots.get(i).copied().flatten();
-          if let Some(item) = crate::core::lighting::light_item(light, slot) {
-            self.draw.list.push_light(item);
-          }
-        }
-      }
-      let mut points = std::mem::take(&mut self.draw.poly_points);
-      // Trails and lines copied into the line stream as their points
-      {
-        profile_scope!("cpu:render:lines");
-        let mut trails = self.world.query::<(&Trail2D, Option<&RenderLayers>)>();
-        let images = images_of(&self.world);
-        for (trail, layers) in trails.iter(&self.world) {
-          // A texture that is not loaded draws the checker (debug builds), or
-          // no trail
-          let texture = match trail.texture() {
-            Some(image) => match gpu.texture_of(image.id(), images) {
-              Some(texture) => Some(texture),
-              None => continue,
-            },
-            None => None,
-          };
-          let Some(style) = trail_points(trail, &mut points) else {
-            continue;
-          };
-          let look = LineLook {
-            lit: trail.lighting(),
-            z: trail.z_order(),
-            texture,
-            blend: trail.blend(),
-            filter: trail.filter(),
-            layers: layers.copied().unwrap_or_default(),
-            only_camera: None,
-          };
-          push_polyline(
-            &mut self.draw.list,
-            line_stream,
-            &points,
-            &style,
-            look,
-            &self.draw.camera_draws,
-          );
-        }
-        let line_look = |line: &Line2D, layers: Option<&RenderLayers>| LineLook {
-          lit: line.lighting(),
-          z: line.z_order(),
-          texture: None,
-          blend: line.blend(),
-          filter: Filter::Default,
-          layers: layers.copied().unwrap_or_default(),
-          only_camera: None,
-        };
-        for (global, previous, line, layers) in self
-          .world
-          .query::<(
-            &GlobalTransform,
-            Option<&PreviousGlobalTransform>,
-            &Line2D,
-            Option<&RenderLayers>,
-          )>()
-          .iter(&self.world)
-        {
-          let at = render_global(global, previous, alpha).translation();
-          if let Some(style) = line_points(line, at, &mut points) {
-            let look = line_look(line, layers);
-            push_polyline(
-              &mut self.draw.list,
-              line_stream,
-              &points,
-              &style,
-              look,
-              &self.draw.camera_draws,
-            );
-          }
-        }
-      }
-      // The overlays join the debug shapes, which each camera builds in its
-      // own screen pixels
-      let flags = OverlayFlags {
-        colliders: self.debug.show_colliders,
-        velocities: self.debug.show_velocities,
-        origins: self.debug.show_origins,
-        skeletons: self.debug.show_skeletons,
-      };
-      self
-        .world
-        .resource_scope(|world, mut debug: Mut<DebugDraw>| {
-          overlay_shapes(world, flags, alpha, &mut debug);
-        });
-      let debug = self.world.resource::<DebugDraw>();
-      for camera in &self.draw.camera_draws {
-        debug.push_for_camera(camera, &mut self.draw.list, line_stream, &mut points);
-      }
-      self.draw.poly_points = points;
-      // The UI, last: the frame's UI commands through the UI camera. On the
-      // pixel-art target it snaps like the world; at window resolution it
-      // does not
-      let ui_on_target = pixel_art && self.ui.space.image == rend.render_size();
-      let sources = match (
-        self.world.get_resource::<Fonts>(),
-        self.world.get_resource::<TextEffects>(),
-        self.world.get_resource::<TextIcons>(),
-      ) {
-        (Some(fonts), Some(effects), Some(icons)) => Some(TextSources {
-          fonts,
-          engine: &self.ui.text,
-          effects,
-          icons,
-          images: images_of(&self.world),
-        }),
-        // A tolerant read: without `TextEffects` or `TextIcons` the UI is
-        // drawn without text, and `Fonts` is one of the engine's own
-        // resources, so a missing one ends the run at the next check
-        _ => None,
-      };
-      // An unchanged UI keeps the UI image: none of it is built, uploaded
-      // or drawn (render module notes, "UI render retention")
-      let retain = self.debug.ui_retain;
-      if !retain {
-        self.ui.retain.clear();
-      }
-      let images = images_of(&self.world);
-      let showing = gpu.showing_old();
-      let env = UiRenderEnv {
-        space: self.ui.space,
-        on_target: ui_on_target,
-        text: sources.is_some(),
-        fonts: self.ui.text.generation(),
-        // By the version each sheet's texture shows, as the stamps are
-        bitmaps: self.world.get_resource::<Fonts>().map_or(0, |fonts| {
-          fonts.bitmap_stamp(|sheet| shown_version(images, showing, sheet))
-        }),
-      };
-      let stamps = StampSources {
-        images,
-        icons: sources.as_ref().map(|sources| sources.icons),
-        showing,
-      };
-      let ui_kept = retain
-        && self
-          .ui
-          .retain
-          .keep(&self.ui.commands, stamps, env, rend.ui_image_epoch());
-      let mut text_targets = TextTargets {
-        raster: &mut self.draw.glyph_raster,
-        sprites: gpu,
-        device: rend.device(),
-        queue: rend.queue(),
-        list: &mut self.draw.list,
-        warned: &mut self.draw.text_warned,
-      };
-      // A changed UI is built by the UI renderer. It is drawn when it
-      // recorded anything, also when all of it is culled: the `ui` pass then
-      // clears the UI image, so an unchanged next frame keeps it
-      let ui_built = !ui_kept;
-      if ui_built {
-        ui_renderer.build(
-          &self.ui.commands,
-          env,
-          retain,
-          (sources.as_ref(), images_of(&self.world)),
-          &mut text_targets,
-          real_time,
-        );
-      }
-      // Bind groups hold their textures alive: a kept UI image keeps only
-      // those it was drawn with, and a frame without UI none
-      if ui_kept {
-        ui_renderer.image_kept();
-      } else if self.ui.commands.is_empty() {
-        ui_renderer.release();
-      }
-      let ui_pass = ui_built && !self.ui.commands.is_empty();
-      let ((texts_built, texts_reused), (runs_copied, runs_built), slot_runs_copied) = if ui_built {
-        (
-          ui_renderer.text_counts(),
-          ui_renderer.run_counts(),
-          ui_renderer.slot_runs_copied(),
-        )
-      } else {
-        ((0, 0), (0, 0), 0)
-      };
-      self.ui.retain.stats = UiRenderStats {
-        kept: ui_kept,
-        texts_built,
-        texts_reused,
-        glyph_evictions: gpu.glyph_evictions(),
-        runs_copied,
-        slot_runs_copied,
-        runs_built,
-        instances_written: 0,
-      };
-      // The UI camera's uniforms (the UI renderer binds the bind group the
-      // batch makes for them)
-      if ui_pass {
-        let globals = CameraGlobals::new(
-          &ui_view(&self.ui.space),
-          self.ui.space.image,
-          game_time,
-          real_time,
-          ui_on_target,
-        );
-        self.draw.camera_globals.push((UI_CAMERA, globals));
-      }
-      self
-        .draw
-        .camera_uniforms
-        .sync(rend.device(), rend.queue(), &self.draw.camera_globals);
-      batch.sync_cameras(rend.device(), &self.draw.camera_uniforms);
-      self.draw.list.sorted();
-      // The UI renderer's sprite textures are made resident with the
-      // world's, then its frame is finished with their slots. A kept UI
-      // image shows the last build's: they count as used, each once, so the
-      // standalone cap and a full atlas free the textures shown least
-      // recently
-      if !ui_built {
-        gpu.mark_shown(ui_renderer.kept_textures());
-      }
-      let ui_textures = if ui_built {
-        ui_renderer.sprite_textures()
-      } else {
-        &[]
-      };
-      let prepare_start = Instant::now();
-      batch.prepare(
-        rend.device(),
-        rend.queue(),
-        &self.draw.list,
-        &self.draw.camera_draws,
-        gpu,
-        ui_textures,
-      );
-      self.diagnostics.batch_prepare_time = prepare_start.elapsed();
-      let ui_frame = match batch.camera_group(UI_CAMERA) {
-        Some(camera) if ui_pass => Some(ui_renderer.finish(
-          rend.device(),
-          rend.queue(),
-          gpu,
-          self.config.presentation,
-          camera,
-        )),
-        _ => None,
-      };
-      self.ui.retain.stats.instances_written = ui_frame.map_or(0, |frame| frame.written());
-      self.ui.text.end_frame();
-      (entity_sprites, particles_drawn, lights, ui_kept, ui_frame)
+      let (draw, world, ui) = (&mut self.draw, &mut self.world, &mut self.ui);
+      let (debug, diagnostics) = (&self.debug, &mut self.diagnostics);
+      render_scenes(gpu, draw, world, &mut self.scripted.capture, &camera);
+      collect_lights(gpu, draw, world, &camera, clocks.alpha);
+      let presentation = self.config.presentation;
+      let (lit, pixel_art) = plan_cameras(gpu, draw, world, presentation, clocks);
+      let counts = collect_world(gpu, draw, ui, world, diagnostics, clocks);
+      collect_overlays(gpu, draw, world, debug, lit, clocks.alpha);
+      let ui_build = build_ui(gpu, draw, ui, world, debug, pixel_art, clocks);
+      prepare_batches(gpu, draw, ui, diagnostics, ui_build, clocks);
+      let gpu = finish_ui(gpu, ui, presentation, ui_build.ui_pass);
+      (counts, ui_build, gpu)
     };
-
-    let ui_draws = ui_frame.map_or(0, |frame| frame.draw_count());
-    self.diagnostics.ui_draw_count = ui_draws as u32;
-    let (particles, particle_budget) = self
-      .world
-      .get_resource::<ParticleStore>()
-      .map_or((0, DEFAULT_PARTICLE_BUDGET), |store| {
-        (store.live(), store.budget())
-      });
-    let sprites = (entity_sprites + self.draw.batch_collector.sprite_count()) as u32;
-    self.diagnostics.stats = DebugStats {
-      entity_count: game_entity_count(&self.world),
-      draw_calls: (batch.draw_count() + ui_draws) as u32,
-      sprite_count: sprites.saturating_add(particles_drawn),
-      particles,
-      particle_budget,
-    };
-    self.diagnostics.timings.render = render_start.elapsed();
+    record_stats(
+      &mut self.diagnostics,
+      &self.world,
+      &self.draw,
+      &gpu,
+      counts,
+      render_start,
+    );
 
     profile_scope!("gpu:present");
     let present_start = Instant::now();
-    let overlay = transition_overlay(&self.world);
-    let result = self
-      .world
-      .resource_scope(|world, mut pipeline: Mut<RenderPipeline>| {
-        let world: &World = world;
-        let lighting = Some(&mut *lighting).filter(|l| l.is_enabled());
-        let scene = FrameScene {
-          sprites: gpu,
-          batch: Some(batch),
-          draw_list: &self.draw.list,
-          lighting: lighting.map(|renderer| LightingFrame { renderer }),
-          effects: world.resource::<EffectsManager>(),
-          look: world.resource::<crate::core::render::Look>(),
-          images: images_of(world),
-          shaders: shaders_of(world),
-          server: world.get_resource::<crate::core::asset::AssetServer>(),
-          ui_frame,
-          ui_size: self.ui.space.image,
-          ui_kept,
-          cameras: &self.draw.camera_draws,
-          time: real_time,
-          overlay,
-        };
-        rend.render_frame(&mut pipeline, scene)
-      });
-
-    // What the UI image holds now
-    match &result {
-      Ok(()) => self
-        .ui
-        .retain
-        .presented(ui_kept, rend.ui_drawn(), rend.ui_image_epoch()),
-      Err(_) => self.ui.retain.lost(),
-    }
-
-    let outcome = match result {
-      Ok(()) => {
-        if rend.take_needs_reconfigure() {
-          self.window.needs_reconfigure = true;
-        }
-        PresentOutcome::Presented
-      }
-      // Recoverable: reconfigure and draw the next frame
-      Err(FrameError::Skip) => PresentOutcome::Skipped,
-      Err(FrameError::Reconfigure) => {
-        self.window.needs_reconfigure = true;
-        PresentOutcome::Skipped
-      }
-      Err(FrameError::Recreate) => {
-        if let Some(window) = &self.window.handle {
-          let size = window.inner_size();
-          rend.resize(size.width, size.height);
-        }
-        PresentOutcome::Skipped
-      }
-      Err(FrameError::Fatal(error)) => PresentOutcome::Fatal(error),
-    };
+    let outcome = render_pipeline(
+      gpu,
+      &self.draw,
+      &mut self.ui,
+      &mut self.world,
+      &mut self.window,
+      ui_build.ui_kept,
+      clocks.real_time,
+    );
 
     self
       .diagnostics
       .smoothed_stats
       .update(&self.diagnostics.stats);
-    self.draw.lights = lights;
     // The wait for the window's next image is vsync's pacing, not work
     let wait = self
       .renderer()
@@ -761,6 +184,829 @@ impl Engine {
       self.on_frame_presented();
     }
     outcome
+  }
+}
+
+/// The clocks a frame is drawn at: how far into the next fixed step it is
+/// (interpolation's blend), and real and game time
+#[derive(Clone, Copy)]
+struct FrameClocks {
+  alpha: f32,
+  real_time: f32,
+  game_time: f32,
+}
+
+/// What the world's collection counted, for the frame's statistics
+#[derive(Clone, Copy)]
+struct FrameCounts {
+  entity_sprites: usize,
+  particles_drawn: u32,
+}
+
+/// What the UI's build decided, for the batches' prepare, the UI's frame and
+/// the pipeline
+#[derive(Clone, Copy)]
+struct UiBuild {
+  /// The UI draws on the pixel-art target, snapped like the world
+  ui_on_target: bool,
+  /// The UI image is kept from the last frame
+  ui_kept: bool,
+  /// The UI renderer built the frame's UI commands
+  ui_built: bool,
+  /// The `ui` pass runs: the UI was built and recorded anything
+  ui_pass: bool,
+}
+
+/// The GPU state once the UI's frame is finished: that frame holds the UI
+/// renderer and reads the batch's UI camera group, so the rest is borrowed
+/// beside it until the pipeline has drawn
+struct GpuFrame<'a> {
+  renderer: &'a mut WgpuRenderer,
+  sprites: &'a SpriteGpuRenderer,
+  batch: &'a Batch2D,
+  lighting: &'a mut LightingRenderer,
+  ui_frame: Option<UiFrame<'a>>,
+}
+
+/// The GPU's copies of the world's images, shaders and font faces follow
+/// the world's, before anything draws
+fn sync_gpu_assets(gpu: &mut GpuState, draw: &mut DrawState, world: &World) {
+  let GpuState {
+    renderer: rend,
+    sprites,
+    batch,
+    ..
+  } = gpu;
+  // Images freed since the last frame lose their textures at once, and
+  // changed ones start their new ones, before anything draws; the checker
+  // stands in for images that are not loaded (debug builds)
+  let missing = Some(draw.missing_image.id());
+  image_changes(
+    world,
+    &mut draw.image_events,
+    (&mut draw.freed_images, &mut draw.changed_images),
+  );
+  sprites.sync_images(
+    rend.device(),
+    draw.freed_images.drain(..),
+    draw.changed_images.drain(..),
+    images_of(world),
+    missing,
+  );
+  // Shaders freed since the last frame lose their pipelines at once
+  freed_since(world, &mut draw.shader_events, &mut draw.freed_shaders);
+  let shaders = shaders_of(world);
+  sprites.sync_shaders(&draw.freed_shaders, shaders);
+  rend.sync_shaders(&draw.freed_shaders, shaders);
+  // New versions of shaders already drawn, made off the main thread, take
+  // over before anything draws
+  batch.sync_shaders(rend.device(), sprites);
+  // Faces freed or changed since the last frame lose their glyphs, before
+  // any text is drawn
+  if let Some(fonts) = world.get_resource::<Fonts>() {
+    sprites.sync_fonts(fonts);
+  }
+}
+
+/// The scenes' `Scene::render` (the game's code, with the scene stack out
+/// of the world) into the batch collector, and the frame capture asked for
+fn render_scenes(
+  gpu: &mut GpuState,
+  draw: &mut DrawState,
+  world: &mut World,
+  capture: &mut CaptureState,
+  camera: &CameraView,
+) {
+  let GpuState {
+    renderer: rend,
+    sprites,
+    ..
+  } = gpu;
+  // The scenes' GPU-batched sprites
+  draw.batch_collector.clear();
+  if let Some(mut host) = world.remove_non_send::<SceneHost>() {
+    let mut gpu_ctx = GpuRenderContext::new(
+      &mut draw.batch_collector,
+      sprites,
+      camera,
+      rend.screen_size(),
+      world,
+    );
+    host.scenes.render(&mut gpu_ctx);
+    world.insert_non_send(host);
+  }
+
+  if let Some(path) = capture.path_for_next_frame() {
+    rend.request_capture(path);
+  }
+}
+
+/// The lights at their world position, the lighting settings copied into
+/// the lighting renderer, and the god rays
+fn collect_lights(
+  gpu: &mut GpuState,
+  draw: &mut DrawState,
+  world: &mut World,
+  camera: &CameraView,
+  alpha: f32,
+) {
+  let GpuState {
+    renderer: rend,
+    lighting,
+    ..
+  } = gpu;
+  // Lights at their world position (occluders are read from the
+  // occluder index as the shadows are planned, below)
+  let lights = &mut draw.lights;
+  // Kept, so a frame makes no query state
+  let light_query = draw
+    .light_query
+    .get_or_insert_with(|| world.query::<LightItem>());
+  lights_to_draw(world, light_query, alpha, lights);
+  let mut settings = world.resource_mut::<LightingSettings>();
+  lighting.set_enabled(
+    settings
+      .bypass_change_detection()
+      .resolve(!lights.is_empty()),
+  );
+  let settings = world.resource::<LightingSettings>();
+  lighting.set_ambient(*settings.ambient());
+  lighting.set_atmosphere(settings.atmosphere().clone());
+  let mut effects = world.resource_mut::<EffectsManager>();
+  // Where each light draws, lifted on a floor
+  let lights_at = lights.iter().map(|l| (l.position + l.lift, &l.light));
+  crate::core::lighting::update_god_rays(
+    &mut effects,
+    lights_at,
+    camera,
+    rend.screen_size(),
+    lighting.atmosphere(),
+  );
+}
+
+/// The render targets' textures, the cameras in render order and each
+/// one's uniforms; gives whether the frame is lit and whether it is pixel
+/// art
+fn plan_cameras(
+  gpu: &mut GpuState,
+  draw: &mut DrawState,
+  world: &mut World,
+  presentation: Presentation,
+  clocks: FrameClocks,
+) -> (bool, bool) {
+  let GpuState {
+    renderer: rend,
+    sprites,
+    lighting,
+    ..
+  } = gpu;
+  let FrameClocks {
+    real_time,
+    game_time,
+    ..
+  } = clocks;
+  // The render targets' textures, then the cameras in render order and
+  // each one's uniforms: its matrix, image size, clocks and pixel
+  // snapping (sprite effects and custom sprite shaders animate on game
+  // time)
+  let targets = world.get_resource::<RenderTargets>();
+  if let Some(targets) = targets {
+    sprites.sync_targets(rend.device(), targets);
+  }
+  let lit = lighting.is_enabled();
+  let mut cameras = world.query::<(Entity, &Camera2d, &CameraView, Option<&RenderLayers>)>();
+  crate::core::render::plan_cameras(
+    cameras.iter(world),
+    rend.render_size(),
+    lit,
+    world.get_resource::<RenderTargets>(),
+    &mut draw.camera_draws,
+    &mut draw.targetless_cameras,
+  );
+  for &camera in &draw.targetless_cameras {
+    if draw.warned_targetless.insert(camera) {
+      log::warn!("{camera:?} renders into a render target that does not exist; it draws nothing");
+    }
+  }
+  lighting.sync_cameras(rend.device(), &draw.camera_draws);
+  let pixel_art = matches!(presentation, Presentation::PixelArt { .. });
+  // Their uniforms are synced once the UI camera is known (below)
+  draw.camera_globals.clear();
+  draw
+    .camera_globals
+    .extend(draw.camera_draws.iter().map(|camera| {
+      let size = camera.rect.size();
+      let globals = CameraGlobals::new(&camera.view, size, game_time, real_time, pixel_art);
+      (camera.entity, globals)
+    }));
+  (lit, pixel_art)
+}
+
+/// The world into the draw list: the list and its streams emptied, the
+/// scenes' sprites, the particles, the parallax layers, the maps' layers,
+/// the entities and the world text
+fn collect_world(
+  gpu: &mut GpuState,
+  draw: &mut DrawState,
+  ui: &mut UiPassState,
+  world: &mut World,
+  diagnostics: &mut Diagnostics,
+  clocks: FrameClocks,
+) -> FrameCounts {
+  let GpuState {
+    renderer: rend,
+    sprites,
+    batch,
+    ..
+  } = gpu;
+  let FrameClocks {
+    alpha, game_time, ..
+  } = clocks;
+  // The list, and the streams its triangle and mesh items are ranges
+  // of: the entity drawer adds the meshes, and trails, lines and debug
+  // shapes the line stream
+  draw.list.clear();
+  batch.lines().clear();
+  batch.meshes().clear();
+  draw
+    .batch_collector
+    .push_to(&mut draw.list, DrawKind::Sprite, sprites, images_of(world));
+  // The engine's particles: one run per emitter the cameras see
+  let particles_drawn = {
+    profile_scope!("cpu:render:particles");
+    let start = Instant::now();
+    let drawn = draw
+      .particles
+      .collect(world, &mut draw.list, sprites, alpha, &draw.camera_draws);
+    let took = start.elapsed();
+    if let Some(mut store) = world.get_resource_mut::<ParticleStore>() {
+      store.times.draw = took;
+    }
+    drawn
+  };
+  // Parallax layers, laid out for each camera from its own view
+  let quads = &mut draw.parallax;
+  let mut parallax_layers = world.query::<(&ParallaxLayer, Option<&RenderLayers>)>();
+  let images = images_of(world);
+  for (layer, layers) in parallax_layers.iter(world) {
+    let layers = layers.copied().unwrap_or_default();
+    let Some(shown) = sprites.shown_image(layer.sprite.id(), images) else {
+      continue;
+    };
+    let (width, height) = shown.size();
+    let texels = Vec2::new(width as f32, height as f32);
+    let texture = sprites.shown_texture(shown);
+    let look = SpriteLook {
+      shading: SpriteShading::Plain,
+      blend: layer.blend,
+      filter: layer.filter,
+      lit: layer.lighting,
+    };
+    for camera in &draw.camera_draws {
+      if !camera.layers.intersects(&layers) {
+        continue;
+      }
+      parallax::layout(layer, texels, &camera.view, quads);
+      for quad in quads.iter() {
+        let seen = (layers, None, Some(camera.entity));
+        let z = layer.z_order;
+        let list = &mut draw.list;
+        list.push_sprite_in(DrawKind::Sprite, z, texture, look, *quad, seen);
+      }
+    }
+  }
+  // Spawned maps' layers: their visible chunks (built into the batch's
+  // chunk store when they change), rows and tile objects, which take
+  // their places among the entities' draws, and image layers
+  let tile_frame = TileLayerFrame {
+    cameras: &draw.camera_draws,
+    alpha,
+    game_time,
+  };
+  draw.tiles.collect(
+    world,
+    &tile_frame,
+    sprites,
+    batch.chunks_mut(),
+    &mut draw.list,
+  );
+  let entity_start = Instant::now();
+  let entity_sprites = draw.entities.collect(
+    world,
+    &draw.camera_draws,
+    alpha,
+    sprites,
+    rend.device(),
+    rend.queue(),
+    &mut draw.list,
+    batch.meshes(),
+    draw.tiles.ordered(),
+  );
+  diagnostics.entity_draw_time = entity_start.elapsed();
+  // World text: lay out what changed, build the glyphs asked for ahead,
+  // then each camera's glyph quads. The read is tolerant: `Fonts` is one
+  // of the engine's own resources, so a missing one ends the run at the
+  // next check
+  if world.contains_resource::<Fonts>() {
+    layout_world_text(world, &mut ui.text, &ui.prompts);
+    let render_scale = world
+      .get_resource::<ScreenMapping>()
+      .map_or(1.0, |mapping| {
+        mapping.render_size().0 as f32 / mapping.screen_size().x
+      });
+    let mut text_targets = TextTargets {
+      raster: &mut draw.glyph_raster,
+      sprites,
+      device: rend.device(),
+      queue: rend.queue(),
+      list: &mut draw.list,
+      warned: &mut draw.text_warned,
+    };
+    if let Some(mut fonts) = world.get_resource_mut::<Fonts>() {
+      prewarm(fonts.bypass_change_detection(), &ui.text, &mut text_targets);
+    }
+    let text_frame = WorldTextFrame {
+      cameras: &draw.camera_draws,
+      render_scale,
+      alpha,
+      game_time,
+    };
+    emit_world_text(world, &ui.text, &text_frame, &mut text_targets);
+  }
+  FrameCounts {
+    entity_sprites,
+    particles_drawn,
+  }
+}
+
+/// The shadows and the lights' items, the trails and lines, and the debug
+/// shapes, into the draw list and the batch's line stream
+fn collect_overlays(
+  gpu: &mut GpuState,
+  draw: &mut DrawState,
+  world: &mut World,
+  debug_config: &DebugConfig,
+  lit: bool,
+  alpha: f32,
+) {
+  let GpuState {
+    renderer: rend,
+    sprites,
+    batch,
+    lighting,
+    ..
+  } = gpu;
+  // Trails (world-space points), lines (at their entity) and the debug
+  // overlays join the line stream as their points, one draw-list item
+  // each, unless no camera sees them; the GPU builds their triangles
+  let line_stream = batch.lines();
+  // The shadowed lights the lit cameras see, each with its casting edges
+  // from the occluder index, read where they are drawn and on their
+  // floors (the atlas is drawn before the camera passes); then every
+  // light, reading its slot of the atlas, for the lit cameras whose
+  // layers and view reach it
+  if lit {
+    // Kept, so a frame makes no query state: the planner reads only
+    // the occluders the index finds, one by one, through it
+    let query = draw
+      .occluder_query
+      .get_or_insert_with(|| world.query::<OccluderItem>());
+    let world = &*world;
+    let quality = world
+      .get_resource::<Settings>()
+      .map_or_else(ShadowQuality::default, Settings::shadow_quality);
+    // Lights past the cap draw unshadowed (warned once a run)
+    lighting.plan_shadows(
+      rend.device(),
+      quality,
+      &draw.lights,
+      &draw.camera_draws,
+      world.get_resource::<OccluderIndex>(),
+      |entity| Some(planned_occluder(query.get(world, entity).ok()?, alpha)),
+    );
+    let slots = lighting.shadow_slots();
+    for (i, light) in draw.lights.iter().enumerate() {
+      let slot = slots.get(i).copied().flatten();
+      if let Some(item) = crate::core::lighting::light_item(light, slot) {
+        draw.list.push_light(item);
+      }
+    }
+  }
+  let points = &mut draw.poly_points;
+  // Trails and lines copied into the line stream as their points
+  {
+    profile_scope!("cpu:render:lines");
+    let mut trails = world.query::<(&Trail2D, Option<&RenderLayers>)>();
+    let images = images_of(world);
+    for (trail, layers) in trails.iter(world) {
+      // A texture that is not loaded draws the checker (debug builds), or
+      // no trail
+      let texture = match trail.texture() {
+        Some(image) => match sprites.texture_of(image.id(), images) {
+          Some(texture) => Some(texture),
+          None => continue,
+        },
+        None => None,
+      };
+      let Some(style) = trail_points(trail, points) else {
+        continue;
+      };
+      let look = LineLook {
+        lit: trail.lighting(),
+        z: trail.z_order(),
+        texture,
+        blend: trail.blend(),
+        filter: trail.filter(),
+        layers: layers.copied().unwrap_or_default(),
+        only_camera: None,
+      };
+      push_polyline(
+        &mut draw.list,
+        line_stream,
+        points,
+        &style,
+        look,
+        &draw.camera_draws,
+      );
+    }
+    let line_look = |line: &Line2D, layers: Option<&RenderLayers>| LineLook {
+      lit: line.lighting(),
+      z: line.z_order(),
+      texture: None,
+      blend: line.blend(),
+      filter: Filter::Default,
+      layers: layers.copied().unwrap_or_default(),
+      only_camera: None,
+    };
+    for (global, previous, line, layers) in world
+      .query::<(
+        &GlobalTransform,
+        Option<&PreviousGlobalTransform>,
+        &Line2D,
+        Option<&RenderLayers>,
+      )>()
+      .iter(world)
+    {
+      let at = render_global(global, previous, alpha).translation();
+      if let Some(style) = line_points(line, at, points) {
+        let look = line_look(line, layers);
+        push_polyline(
+          &mut draw.list,
+          line_stream,
+          points,
+          &style,
+          look,
+          &draw.camera_draws,
+        );
+      }
+    }
+  }
+  // The overlays join the debug shapes, which each camera builds in its
+  // own screen pixels
+  let flags = OverlayFlags {
+    colliders: debug_config.show_colliders,
+    velocities: debug_config.show_velocities,
+    origins: debug_config.show_origins,
+    skeletons: debug_config.show_skeletons,
+  };
+  world.resource_scope(|world, mut debug: Mut<DebugDraw>| {
+    overlay_shapes(world, flags, alpha, &mut debug);
+  });
+  let debug = world.resource::<DebugDraw>();
+  for camera in &draw.camera_draws {
+    debug.push_for_camera(camera, &mut draw.list, line_stream, points);
+  }
+}
+
+/// Whether the UI image is kept, and if not the UI's build by the UI
+/// renderer
+fn build_ui(
+  gpu: &mut GpuState,
+  draw: &mut DrawState,
+  ui: &mut UiPassState,
+  world: &World,
+  debug_config: &DebugConfig,
+  pixel_art: bool,
+  clocks: FrameClocks,
+) -> UiBuild {
+  let GpuState {
+    renderer: rend,
+    sprites,
+    ui: ui_renderer,
+    ..
+  } = gpu;
+  let real_time = clocks.real_time;
+  // The UI, last: the frame's UI commands through the UI camera. On the
+  // pixel-art target it snaps like the world; at window resolution it
+  // does not
+  let ui_on_target = pixel_art && ui.space.image == rend.render_size();
+  let sources = match (
+    world.get_resource::<Fonts>(),
+    world.get_resource::<TextEffects>(),
+    world.get_resource::<TextIcons>(),
+  ) {
+    (Some(fonts), Some(effects), Some(icons)) => Some(TextSources {
+      fonts,
+      engine: &ui.text,
+      effects,
+      icons,
+      images: images_of(world),
+    }),
+    // A tolerant read: without `TextEffects` or `TextIcons` the UI is
+    // drawn without text, and `Fonts` is one of the engine's own
+    // resources, so a missing one ends the run at the next check
+    _ => None,
+  };
+  // An unchanged UI keeps the UI image: none of it is built, uploaded
+  // or drawn (render module notes, "UI render retention")
+  let retain = debug_config.ui_retain;
+  if !retain {
+    ui.retain.clear();
+  }
+  let images = images_of(world);
+  let showing = sprites.showing_old();
+  let env = UiRenderEnv {
+    space: ui.space,
+    on_target: ui_on_target,
+    text: sources.is_some(),
+    fonts: ui.text.generation(),
+    // By the version each sheet's texture shows, as the stamps are
+    bitmaps: world.get_resource::<Fonts>().map_or(0, |fonts| {
+      fonts.bitmap_stamp(|sheet| shown_version(images, showing, sheet))
+    }),
+  };
+  let stamps = StampSources {
+    images,
+    icons: sources.as_ref().map(|sources| sources.icons),
+    showing,
+  };
+  let ui_kept = retain
+    && ui
+      .retain
+      .keep(&ui.commands, stamps, env, rend.ui_image_epoch());
+  let mut text_targets = TextTargets {
+    raster: &mut draw.glyph_raster,
+    sprites,
+    device: rend.device(),
+    queue: rend.queue(),
+    list: &mut draw.list,
+    warned: &mut draw.text_warned,
+  };
+  // A changed UI is built by the UI renderer. It is drawn when it
+  // recorded anything, also when all of it is culled: the `ui` pass then
+  // clears the UI image, so an unchanged next frame keeps it
+  let ui_built = !ui_kept;
+  if ui_built {
+    ui_renderer.build(
+      &ui.commands,
+      env,
+      retain,
+      (sources.as_ref(), images_of(world)),
+      &mut text_targets,
+      real_time,
+    );
+  }
+  // Bind groups hold their textures alive: a kept UI image keeps only
+  // those it was drawn with, and a frame without UI none
+  if ui_kept {
+    ui_renderer.image_kept();
+  } else if ui.commands.is_empty() {
+    ui_renderer.release();
+  }
+  let ui_pass = ui_built && !ui.commands.is_empty();
+  let ((texts_built, texts_reused), (runs_copied, runs_built), slot_runs_copied) = if ui_built {
+    (
+      ui_renderer.text_counts(),
+      ui_renderer.run_counts(),
+      ui_renderer.slot_runs_copied(),
+    )
+  } else {
+    ((0, 0), (0, 0), 0)
+  };
+  ui.retain.stats = UiRenderStats {
+    kept: ui_kept,
+    texts_built,
+    texts_reused,
+    glyph_evictions: sprites.glyph_evictions(),
+    runs_copied,
+    slot_runs_copied,
+    runs_built,
+    instances_written: 0,
+  };
+  UiBuild {
+    ui_on_target,
+    ui_kept,
+    ui_built,
+    ui_pass,
+  }
+}
+
+/// The cameras' uniforms (the UI camera's with them), the draw list's
+/// sort and the batch's prepare
+fn prepare_batches(
+  gpu: &mut GpuState,
+  draw: &mut DrawState,
+  ui: &UiPassState,
+  diagnostics: &mut Diagnostics,
+  ui_build: UiBuild,
+  clocks: FrameClocks,
+) {
+  let GpuState {
+    renderer: rend,
+    sprites,
+    batch,
+    ui: ui_renderer,
+    ..
+  } = gpu;
+  let UiBuild {
+    ui_on_target,
+    ui_built,
+    ui_pass,
+    ..
+  } = ui_build;
+  let FrameClocks {
+    real_time,
+    game_time,
+    ..
+  } = clocks;
+  // The UI camera's uniforms (the UI renderer binds the bind group the
+  // batch makes for them)
+  if ui_pass {
+    let globals = CameraGlobals::new(
+      &ui_view(&ui.space),
+      ui.space.image,
+      game_time,
+      real_time,
+      ui_on_target,
+    );
+    draw.camera_globals.push((UI_CAMERA, globals));
+  }
+  draw
+    .camera_uniforms
+    .sync(rend.device(), rend.queue(), &draw.camera_globals);
+  batch.sync_cameras(rend.device(), &draw.camera_uniforms);
+  draw.list.sorted();
+  // The UI renderer's sprite textures are made resident with the
+  // world's, then its frame is finished with their slots. A kept UI
+  // image shows the last build's: they count as used, each once, so the
+  // standalone cap and a full atlas free the textures shown least
+  // recently
+  if !ui_built {
+    sprites.mark_shown(ui_renderer.kept_textures());
+  }
+  let ui_textures = if ui_built {
+    ui_renderer.sprite_textures()
+  } else {
+    &[]
+  };
+  let prepare_start = Instant::now();
+  batch.prepare(
+    rend.device(),
+    rend.queue(),
+    &draw.list,
+    &draw.camera_draws,
+    sprites,
+    ui_textures,
+  );
+  diagnostics.batch_prepare_time = prepare_start.elapsed();
+}
+
+/// The UI renderer's frame, through the UI camera's group the prepare
+/// made, and the end of the text engine's frame
+fn finish_ui<'a>(
+  gpu: &'a mut GpuState,
+  ui: &mut UiPassState,
+  presentation: Presentation,
+  ui_pass: bool,
+) -> GpuFrame<'a> {
+  let GpuState {
+    renderer: rend,
+    sprites,
+    batch,
+    ui: ui_renderer,
+    lighting,
+  } = gpu;
+  let sprites: &SpriteGpuRenderer = sprites;
+  let batch: &Batch2D = batch;
+  let ui_frame = match batch.camera_group(UI_CAMERA) {
+    Some(camera) if ui_pass => {
+      Some(ui_renderer.finish(rend.device(), rend.queue(), sprites, presentation, camera))
+    }
+    _ => None,
+  };
+  ui.retain.stats.instances_written = ui_frame.map_or(0, |frame| frame.written());
+  ui.text.end_frame();
+  GpuFrame {
+    renderer: rend,
+    sprites,
+    batch,
+    lighting,
+    ui_frame,
+  }
+}
+
+/// The frame's statistics and its render time
+fn record_stats(
+  diagnostics: &mut Diagnostics,
+  world: &World,
+  draw: &DrawState,
+  gpu: &GpuFrame<'_>,
+  counts: FrameCounts,
+  render_start: Instant,
+) {
+  let FrameCounts {
+    entity_sprites,
+    particles_drawn,
+  } = counts;
+  let ui_draws = gpu.ui_frame.map_or(0, |frame| frame.draw_count());
+  diagnostics.ui_draw_count = ui_draws as u32;
+  let (particles, particle_budget) = world
+    .get_resource::<ParticleStore>()
+    .map_or((0, DEFAULT_PARTICLE_BUDGET), |store| {
+      (store.live(), store.budget())
+    });
+  let sprites = (entity_sprites + draw.batch_collector.sprite_count()) as u32;
+  diagnostics.stats = DebugStats {
+    entity_count: game_entity_count(world),
+    draw_calls: (gpu.batch.draw_count() + ui_draws) as u32,
+    sprite_count: sprites.saturating_add(particles_drawn),
+    particles,
+    particle_budget,
+  };
+  diagnostics.timings.render = render_start.elapsed();
+}
+
+/// The render pipeline over the frame, what the UI image holds after it,
+/// and the frame's outcome
+fn render_pipeline(
+  gpu: GpuFrame<'_>,
+  draw: &DrawState,
+  ui: &mut UiPassState,
+  world: &mut World,
+  window: &mut WindowState,
+  ui_kept: bool,
+  real_time: f32,
+) -> PresentOutcome {
+  let GpuFrame {
+    renderer: rend,
+    sprites,
+    batch,
+    lighting,
+    ui_frame,
+  } = gpu;
+  let overlay = transition_overlay(world);
+  let result = world.resource_scope(|world, mut pipeline: Mut<RenderPipeline>| {
+    let world: &World = world;
+    let lighting = Some(&mut *lighting).filter(|l| l.is_enabled());
+    let scene = FrameScene {
+      sprites,
+      batch: Some(batch),
+      draw_list: &draw.list,
+      lighting: lighting.map(|renderer| LightingFrame { renderer }),
+      effects: world.resource::<EffectsManager>(),
+      look: world.resource::<crate::core::render::Look>(),
+      images: images_of(world),
+      shaders: shaders_of(world),
+      server: world.get_resource::<crate::core::asset::AssetServer>(),
+      ui_frame,
+      ui_size: ui.space.image,
+      ui_kept,
+      cameras: &draw.camera_draws,
+      time: real_time,
+      overlay,
+    };
+    rend.render_frame(&mut pipeline, scene)
+  });
+
+  // What the UI image holds now
+  match &result {
+    Ok(()) => ui
+      .retain
+      .presented(ui_kept, rend.ui_drawn(), rend.ui_image_epoch()),
+    Err(_) => ui.retain.lost(),
+  }
+
+  match result {
+    Ok(()) => {
+      if rend.take_needs_reconfigure() {
+        window.needs_reconfigure = true;
+      }
+      PresentOutcome::Presented
+    }
+    // Recoverable: reconfigure and draw the next frame
+    Err(FrameError::Skip) => PresentOutcome::Skipped,
+    Err(FrameError::Reconfigure) => {
+      window.needs_reconfigure = true;
+      PresentOutcome::Skipped
+    }
+    Err(FrameError::Recreate) => {
+      if let Some(window) = &window.handle {
+        let size = window.inner_size();
+        rend.resize(size.width, size.height);
+      }
+      PresentOutcome::Skipped
+    }
+    Err(FrameError::Fatal(error)) => PresentOutcome::Fatal(error),
   }
 }
 
