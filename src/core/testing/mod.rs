@@ -86,11 +86,16 @@ pub use sheet::{
 pub(crate) use ui::reload_and_wait;
 pub use ui::{UiCacheStats, UiHarness};
 
+pub use crate::core::audio::{AudioLogEntry, AudioLogKind};
 pub use crate::core::logging::{LogCapture, capture_log, capture_log_bounded};
 pub use crate::core::render::UiRenderStats;
 pub use crate::core::saves::MemorySaves;
 pub(crate) use gpu::shared_device;
 pub use gpu::shared_gpu;
+/// The image a readback returns ([`HeadlessEngine::frame`] and the rest):
+/// the `image` crate's 8-bit RGBA buffer, so a test needs no `image`
+/// dependency of its own to name it
+pub use image::RgbaImage;
 
 use std::time::Duration;
 
@@ -381,4 +386,56 @@ pub fn audio_step(world: &mut World, dt: Duration) {
   crate::core::asset::pump(world);
   audio_system(world);
   world.clear_trackers();
+}
+
+/// What the audio engine of a world made by [`audio_world`] did with each voice
+/// and bus, oldest first: what [`HeadlessEngine::audio_log`] gives for an engine
+///
+/// The latest 4096 entries; none for a world with no audio engine.
+///
+/// ```
+/// use std::time::Duration;
+/// use ryo2d::prelude::*;
+/// use ryo2d::testing::{AudioLogKind, audio_log, audio_step, audio_world};
+///
+/// let mut world = audio_world();
+/// let beep = world
+///   .resource_mut::<Assets<AudioClip>>()
+///   .add(AudioClip::from_frames(48_000, &[[0.2, 0.2]; 2_400]).unwrap());
+/// AudioView::new(&mut world).play(&beep);
+/// audio_step(&mut world, Duration::from_millis(16));
+/// let log = audio_log(&world);
+/// assert!(log.iter().any(|entry| entry.kind == AudioLogKind::Start));
+/// ```
+pub fn audio_log(world: &World) -> Vec<AudioLogEntry> {
+  world
+    .get_resource::<AudioEngine>()
+    .map(|audio| audio.log().to_vec())
+    .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+  use std::time::Duration;
+
+  use super::*;
+  use crate::core::audio::{AudioClip, AudioView};
+
+  #[test]
+  fn the_audio_log_of_a_world_lists_what_its_engine_did() {
+    let mut world = audio_world();
+    let beep = world
+      .resource_mut::<Assets<AudioClip>>()
+      .add(AudioClip::from_frames(48_000, &[[0.2, 0.2]; 2_400]).unwrap());
+    AudioView::new(&mut world).play(&beep);
+    audio_step(&mut world, Duration::from_millis(16));
+    assert!(
+      audio_log(&world)
+        .iter()
+        .any(|entry| entry.kind == AudioLogKind::Start),
+      "{:?}",
+      audio_log(&world)
+    );
+    assert!(audio_log(&World::new()).is_empty());
+  }
 }

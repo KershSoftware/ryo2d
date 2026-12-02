@@ -1,5 +1,6 @@
 //! The map: layers of tiles, objects or an image over a list of tilesets.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glam::{IVec2, UVec2, Vec2};
@@ -12,7 +13,6 @@ use super::tileset::Tileset;
 use crate::core::asset::{Asset, Handle};
 use crate::core::ecs::Component;
 use crate::core::graphics::Image;
-use crate::core::hash::FastMap;
 use crate::core::physics::CellRect;
 use crate::core::render::batch::{BlendMode, Filter};
 use crate::core::ui::Color;
@@ -32,7 +32,7 @@ pub struct IntGrid {
   pub size: UVec2,
   pub values: Vec<i32>,
   /// What each value is called
-  pub names: FastMap<i32, String>,
+  pub names: BTreeMap<i32, String>,
 }
 
 impl IntGrid {

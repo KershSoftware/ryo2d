@@ -3,9 +3,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use ryo2d::core::audio::AudioLogKind;
 use ryo2d::prelude::*;
-use ryo2d::testing::HeadlessEngine;
+use ryo2d::testing::{AudioLogKind, HeadlessEngine};
 
 const TONE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/audio/tone.wav");
 

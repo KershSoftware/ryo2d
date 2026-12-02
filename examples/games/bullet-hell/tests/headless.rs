@@ -62,7 +62,6 @@ fn the_player_runs_jumps_and_lands() {
 
 #[test]
 fn the_pause_menu_resumes_by_pad() {
-  use ryo2d::core::scene::PhysicsPaused;
   let builder = EngineBuilder::new()
     .pixel_art(1920, 1080)
     .fixed_hz(144)
@@ -115,7 +114,7 @@ impl Scene for LoopUnder {
 /// code of its own for it, and Resume lets them go
 #[test]
 fn the_pause_menu_holds_the_game_s_sounds() {
-  use ryo2d::core::audio::AudioLogKind;
+  use ryo2d::testing::AudioLogKind;
   let builder = EngineBuilder::new()
     .pixel_art(1920, 1080)
     .fixed_hz(144)

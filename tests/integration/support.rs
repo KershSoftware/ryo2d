@@ -2,7 +2,6 @@
 
 use ryo2d::core::gameplay::register_gameplay_systems;
 use ryo2d::core::messages::register_engine_messages;
-use ryo2d::core::scene::PhysicsPaused;
 use ryo2d::core::schedule::EngineSchedules;
 use ryo2d::core::systems::register_juice_systems;
 use ryo2d::prelude::*;

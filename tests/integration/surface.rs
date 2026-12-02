@@ -392,3 +392,148 @@ fn the_prelude_shadows_no_name_a_game_file_is_likely_to_use() {
     .collect();
   assert!(clashes.is_empty(), "the prelude exports {clashes:?}");
 }
+
+/// Each type a prelude signature names can be written in a game's own signature
+mod nameable {
+  use ryo2d::prelude::*;
+
+  fn _clocks(time: &Time) -> (&RealClock, &GameClock, &FixedClock) {
+    (&time.real, &time.game, &time.fixed)
+  }
+  fn _scroll(event: &InputEvent) -> Option<&MouseScrollDelta> {
+    match event {
+      InputEvent::Scroll(delta) => Some(delta),
+      _ => None,
+    }
+  }
+  fn _paused(world: &World) -> Option<&PhysicsPaused> {
+    world.get_resource::<PhysicsPaused>()
+  }
+  fn _engine(builder: EngineBuilder) -> Engine {
+    builder.build()
+  }
+  fn _project(builder: EngineBuilder, file: ProjectFile) -> EngineBuilder {
+    builder.project(file)
+  }
+  fn _config(config: &WorkspaceConfig) -> (&DebugConfig, &ReleaseConfig) {
+    (&config.debug, &config.release)
+  }
+  fn _playable(sound: &Handle<Sound>) -> Playable<'_> {
+    sound.into()
+  }
+  fn _consumed(input: &UiInput) -> UiConsumed {
+    input.consumed()
+  }
+  fn _cursor(request: &CursorRequest) -> Option<&CustomCursorData> {
+    request.custom_cursor.as_ref()
+  }
+  fn _history(
+    machine: &StateMachine<u8>,
+  ) -> Option<&std::collections::VecDeque<TransitionRecord<u8>>> {
+    machine.history()
+  }
+  fn _frames(frames: Vec<SkeletonFrame<f32>>) -> Vec<SkeletonFrame<f32>> {
+    frames
+  }
+  fn _button<'u, 'a>(ui: &'u mut UiContext<'a>) -> widgets::Button<'u, 'a> {
+    ui.button("Play")
+  }
+  fn _checkbox<'u, 'a>(ui: &'u mut UiContext<'a>, on: &'u mut bool) -> widgets::Checkbox<'u, 'a> {
+    ui.checkbox(on, "Fullscreen")
+  }
+  fn _choice_list<'u, 'a>(
+    ui: &'u mut UiContext<'a>,
+    options: &'u [&'u str],
+  ) -> widgets::ChoiceList<'u, 'a> {
+    ui.choice_list(options)
+  }
+  fn _container<'u, 'a>(ui: &'u mut UiContext<'a>) -> widgets::Container<'u, 'a> {
+    ui.column()
+  }
+  fn _custom<'u, 'a>(ui: &'u mut UiContext<'a>) -> widgets::Custom<'u, 'a> {
+    ui.custom(16.0, 16.0)
+  }
+  fn _dropdown<'u, 'a>(
+    ui: &'u mut UiContext<'a>,
+    selected: &'u mut usize,
+    options: &'u [&'u str],
+  ) -> widgets::Dropdown<'u, 'a> {
+    ui.dropdown(selected, options)
+  }
+  fn _image<'u, 'a>(
+    ui: &'u mut UiContext<'a>,
+    sprite: &Handle<Image>,
+  ) -> widgets::ImageWidget<'u, 'a> {
+    ui.image(sprite)
+  }
+  fn _list<'u, 'a>(ui: &'u mut UiContext<'a>) -> widgets::List<'u, 'a> {
+    ui.list(3)
+  }
+  fn _modal<'u, 'a>(ui: &'u mut UiContext<'a>) -> widgets::Modal<'u, 'a> {
+    ui.modal()
+  }
+  fn _progress<'u, 'a>(ui: &'u mut UiContext<'a>) -> widgets::Progress<'u, 'a> {
+    ui.progress(0.5)
+  }
+  fn _prompt<'u, 'a>(ui: &'u mut UiContext<'a>) -> widgets::Prompt<'u, 'a> {
+    ui.prompt("jump")
+  }
+  fn _radio<'u, 'a>(ui: &'u mut UiContext<'a>, size: &'u mut u8) -> widgets::Radio<'u, 'a, u8> {
+    ui.radio(size, 2, "Medium")
+  }
+  fn _rebind<'u, 'a>(ui: &'u mut UiContext<'a>) -> widgets::Rebind<'u, 'a> {
+    ui.rebind("jump")
+  }
+  fn _scroll_area<'u, 'a>(ui: &'u mut UiContext<'a>) -> widgets::Scroll<'u, 'a> {
+    ui.scroll()
+  }
+  fn _slider<'u, 'a>(ui: &'u mut UiContext<'a>, value: &'u mut f32) -> widgets::Slider<'u, 'a> {
+    ui.slider(value, 0.0..=1.0)
+  }
+  fn _slot<'u, 'a>(ui: &'u mut UiContext<'a>) -> widgets::Slot<'u, 'a> {
+    ui.slot()
+  }
+  fn _tabs<'u, 'a>(
+    ui: &'u mut UiContext<'a>,
+    selected: &'u mut usize,
+    labels: &'u [&'u str],
+  ) -> widgets::Tabs<'u, 'a> {
+    ui.tabs(selected, labels)
+  }
+  fn _text_input<'u, 'a>(
+    ui: &'u mut UiContext<'a>,
+    text: &'u mut String,
+  ) -> widgets::TextInput<'u, 'a> {
+    ui.text_input(text)
+  }
+  fn _toggle<'u, 'a>(ui: &'u mut UiContext<'a>, on: &'u mut bool) -> widgets::Toggle<'u, 'a> {
+    ui.toggle(on, "Music")
+  }
+}
+
+/// A game's own `Button` and its own `widgets` module shadow the prelude's
+mod shadowing {
+  use ryo2d::prelude::*;
+
+  struct Button;
+  mod widgets {
+    pub struct Mine;
+  }
+  fn _both(_: Button, _: widgets::Mine, _: Transform) {}
+  // Made here so neither is unused
+  const _: (Button, widgets::Mine) = (Button, widgets::Mine);
+}
+
+mod testing_names {
+  use ryo2d::testing::{AudioLogEntry, AudioLogKind, HeadlessEngine, RgbaImage};
+
+  fn _frame(engine: &HeadlessEngine) -> Option<RgbaImage> {
+    engine.frame().ok()
+  }
+  fn _kind(entry: &AudioLogEntry) -> &AudioLogKind {
+    &entry.kind
+  }
+}
+
+#[test]
+fn every_type_a_prelude_signature_names_can_be_named() {}

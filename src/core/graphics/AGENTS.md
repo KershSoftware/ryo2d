@@ -35,7 +35,7 @@ Everything draws on the GPU, the UI included: `UiContext` records commands, and 
 
 Cameras are entities, not a resource (`camera2d.rs`, `camera_mut.rs`): `Camera2d` (zoom, projection, viewport, order, target, clear) with a `Transform`, `CameraShake`, and the `CameraView` the engine computes each frame (`camera_view_system`, `PostUpdateSet::Camera`, from the interpolated transform, so an `Interpolated` camera moves smoothly). The main camera (`MainCamera`) is spawned with the world over the design area (`MainCameraDesign`); `ctx.camera()` is a `CameraMut` over it.
 
-Renderers are engine-owned, not resources. `GpuRenderContext` is the only GPU access a scene gets: `Scene::render(&mut self, gpu: &mut GpuRenderContext)` runs once per frame at present time for the visible scenes, with `gpu.batch`, `gpu.camera()` (the main camera's `CameraView`) and a read-only `gpu.world`. `SpriteInstance`s are world-space quads (centre and size in world units); something fixed on screen is placed with `gpu.camera().screen_to_world`. Positions read from `gpu.world` are true (uninterpolated) `GlobalTransform`s.
+Renderers are engine-owned, not resources. `GpuRenderContext` is the only GPU access a scene gets, and only the engine makes one (`new` is crate-private): `Scene::render(&mut self, gpu: &mut GpuRenderContext)` runs once per frame at present time for the visible scenes, with `gpu.batch`, `gpu.camera()` (the main camera's `CameraView`) and a read-only `gpu.world`. `SpriteInstance`s are world-space quads (centre and size in world units); something fixed on screen is placed with `gpu.camera().screen_to_world`. Positions read from `gpu.world` are true (uninterpolated) `GlobalTransform`s.
 
 ## Sprites and Anchors
 

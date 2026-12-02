@@ -39,10 +39,9 @@ use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ryo2d::core::audio::AudioLogKind;
 use ryo2d::core::tilemap::padded::PaddedTilesets;
 use ryo2d::prelude::*;
-use ryo2d::testing::{HeadlessEngine, asset_world};
+use ryo2d::testing::{AudioLogKind, HeadlessEngine, asset_world};
 
 thread_local! {
   static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };

@@ -2,7 +2,7 @@
 name: ryo-audio
 description: "Audio - the workflow from a DAW export through assets/ and a .sound.ron definition to ctx.audio().play, voices and voice limits, the mixer file (buses, effects, sends, snapshots, ducking), the player's volume settings and their curve, 2D spatial sound with listeners and emitters, pause and time scale, music with intros, loops and crossfades, hot reload, the web's first-gesture unlock, latency, and testing with audio_world and the audio log."
 metadata:
-  version: 2.7.0
+  version: 2.8.0
 ---
 
 # Ryo2D Audio
@@ -478,15 +478,14 @@ In debug builds with a window, saving a file in `assets/` changes what is playin
 
 ## 14. Testing
 
-- **`ryo2d::testing::HeadlessEngine`** plays on the mock backend, rendered by each step's time, its picks seeded so runs repeat. `engine.audio_log()` (doc-hidden, for tests and debug tooling) lists what the engine did with each voice: `AudioLogEntry { kind, voice, sound, source, bus, gain_db, pan, rate, fade, reason }`, with `kind` one of `AudioLogKind::{Start, Stop, Pause, Resume, Gain, Pan, Rate, Refused, Culled, Stolen, Virtual, Real}` (`use ryo2d::core::audio::{AudioLogEntry, AudioLogKind}`). On a `Refused` entry, `reason` names the rule that refused the play first (`per_frame`, `cooldown`, `limit`, `full`, `undecodable`, `locked`, `unlock`, `loading`, `emitter` or `virtual`), then says what it means; on a `Virtual` entry why the loop went virtual (`range`, `limit`, `full`, `stolen` or `displaced`), and on a `Real` entry why it came back (`room` or `outranks`); it is empty on every other kind. The ranking itself is not logged, only the voices it moves.
-- **A test without an engine** takes `ryo2d::testing::audio_world()`: the asset registry, a clock and the audio engine on the mock backend with its log on. `audio_world_over(files)` reads a `MemorySource` the test keeps (to save over a file and `reload` it); `audio_step(&mut world, dt)` is one frame. `audio_world()` starts seeded, as a headless engine does, so a test's picks and draws repeat run to run; `AudioView::new(&mut world).seed(n)` picks another sequence.
+- **`ryo2d::testing::HeadlessEngine`** plays on the mock backend, rendered by each step's time, its picks seeded so runs repeat. `engine.audio_log()` lists what the engine did with each voice: `AudioLogEntry { kind, voice, sound, source, bus, gain_db, pan, rate, fade, reason }`, with `kind` one of `AudioLogKind::{Start, Stop, Pause, Resume, Gain, Pan, Rate, Refused, Culled, Stolen, Virtual, Real}` (`use ryo2d::testing::{AudioLogEntry, AudioLogKind}`). On a `Refused` entry, `reason` names the rule that refused the play first (`per_frame`, `cooldown`, `limit`, `full`, `undecodable`, `locked`, `unlock`, `loading`, `emitter` or `virtual`), then says what it means; on a `Virtual` entry why the loop went virtual (`range`, `limit`, `full`, `stolen` or `displaced`), and on a `Real` entry why it came back (`room` or `outranks`); it is empty on every other kind. The ranking itself is not logged, only the voices it moves.
+- **A test without an engine** takes `ryo2d::testing::audio_world()`: the asset registry, a clock and the audio engine on the mock backend with its log on. `audio_world_over(files)` reads a `MemorySource` the test keeps (to save over a file and `reload` it); `audio_step(&mut world, dt)` is one frame, and `audio_log(&world)` its audio log, as `engine.audio_log()` gives an engine's. `audio_world()` starts seeded, as a headless engine does, so a test's picks and draws repeat run to run; `AudioView::new(&mut world).seed(n)` picks another sequence.
 - **A clip made in code:** `AudioClip::from_frames(rate, &frames)` returns `Result<AudioClip, AudioClipError>`; a rate of 0 is `AudioClipError::ZeroSampleRate`, as such a clip would never play to its end.
 
 ```rust
 use std::time::Duration;
-use ryo2d::core::audio::{AudioEngine, AudioLogKind};
 use ryo2d::prelude::*;
-use ryo2d::testing::{audio_step, audio_world};
+use ryo2d::testing::{AudioLogKind, audio_log, audio_step, audio_world};
 
 #[test]
 fn a_fourth_step_is_refused_and_the_pause_holds_sfx() {
@@ -507,7 +506,7 @@ fn a_fourth_step_is_refused_and_the_pause_holds_sfx() {
 
   world.resource_mut::<Time>().game.pause();
   audio_step(&mut world, Duration::from_millis(16));
-  let log = world.resource::<AudioEngine>().log(); // doc-hidden, for tests
+  let log = audio_log(&world);
   assert!(log.iter().any(|e| e.kind == AudioLogKind::Pause && e.voice == 0 && e.bus == "sfx"));
   assert!(!log.iter().any(|e| e.kind == AudioLogKind::Pause && e.bus == "ui"));
 }

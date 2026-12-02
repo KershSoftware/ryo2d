@@ -136,7 +136,7 @@ impl Scene for LoopUnder {
 /// code of its own for it, and Resume lets them go
 #[test]
 fn the_pause_menu_holds_the_game_s_sounds() {
-  use ryo2d::core::audio::AudioLogKind;
+  use ryo2d::testing::AudioLogKind;
   let Some(mut engine) = HeadlessEngine::new_or_skip(
     EngineBuilder::new()
       .resolution(800, 600)

@@ -4,9 +4,8 @@
 //!
 //! The engine is headless: tests skip when no GPU is available.
 
-use ryo2d::core::audio::AudioLogKind;
 use ryo2d::prelude::*;
-use ryo2d::testing::{HeadlessEngine, LogCapture};
+use ryo2d::testing::{AudioLogKind, HeadlessEngine, LogCapture};
 use skeleton_demo::{EMBEDDED, demo, embedded, ground_height};
 
 const CHARACTER: usize = 0;

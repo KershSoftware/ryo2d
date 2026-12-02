@@ -1,6 +1,7 @@
 //! From what an LDtk file says ([`raw`](super::raw)) to a project of levels,
 //! and the checks that need the loaded images.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glam::{IVec2, UVec2, Vec2};
@@ -822,7 +823,7 @@ fn build_planned(defs: &Defs<'_>, planned: PlannedLayer<'_>) -> Result<Vec<Layer
     let key = plan.keys.get(k).copied().unwrap_or(SubKey::BASE);
     let mut sub = info.clone();
     let intgrid = if k == 0 && raw.ty == "IntGrid" {
-      let mut names = FastMap::default();
+      let mut names = BTreeMap::new();
       for value in &def.int_grid_values {
         if let Some(name) = value.identifier.as_deref().filter(|n| !n.is_empty()) {
           names.insert(value.value, name.to_string());

@@ -108,15 +108,17 @@ pub mod prelude {
   // Clocks, phases and what frames cost
   pub use crate::core::diagnostics::FrameCost;
   pub use crate::core::schedule::{FixedSet, Phase, PostUpdateSet, SceneScheduleError, UpdateSet};
-  pub use crate::core::time::Time;
+  pub use crate::core::time::{FixedClock, GameClock, RealClock, Time};
 
   // Scenes
   pub use crate::core::scene::{
-    Scene, SceneAction, SceneCleanup, SceneContext, SlideDirection, Transition, downcast_return,
+    PhysicsPaused, Scene, SceneAction, SceneCleanup, SceneContext, SlideDirection, Transition,
+    downcast_return,
   };
 
-  // Engine builder
-  pub use crate::core::engine::EngineBuilder;
+  // The engine, its builder and the project file it takes
+  pub use crate::core::config::ProjectFile;
+  pub use crate::core::engine::{Engine, EngineBuilder};
 
   // Engine messages
   pub use crate::core::messages::{
@@ -124,7 +126,7 @@ pub mod prelude {
     TweenCompleted, TweenStarted,
   };
 
-  // Input (with winit's key and mouse button types)
+  // Input (with winit's key, mouse button and scroll types)
   pub use crate::core::input::{
     Actions, AxisBinding, AxisSign, Binding, DEFAULT_STICK_DEADZONE, DEFAULT_TRIGGER_DEADZONE,
     Direction, GamepadButton, Input, InputDevice, InputEvent, MAX_DEADZONE, MAX_RUMBLE_SECONDS,
@@ -132,7 +134,7 @@ pub mod prelude {
     PlayerJoined, PlayerPadLost, Rebound, Rumble, Stick, StickDirection, VIRTUAL_PADS,
     VectorBinding,
   };
-  pub use winit::event::MouseButton;
+  pub use winit::event::{MouseButton, MouseScrollDelta};
   pub use winit::keyboard::KeyCode;
 
   // Audio
@@ -142,8 +144,8 @@ pub mod prelude {
   pub use crate::core::audio::{
     Audio, AudioClip, AudioClipError, AudioEmitter, AudioListener, AudioView, BusDef,
     DistortionKind, DuckDef, EffectDef, EqKind, Falloff, FocusLoss, LimitRule, MIXER_PATH, Mixer,
-    Music, MusicJoinError, PlayOptions, SnapshotBus, SnapshotDef, Sound, SoundClip, Spatial, Voice,
-    VoiceLimit, VoicePick, VolumeKind, falloff_gain_db, pan_for, volume_to_db,
+    Music, MusicJoinError, PlayOptions, Playable, SnapshotBus, SnapshotDef, Sound, SoundClip,
+    Spatial, Voice, VoiceLimit, VoicePick, VolumeKind, falloff_gain_db, pan_for, volume_to_db,
   };
 
   // Graphics
@@ -213,7 +215,7 @@ pub mod prelude {
   pub use crate::core::asset::{AssetStats, TypeStats};
 
   // Window and cursor
-  pub use crate::core::cursor::{CursorRequest, CursorStyle, CursorView};
+  pub use crate::core::cursor::{CursorRequest, CursorStyle, CursorView, CustomCursorData};
   pub use crate::core::window::{ScreenView, WindowInfo, WindowRequest};
 
   // Post-processing effects
@@ -272,7 +274,8 @@ pub mod prelude {
   };
 
   // Workspace and config
-  pub use crate::core::config::{ProjectError, Workspace, WorkspaceConfig};
+  pub use crate::core::config::{ProjectError, ReleaseConfig, Workspace, WorkspaceConfig};
+  pub use crate::core::diagnostics::DebugConfig;
 
   // Saves
   pub use crate::core::saves::{
@@ -294,12 +297,20 @@ pub mod prelude {
     Align, Anchor, BindValue, Color, Edges, FocusRing, Justify, Length, ListResponse, LookPatch,
     Looks, Metrics, NodesView, Painter, Palette, Rect, Response, Sense, Sizes, Skin, TextLook,
     TextRole, TextRoles, Theme, ThemeError, ThemeFont, ThemeSound, ThemeSoundSource, TweenColor,
-    TweenFloat, TweenRect, TweenVec2, UiArg, UiArgs, UiChecked, UiContext, UiDisabled, UiEvent,
-    UiEventKind, UiFile, UiFileError, UiFileIssue, UiHidden, UiId, UiImage, UiIndex, UiInput,
-    UiInteraction, UiLabel, UiListBind, UiListRow, UiLook, UiName, UiNode, UiNodeKind, UiOptions,
-    UiReloaded, UiRoot, UiSlot, UiSounds, UiText, UiTextValue, UiTheme, UiTooltip, UiTween,
-    UiTweenLoop, UiValue, Variant, WidgetKind, WidgetLooks, WidgetState,
+    TweenFloat, TweenRect, TweenVec2, UiArg, UiArgs, UiChecked, UiConsumed, UiContext, UiDisabled,
+    UiEvent, UiEventKind, UiFile, UiFileError, UiFileIssue, UiHidden, UiId, UiImage, UiIndex,
+    UiInput, UiInteraction, UiLabel, UiListBind, UiListRow, UiLook, UiName, UiNode, UiNodeKind,
+    UiOptions, UiReloaded, UiRoot, UiSlot, UiSounds, UiText, UiTextValue, UiTheme, UiTooltip,
+    UiTween, UiTweenLoop, UiValue, Variant, WidgetKind, WidgetLooks, WidgetState,
   };
+
+  /// The builder each of `UiContext`'s widget methods returns, for a helper's signature
+  pub mod widgets {
+    pub use crate::core::ui::{
+      Button, Checkbox, ChoiceList, Container, Custom, Dropdown, ImageWidget, List, Modal,
+      Progress, Prompt, Radio, Rebind, Scroll, Slider, Slot, Tabs, TextInput, Toggle,
+    };
+  }
 
   // Errors
   pub use crate::core::error::{EngineError, EngineResult, ErrorReport};
@@ -314,7 +325,7 @@ pub mod prelude {
 
   // State machines
   pub use crate::core::state_machine::{
-    StateMachine, StateStack, TransitionError, TransitionResult,
+    StateMachine, StateStack, TransitionError, TransitionRecord, TransitionResult,
   };
 
   // Networking: the cargo feature `network` (off by default; `matchbox` turns it

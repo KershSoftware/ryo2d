@@ -6,7 +6,7 @@ The project's configuration, and the types that say which of the player's saved 
 
 | File | What |
 |------|------|
-| `workspace.rs` | `Workspace` (discovery, the save location, `from_toml_str`, the embedded workspace) and `WorkspaceConfig`: name, title, paths, `debug`, `release`, `tiled_project` and `[env]` (`env_json` gives it as JSON) |
+| `workspace.rs` | `Workspace` (discovery, the save location, `from_toml_str`, the embedded workspace) and `WorkspaceConfig`: name, title, paths, `debug`, `release`, `tiled_project` and `[env]` (the field is crate-private, since it holds `toml` values; a game reads it with `env_str`, `env_bool`, `env_int`, `env_float` and `has_env`, and `env_json` gives it as JSON) |
 | `project.rs`, `project_table.rs` | The table that declares each project setting, and what it generates: `ProjectLayer`, `ResolvedSettings` and `BuilderOverrides` (Project Settings, below) |
 | `resolve.rs` | `resolve_settings_with` (pure, its warnings to a callback) and `resolve_settings` (which logs them once a run): the layers into `ResolvedSettings`, and the engine's default values the table names |
 | `preferences.rs` | `UserPreference`, `UserPreferenceFilter`, `DisplayMode`, `Resolution` and `parse_resolution` (all in the prelude) |

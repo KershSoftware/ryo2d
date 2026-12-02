@@ -340,10 +340,8 @@ mod tests {
 
   #[test]
   fn default_save_folder_is_sanitized_but_explicit_is_not() {
-    let mut config = WorkspaceConfig {
-      name: "Squash/Stretch Demo".to_string(),
-      ..Default::default()
-    };
+    let mut config = WorkspaceConfig::default();
+    config.name = "Squash/Stretch Demo".to_string();
     assert_eq!(
       checked_save_folder(&config).ok().as_deref(),
       Some("Squash-Stretch Demo")

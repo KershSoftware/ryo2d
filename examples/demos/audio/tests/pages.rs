@@ -12,9 +12,8 @@
 use std::time::{Duration, Instant};
 
 use audio_demo::{Reloads, demo, embedded, limits, virtuals};
-use ryo2d::core::audio::AudioLogKind;
 use ryo2d::prelude::*;
-use ryo2d::testing::{HeadlessEngine, LogCapture};
+use ryo2d::testing::{AudioLogKind, HeadlessEngine, LogCapture};
 
 /// The pages, in the demo's order
 const BUSES: usize = 0;

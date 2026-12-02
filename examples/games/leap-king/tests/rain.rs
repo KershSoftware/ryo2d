@@ -3,9 +3,8 @@
 //! keeps its definition loaded, so saving it retunes the loop
 
 use leap_king::scenes::MenuScene;
-use ryo2d::core::audio::{AudioLogEntry, AudioLogKind};
 use ryo2d::prelude::*;
-use ryo2d::testing::HeadlessEngine;
+use ryo2d::testing::{AudioLogEntry, AudioLogKind, HeadlessEngine};
 
 const RAIN: &str = "rain.sound.ron";
 

@@ -663,7 +663,6 @@ impl HeadlessEngine {
   /// The audio log: each voice's start, stop and changes, oldest first (the
   /// latest 4096). Headless engines play on kira's mock backend, silently,
   /// with the log on from the start
-  #[doc(hidden)]
   pub fn audio_log(&self) -> Vec<AudioLogEntry> {
     self
       .engine

@@ -9,9 +9,10 @@ use std::f32::consts::FRAC_PI_2;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use ryo2d::core::audio::{AudioLogEntry, AudioLogKind};
 use ryo2d::prelude::*;
-use ryo2d::testing::{HeadlessEngine, capture_log, particle_positions, skeleton_mesh};
+use ryo2d::testing::{
+  AudioLogEntry, AudioLogKind, HeadlessEngine, capture_log, particle_positions, skeleton_mesh,
+};
 
 /// A scene that does nothing: the tests place entities between steps
 struct Stage;

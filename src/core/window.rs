@@ -52,7 +52,7 @@ impl WindowRequest {
 /// The engine keeps each of these here and nowhere else. Its fields are
 /// private: a game reads them through these methods or `ctx.screen()`, and
 /// only the engine changes them.
-#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+#[derive(Resource, Debug, PartialEq)]
 pub struct WindowInfo {
   scale_factor: f64,
   display_mode: DisplayMode,

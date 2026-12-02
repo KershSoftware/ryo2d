@@ -8,7 +8,6 @@ pub(crate) const LOG_CAPACITY: usize = 4096;
 
 /// What happened to a voice (or, for `Gain`, `Pause` and `Resume` with
 /// `voice` 0, to a bus)
-#[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AudioLogKind {
   /// It started
@@ -57,9 +56,9 @@ pub enum AudioLogKind {
 /// One thing the engine did with a voice, and the voice as it stood then;
 /// or a change to a bus (`voice` 0, `sound` and `source` empty, `gain_db`
 /// the volume its kira track was given)
-#[doc(hidden)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioLogEntry {
+  /// What happened
   pub kind: AudioLogKind,
   /// The voice's id (from 1; 0 when no voice started)
   pub voice: u32,

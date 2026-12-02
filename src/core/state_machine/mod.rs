@@ -104,5 +104,5 @@
 mod fsm;
 mod stack;
 
-pub use fsm::{StateMachine, TransitionError, TransitionResult};
+pub use fsm::{StateMachine, TransitionError, TransitionRecord, TransitionResult};
 pub use stack::StateStack;

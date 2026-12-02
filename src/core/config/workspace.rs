@@ -174,8 +174,9 @@ pub struct WorkspaceConfig {
   /// Tiled maps, from `[tilemap] tiled_project`; `None`: look for
   /// `project.tiled-project` at the asset root
   pub tiled_project: Option<String>,
-  /// Game-specific environment variables from [env] section
-  pub env: std::collections::HashMap<String, toml::Value>,
+  /// Game-specific environment variables from the `[env]` section, read
+  /// with `env_str`, `env_bool`, `env_int`, `env_float` and `has_env`
+  pub(crate) env: std::collections::HashMap<String, toml::Value>,
 }
 
 /// Release/distribution configuration options.

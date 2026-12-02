@@ -7,6 +7,7 @@
 //! map's first build can run off the main thread.
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glam::{DAffine2, DVec2, IVec2, Vec2};
@@ -796,7 +797,7 @@ fn default_kind(name: &str) -> TileCell {
 /// override to a `Shape` names no shape the map has, so it collides as
 /// nothing
 pub(super) fn intgrid_table(
-  names: &FastMap<i32, String>,
+  names: &BTreeMap<i32, String>,
   overrides: &[(IntGridKey, TileCell)],
 ) -> FastMap<i32, TileCell> {
   let usable = |kind: TileCell| match kind {

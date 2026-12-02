@@ -3469,8 +3469,7 @@ impl Scene for GameScene {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use ryo2d::core::audio::{AudioLogEntry, AudioLogKind};
-  use ryo2d::testing::HeadlessEngine;
+  use ryo2d::testing::{AudioLogEntry, AudioLogKind, HeadlessEngine};
 
   /// The single player game with a second player, in slot 1 at the spawn
   /// platform's right end, which this side simulates as a host simulates a

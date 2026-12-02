@@ -38,7 +38,7 @@ pub struct GpuRenderContext<'a> {
 
 impl<'a> GpuRenderContext<'a> {
   /// Create a new GPU render context
-  pub fn new(
+  pub(crate) fn new(
     batch: &'a mut BatchCollector,
     gpu_renderer: &'a mut SpriteGpuRenderer,
     camera: &'a CameraView,

@@ -2,7 +2,7 @@
 name: ryo-ui
 description: Build game UI - widgets as builders in the Scene::ui hook, or node trees (UiNode) spawned once as entities - laid out in rows, columns and grids, with focus scopes for keyboard and gamepad navigation, scroll areas, popups and modals, drag and drop, themes, UI events and the input the UI consumes. Use when creating HUDs, menus, settings screens, inventories, dialogue or any in-game interface.
 metadata:
-  version: 4.13.0
+  version: 4.14.0
 ---
 
 # Ryo2D UI Specialist
@@ -82,6 +82,15 @@ ui.button("Delete").variant("danger");           // a statement: a builder recor
   #[track_caller]
   fn menu_button(ui: &mut UiContext, label: &str) -> bool {
     ui.button(label).fill_width().clicked()
+  }
+  ```
+
+- **A helper that returns a builder**, for its caller to finish, names it through the prelude's `widgets` module: `widgets::Button`, `widgets::Slider`, `widgets::Container` and the rest, one for each widget method (`widgets::Progress` is the progress bar's; the prelude's `Progress` is an asset load's). A game's own `Button` or `widgets` shadows them.
+
+  ```rust
+  #[track_caller]
+  fn danger_button<'u, 'a>(ui: &'u mut UiContext<'a>, label: &str) -> widgets::Button<'u, 'a> {
+    ui.button(label).variant("danger")
   }
   ```
 

@@ -271,7 +271,7 @@ impl Time {
   }
 
   /// The instant the current frame started, for frame pacing.
-  pub fn frame_start(&self) -> Option<Instant> {
+  pub(crate) fn frame_start(&self) -> Option<Instant> {
     self.frame_start
   }
 }

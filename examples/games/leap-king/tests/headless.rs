@@ -366,7 +366,6 @@ fn falling_through_a_lower_checkpoint_keeps_the_higher_one() {
 
 #[test]
 fn the_leave_dialog_cancels_with_back_and_defaults_to_cancel() {
-  use ryo2d::core::scene::PhysicsPaused;
   let Some(mut engine) = engine() else {
     return;
   };
