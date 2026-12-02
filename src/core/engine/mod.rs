@@ -1659,7 +1659,7 @@ impl Engine {
       renderer,
       sprites: sprite_gpu,
       batch,
-      ui: ui_renderer,
+      ui_renderer,
       lighting,
     });
     // The mapping is built from the config's presentation and the given
@@ -1744,7 +1744,7 @@ impl Engine {
   /// The UI renderer, between frames (tests)
   #[cfg(test)]
   pub(crate) fn ui_renderer(&self) -> Option<&UiRenderer> {
-    self.gpu.as_ref().map(|gpu| &gpu.ui)
+    self.gpu.as_ref().map(|gpu| &gpu.ui_renderer)
   }
 
   /// The last frame's draw list, in draw order

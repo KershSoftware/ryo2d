@@ -131,7 +131,7 @@ impl Engine {
       }
     };
 
-    let (counts, ui_build, gpu) = {
+    let (counts, ui_build, gpu_frame) = {
       profile_scope!("cpu:render");
       let (draw, world, ui) = (&mut self.draw, &mut self.world, &mut self.ui);
       let (debug, diagnostics) = (&self.debug, &mut self.diagnostics);
@@ -140,17 +140,17 @@ impl Engine {
       let presentation = self.config.presentation;
       let (lit, pixel_art) = plan_cameras(gpu, draw, world, presentation, clocks);
       let counts = collect_world(gpu, draw, ui, world, diagnostics, clocks);
-      collect_overlays(gpu, draw, world, debug, lit, clocks.alpha);
+      collect_shadows_and_lines(gpu, draw, world, debug, lit, clocks.alpha);
       let ui_build = build_ui(gpu, draw, ui, world, debug, pixel_art, clocks);
       prepare_batches(gpu, draw, ui, diagnostics, ui_build, clocks);
-      let gpu = finish_ui(gpu, ui, presentation, ui_build.ui_pass);
-      (counts, ui_build, gpu)
+      let gpu_frame = finish_ui(gpu, ui, presentation, ui_build.ui_pass);
+      (counts, ui_build, gpu_frame)
     };
     record_stats(
       &mut self.diagnostics,
       &self.world,
       &self.draw,
-      &gpu,
+      &gpu_frame,
       counts,
       render_start,
     );
@@ -158,7 +158,7 @@ impl Engine {
     profile_scope!("gpu:present");
     let present_start = Instant::now();
     let outcome = render_pipeline(
-      gpu,
+      gpu_frame,
       &self.draw,
       &mut self.ui,
       &mut self.world,
@@ -541,7 +541,7 @@ fn collect_world(
 
 /// The shadows and the lights' items, the trails and lines, and the debug
 /// shapes, into the draw list and the batch's line stream
-fn collect_overlays(
+fn collect_shadows_and_lines(
   gpu: &mut GpuState,
   draw: &mut DrawState,
   world: &mut World,
@@ -692,7 +692,7 @@ fn build_ui(
   let GpuState {
     renderer: rend,
     sprites,
-    ui: ui_renderer,
+    ui_renderer,
     ..
   } = gpu;
   let real_time = clocks.real_time;
@@ -815,7 +815,7 @@ fn prepare_batches(
     renderer: rend,
     sprites,
     batch,
-    ui: ui_renderer,
+    ui_renderer,
     ..
   } = gpu;
   let UiBuild {
@@ -883,7 +883,7 @@ fn finish_ui<'a>(
     renderer: rend,
     sprites,
     batch,
-    ui: ui_renderer,
+    ui_renderer,
     lighting,
   } = gpu;
   let sprites: &SpriteGpuRenderer = sprites;

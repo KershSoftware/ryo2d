@@ -18,7 +18,7 @@ pub(super) struct GpuState {
   pub(super) batch: Batch2D,
   /// The UI's own renderer (beside the batch, which it shares the UI
   /// camera's bind group with)
-  pub(super) ui: UiRenderer,
+  pub(super) ui_renderer: UiRenderer,
   pub(super) lighting: LightingRenderer,
 }
 

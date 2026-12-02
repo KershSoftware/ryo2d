@@ -89,8 +89,9 @@ Engine::frame
 │                     god rays) → plan_cameras (targets, cameras, the camera globals) → collect_world (the
 │                     draw list, world space, sorted once: scene sprites, particle runs, parallax per
 │                     camera, tile maps' visible chunks, built into the batch's chunk store when
-│                     changed, entities, world text) → collect_overlays (shadows and light items,
-│                     trails' and lines' points (the GPU builds them), debug shapes per camera)
+│                     changed, entities, world text) → collect_shadows_and_lines (shadows and
+│                     light items, trails' and lines' points (the GPU builds them), debug shapes
+│                     per camera)
 │                     → build_ui (UI commands into the UI renderer's own instances, unless the UI
 │                     image is kept) → prepare_batches (camera uniforms, the sort, Batch2D::prepare:
 │                     each camera's items into the 2D batch's draws, uploaded once) → finish_ui
