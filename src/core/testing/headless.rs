@@ -229,6 +229,11 @@ impl HeadlessEngine {
         });
       }
     }
+    self.step_result(outcome)
+  }
+
+  /// What a step whose frame had `outcome` returns
+  fn step_result(&mut self, outcome: FrameOutcome) -> Result<StepOutcome, HeadlessError> {
     match outcome {
       FrameOutcome::Presented => {
         self.presented += 1;
@@ -1156,5 +1161,50 @@ mod tests {
       "{:#?}",
       log.warnings_and_errors()
     );
+  }
+
+  #[test]
+  fn a_step_whose_frame_failed_fatally_or_on_a_resource_returns_its_error_and_ends_the_engine() {
+    use crate::core::ecs::ResMut;
+    use crate::core::graphics::GpuError;
+    use crate::core::schedule::Phase;
+
+    #[derive(crate::core::ecs::Resource, Default)]
+    struct Frames(u32);
+
+    let engine = || {
+      HeadlessEngine::new_or_skip(
+        EngineBuilder::new()
+          .resolution(64, 64)
+          .start_scene(EmptyScene)
+          .insert_resource(Frames::default())
+          .add_systems(Phase::First, |mut frames: ResMut<Frames>| frames.0 += 1),
+      )
+    };
+    // No test can make the draw fail fatally, so the outcome is made here
+    let Some(mut fatal) = engine() else {
+      return;
+    };
+    let result = fatal.step_result(FrameOutcome::Fatal(GpuError::Surface));
+    assert!(
+      matches!(result, Err(HeadlessError::Gpu(GpuError::Surface))),
+      "{result:?}"
+    );
+    let Some(mut failed) = engine() else {
+      return;
+    };
+    let result = failed.step_result(FrameOutcome::Failed(EngineError::MissingResource("Look")));
+    assert!(
+      matches!(
+        result,
+        Err(HeadlessError::Engine(EngineError::MissingResource("Look")))
+      ),
+      "{result:?}"
+    );
+    // Either way the engine has ended: the next step runs no frame
+    for mut ended in [fatal, failed] {
+      assert!(matches!(ended.step(), Ok(StepOutcome::Quit)));
+      assert_eq!(ended.world().resource::<Frames>().0, 0);
+    }
   }
 }

@@ -2904,6 +2904,33 @@ mod tests {
       "the button's rect is outlined on the overlay layer"
     );
   }
+
+  #[test]
+  fn a_stage_that_breaks_ends_the_frame_with_no_resource_check() {
+    struct Idle;
+    impl Scene for Idle {}
+
+    let mut e = EngineBuilder::new()
+      .resolution(16, 16)
+      .start_scene(Idle)
+      .build_headless();
+    e.world_mut().remove_resource::<crate::core::render::Look>();
+    // A stage that breaks passes its outcome through unchecked
+    let broke = e.stage(|_| ControlFlow::<FrameOutcome, ()>::Break(FrameOutcome::Quit));
+    assert!(
+      matches!(broke, ControlFlow::Break(FrameOutcome::Quit)),
+      "{broke:?}"
+    );
+    // A stage that continues is followed by the check, which finds `Look` gone
+    let continued = e.stage(|_| ControlFlow::Continue(()));
+    assert!(
+      matches!(
+        continued,
+        ControlFlow::Break(FrameOutcome::Failed(EngineError::MissingResource("Look")))
+      ),
+      "{continued:?}"
+    );
+  }
 }
 
 #[cfg(test)]

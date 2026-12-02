@@ -4030,15 +4030,39 @@ mod failures {
         ctx.world.remove_resource::<WindowRequest>();
       }
     }
+    #[derive(crate::core::ecs::Resource, Default)]
+    struct Frames(u32);
+
+    let log = crate::core::testing::capture_log();
     let Some(mut headless) = HeadlessEngine::new_or_skip(
       EngineBuilder::new()
         .resolution(64, 64)
-        .start_scene(RemovesWindowRequest),
+        .start_scene(RemovesWindowRequest)
+        .insert_resource(Frames::default())
+        .add_systems(
+          crate::core::schedule::Phase::First,
+          |mut frames: crate::core::ecs::ResMut<Frames>| frames.0 += 1,
+        ),
     ) else {
       return;
     };
     assert!(headless.engine_mut().has_failed());
     assert_eq!(missing_after_step(&mut headless), "WindowRequest");
+    // The engine has ended: no later step runs a frame, and the failure
+    // was logged once, when set-up kept it
+    for _ in 0..2 {
+      assert!(matches!(
+        headless.step(),
+        Ok(crate::core::testing::StepOutcome::Quit)
+      ));
+    }
+    assert_eq!(headless.world().resource::<Frames>().0, 0);
+    assert_eq!(
+      log.containing("the engine's resource `WindowRequest` is missing"),
+      1,
+      "{:#?}",
+      log.warnings_and_errors()
+    );
   }
 
   #[test]
@@ -4240,10 +4264,32 @@ mod failures {
       .add_systems(Phase::PreUpdate, marks(&marker));
     fails_before_the_next_stage("First", builder, &marker, |_| {});
 
-    let marker = Marker::default();
-    let builder =
-      stage_builder(Marks, Nothing, Nothing, &marker).add_systems(Phase::PreUpdate, removes_look);
-    fails_before_the_next_stage("PreUpdate", builder, &marker, |_| {});
+    // With the developer tools the console's stage follows `PreUpdate`, so
+    // its marker is a command entered in the console; without them the
+    // UI pass follows, and the marker is the scene's `ui`
+    #[cfg(dev_tools)]
+    {
+      let marker = Marker::default();
+      let console_marker = marker.clone();
+      let builder = stage_builder(Nothing, Nothing, Nothing, &marker)
+        .add_systems(Phase::PreUpdate, removes_look)
+        .console_command(("test:mark", "Set the marker"), move |_, _| {
+          console_marker.set();
+          Ok(())
+        });
+      fails_before_the_next_stage("PreUpdate", builder, &marker, |headless| {
+        headless.console_open(true);
+        headless.type_text("test:mark");
+        headless.press_key(KeyCode::Enter);
+      });
+    }
+    #[cfg(not(dev_tools))]
+    {
+      let marker = Marker::default();
+      let builder =
+        stage_builder(Marks, Nothing, Nothing, &marker).add_systems(Phase::PreUpdate, removes_look);
+      fails_before_the_next_stage("PreUpdate", builder, &marker, |_| {});
+    }
 
     #[cfg(dev_tools)]
     {
@@ -4399,6 +4445,9 @@ fn a_frame_before_the_gpu_is_ready_presents_nothing_and_a_later_one_draws() {
     crate::core::graphics::WgpuRenderer::new_offscreen(device, queue, 16, 16),
     1.0,
   );
-  let outcome = engine.frame(Some(std::time::Duration::from_micros(16_667)));
-  assert!(matches!(outcome, FrameOutcome::Presented), "{outcome:?}");
+  // A draw that lost the GPU state would present this one and skip the next
+  for _ in 0..2 {
+    let outcome = engine.frame(Some(std::time::Duration::from_micros(16_667)));
+    assert!(matches!(outcome, FrameOutcome::Presented), "{outcome:?}");
+  }
 }
