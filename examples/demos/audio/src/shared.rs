@@ -9,7 +9,7 @@ pub(crate) const TRACK: Color = Color::new(255, 255, 255, 26);
 /// Labels and headers
 pub(crate) const DIM: Color = Color::rgb(150, 150, 165);
 /// A value that matters now
-pub(crate) const HOT: Color = Color::XP_GOLD;
+pub(crate) const HOT: Color = GOLD;
 /// Something refused or failed
 pub(crate) const BAD: Color = Color::rgb(255, 110, 100);
 

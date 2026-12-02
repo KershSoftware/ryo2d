@@ -19,7 +19,7 @@ const HEROES: &str = "kenney-tiny-dungeon/tilemap_packed.png";
 /// Labels and hints
 pub(crate) const DIM: Color = Color::rgb(170, 170, 185);
 /// A value that matters now
-pub(crate) const HOT: Color = Color::XP_GOLD;
+pub(crate) const HOT: Color = GOLD;
 /// Something that went well
 pub(crate) const GOOD: Color = Color::rgb(120, 230, 140);
 /// The HUD's backing

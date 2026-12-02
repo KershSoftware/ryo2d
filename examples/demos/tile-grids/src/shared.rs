@@ -17,7 +17,7 @@ pub(crate) const CELL: f32 = 18.0;
 /// Labels and hints
 pub(crate) const DIM: Color = Color::rgb(170, 170, 185);
 /// A value that matters now
-pub(crate) const HOT: Color = Color::XP_GOLD;
+pub(crate) const HOT: Color = GOLD;
 /// Something that went well
 pub(crate) const GOOD: Color = Color::rgb(120, 230, 140);
 /// A path a character could walk, the walk it is on, and the dark edge

@@ -190,8 +190,6 @@ pub(crate) mod colors {
   pub const SCROLLBAR_TRACK: Color = Color::new(30, 30, 40, 200);
   /// Scrollbar thumb color
   pub const SCROLLBAR_THUMB: Color = Color::new(80, 80, 100, 255);
-  /// Scrollbar thumb color when hovered/active (for future drag support)
-  pub const _SCROLLBAR_THUMB_HOVER: Color = Color::new(100, 100, 130, 255);
 }
 
 /// A single line of console output

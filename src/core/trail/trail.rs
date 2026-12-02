@@ -705,13 +705,6 @@ impl Trail2D {
     self.lifetime
   }
 
-  /// Set the lifetime for trail points.
-  ///
-  /// Pass `Some(seconds)` to enable time-based removal, or `None` to disable.
-  pub fn set_lifetime(&mut self, lifetime: Option<f32>) {
-    self.lifetime = lifetime.map(|l| l.max(0.01));
-  }
-
   /// Get the age-based alpha multiplier for a point.
   ///
   /// When lifetime is set, returns a value from 1.0 (new) to 0.0 (about to expire).
@@ -726,13 +719,6 @@ impl Trail2D {
   /// Get the fade distance setting.
   pub fn fade_distance(&self) -> Option<f32> {
     self.fade_distance
-  }
-
-  /// Set the fade distance.
-  ///
-  /// Pass `Some(pixels)` to enable distance-based fade, or `None` to disable.
-  pub fn set_fade_distance(&mut self, distance: Option<f32>) {
-    self.fade_distance = distance.map(|d| d.max(1.0));
   }
 
   /// Get the distance-based alpha multiplier.
@@ -791,29 +777,14 @@ impl Trail2D {
     self.texture.as_ref()
   }
 
-  /// Set or clear the texture for this trail.
-  pub fn set_texture(&mut self, texture: Option<Handle<Image>>) {
-    self.texture = texture;
-  }
-
   /// Get the texture mapping mode.
   pub fn texture_mode(&self) -> TextureMode {
     self.texture_mode
   }
 
-  /// Set the texture mapping mode.
-  pub fn set_texture_mode(&mut self, mode: TextureMode) {
-    self.texture_mode = mode;
-  }
-
   /// Get the tile length (pixels per texture repeat in Tile mode).
   pub fn tile_length(&self) -> f32 {
     self.tile_length
-  }
-
-  /// Set the tile length.
-  pub fn set_tile_length(&mut self, length: f32) {
-    self.tile_length = length.max(1.0);
   }
 
   /// Set the rendering style for this trail.

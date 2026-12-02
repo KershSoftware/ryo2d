@@ -19,8 +19,8 @@ use std::sync::Arc;
 #[test]
 fn lerp_integrates_with_ui_color() {
   // Color constants from UI types
-  let start = Color::HEALTH_RED;
-  let end = Color::STAMINA_GREEN;
+  let start = Color::rgb(220, 50, 50);
+  let end = Color::rgb(50, 180, 80);
 
   let mid = Color::lerp(&start, &end, 0.5);
 

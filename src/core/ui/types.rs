@@ -75,14 +75,6 @@ impl Color {
   pub const DARK_GRAY: Self = Self::rgb(64, 64, 64);
   pub const LIGHT_GRAY: Self = Self::rgb(192, 192, 192);
 
-  // Game-friendly colors
-  pub const HEALTH_RED: Self = Self::rgb(220, 50, 50);
-  pub const MANA_BLUE: Self = Self::rgb(50, 100, 220);
-  pub const STAMINA_GREEN: Self = Self::rgb(50, 180, 80);
-  pub const XP_GOLD: Self = Self::rgb(255, 200, 50);
-  pub const PANEL_BG: Self = Self::new(20, 20, 30, 200);
-  pub const PANEL_BORDER: Self = Self::rgb(80, 80, 100);
-
   /// The bytes over 255, for colours used as sRGB; colours reaching the GPU as
   /// light use [`to_linear`](Self::to_linear).
   pub fn to_normalized(self) -> [f32; 4] {

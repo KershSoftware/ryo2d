@@ -19,7 +19,7 @@
 //!     ui.draw_progress_bar(
 //!         Rect::new(10.0, 10.0, 200.0, 20.0),
 //!         self.health / 100.0,
-//!         Color::HEALTH_RED,
+//!         Color::RED,
 //!         Color::DARK_GRAY,
 //!     );
 //!

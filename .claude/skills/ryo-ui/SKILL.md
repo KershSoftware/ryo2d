@@ -387,7 +387,7 @@ ui.draw_rect_outline(rect, Color::WHITE, 2.0);                          // thick
 ui.draw_rounded_rect(rect, 8.0, Color::DARK_GRAY);
 ui.draw_rect_bordered(rect, fill, 8.0, 2.0, border_color);              // fill, radius, border width, border colour
 ui.draw_panel(rect, Color::DARK_GRAY, Some(Color::WHITE));
-ui.draw_progress_bar(rect, 0.75, Color::HEALTH_RED, Color::DARK_GRAY);
+ui.draw_progress_bar(rect, 0.75, Color::RED, Color::DARK_GRAY);
 ui.draw_sprite(&handle, x, y);                                          // a Handle<Image>, one UI unit per texel; _scaled, _rect
 ui.draw_nine_slice(&handle, rect, [8.0, 8.0, 8.0, 8.0], Color::WHITE);  // insets left, top, right, bottom in texels
 ui.draw_line(&[Vec2::new(10.0, 10.0), Vec2::new(90.0, 40.0)], 2.0, Color::WHITE);

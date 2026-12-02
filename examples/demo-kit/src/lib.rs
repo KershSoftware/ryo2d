@@ -19,10 +19,15 @@ pub use page::DemoPage;
 pub use scene::page_command;
 pub use settings::Settings;
 
+use ryo2d::prelude::Color;
+
+/// The demos' accent colour for what is current, changed or loading
+pub const GOLD: Color = Color::rgb(255, 200, 50);
+
 /// Everything a demo needs: ryo2d's prelude plus the kit
 pub mod prelude {
   pub use crate::{
-    Control, Demo, DemoPage, Settings, content_area, page_command, settings_panel_height,
+    Control, Demo, DemoPage, GOLD, Settings, content_area, page_command, settings_panel_height,
   };
   pub use ryo2d::prelude::*;
 }

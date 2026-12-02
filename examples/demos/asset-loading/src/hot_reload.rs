@@ -8,7 +8,7 @@ use demo_kit::prelude::*;
 use crate::tracked::{self, Held};
 
 const ROW: f32 = 26.0;
-const CHANGED: Color = Color::XP_GOLD;
+const CHANGED: Color = GOLD;
 const FAILED: Color = Color::rgb(255, 110, 100);
 /// The previews' box in a table row
 const PREVIEW: (f32, f32) = (44.0, 22.0);

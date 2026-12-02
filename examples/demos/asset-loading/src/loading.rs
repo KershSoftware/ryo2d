@@ -8,7 +8,7 @@ use crate::tracked::{self, Held};
 
 const ROW: f32 = 22.0;
 const LOADED: Color = Color::rgb(120, 220, 120);
-const LOADING: Color = Color::XP_GOLD;
+const LOADING: Color = GOLD;
 const FAILED: Color = Color::rgb(255, 110, 100);
 
 /// Where the page's load is

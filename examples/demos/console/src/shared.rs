@@ -6,7 +6,7 @@ use demo_kit::prelude::*;
 /// Labels and headers
 pub(crate) const DIM: Color = Color::rgb(150, 150, 165);
 /// A value that matters now
-pub(crate) const HOT: Color = Color::XP_GOLD;
+pub(crate) const HOT: Color = GOLD;
 /// Something refused or lost
 pub(crate) const BAD: Color = Color::rgb(255, 110, 100);
 /// Something that works
