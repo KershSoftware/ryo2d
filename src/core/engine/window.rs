@@ -1,6 +1,7 @@
 //! The window: winit events in, window and cursor requests out, dev windows,
 //! and frames while the window is unfocused.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 use web_time::Instant;
@@ -8,14 +9,20 @@ use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, Ime, TouchPhase, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
+#[cfg(target_arch = "wasm32")]
+use winit::event_loop::EventLoopProxy;
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{Window, WindowAttributes, WindowId};
+use winit::window::{CustomCursor, Window, WindowAttributes, WindowId};
 
+#[cfg(target_arch = "wasm32")]
+use super::WebStartup;
 use super::frame::should_pace_frames;
 use super::{Engine, EngineEvent, FrameOutcome, GpuState, SceneHost};
 use crate::core::audio::AudioEngine;
 use crate::core::config::DisplayMode;
-use crate::core::cursor::{CursorRequest, CursorShape};
+#[cfg(dev_tools)]
+use crate::core::cursor::CursorStyle;
+use crate::core::cursor::{CursorRequest, CursorResolver, CursorShape};
 use crate::core::error::EngineError;
 use crate::core::graphics::WgpuRenderer;
 use crate::core::graphics::renderer::RendererSettings;
@@ -24,6 +31,64 @@ use crate::core::input::{Input, InputEvent};
 use crate::core::render::RenderPipeline;
 use crate::core::settings::Settings;
 use crate::core::window::{WindowInfo, WindowRequest};
+
+/// The window, and what the window loop keeps about it
+pub(super) struct WindowState {
+  /// There once the GPU is ready
+  pub(super) handle: Option<Arc<Window>>,
+  /// The game window has the focus
+  pub(super) focused: bool,
+  /// The game window is to go borderless fullscreen and back, applied in
+  /// `about_to_wait`
+  pub(super) toggle_borderless: bool,
+  /// The game window is hidden (covered, on another space, minimised):
+  /// frames run but are not drawn
+  pub(super) occluded: bool,
+  /// The surface is to be configured again before the next draw
+  pub(super) needs_reconfigure: bool,
+  // Delivers the web's asynchronous GPU setup and save store to the event loop
+  #[cfg(target_arch = "wasm32")]
+  pub(super) proxy: Option<EventLoopProxy<EngineEvent>>,
+  /// The first scene waits for both
+  #[cfg(target_arch = "wasm32")]
+  pub(super) startup: WebStartup,
+  pub(super) last_size: (u32, u32),
+  // The window has a zero side: frames run but nothing is drawn
+  pub(super) minimized: bool,
+  /// Run the frame's logic but do not draw it (an unfocused window with
+  /// background rendering off)
+  pub(super) skip_present: bool,
+}
+
+/// Which cursor the window shows, and how it is applied
+pub(super) struct CursorState {
+  /// The console's cursor override this frame (`None` = no opinion); the
+  /// console itself is the world's `Console`
+  #[cfg(dev_tools)]
+  pub(super) console: Option<CursorStyle>,
+  /// Which cursor the window shows: the console's override, else the game's
+  pub(super) resolver: CursorResolver,
+  /// The left button was released: show the cursor again (macOS applies a
+  /// new icon lazily)
+  pub(super) refresh: bool,
+  pub(super) custom_cache: HashMap<String, CustomCursor>,
+  pub(super) locked: bool,
+}
+
+/// The developer windows (native, a build with the tools; the profiler's
+/// with its feature): each is a window and GPU surface of its own
+#[cfg(all(dev_tools, not(target_arch = "wasm32")))]
+pub(super) struct DevWindows {
+  #[cfg(feature = "profiler")]
+  pub(super) profiler: Option<crate::core::windows::profiler_window::ProfilerWindow>,
+  pub(super) logger: Option<crate::core::windows::logger_window::LoggerWindow>,
+  #[cfg(feature = "profiler")]
+  pub(super) profiler_focused: bool,
+  pub(super) logger_focused: bool,
+  #[cfg(feature = "profiler")]
+  pub(super) open_profiler: bool,
+  pub(super) open_logger: bool,
+}
 
 /// Cursor grab mode and visibility for a focus change, or `None` when the
 /// cursor isn't locked and nothing changes.
@@ -164,14 +229,14 @@ impl Engine {
   /// clears its focus flag; the window's drop removes its sink.
   #[cfg(feature = "profiler")]
   pub(super) fn close_profiler_window(&mut self) {
-    self.profiler_window = None;
-    self.profiler_window_focused = false;
+    self.dev_windows.profiler = None;
+    self.dev_windows.profiler_focused = false;
   }
 
   /// Closes the logger window and clears its focus flag.
   pub(super) fn close_logger_window(&mut self) {
-    self.logger_window = None;
-    self.logger_window_focused = false;
+    self.dev_windows.logger = None;
+    self.dev_windows.logger_focused = false;
   }
 
   /// The dev windows the run opens at start: the profiler for `ryo2d dev
@@ -185,7 +250,7 @@ impl Engine {
     };
     #[cfg(feature = "profiler")]
     if std::env::var("RYO_PROFILER_AUTO_OPEN").is_ok() {
-      self.profiler_window = crate::core::windows::profiler_window::ProfilerWindow::new(
+      self.dev_windows.profiler = crate::core::windows::profiler_window::ProfilerWindow::new(
         event_loop,
         renderer.device_arc(),
         renderer.queue_arc(),
@@ -195,7 +260,7 @@ impl Engine {
       );
     }
     if self.debug.logger_window {
-      self.logger_window = crate::core::windows::logger_window::LoggerWindow::new(
+      self.dev_windows.logger = crate::core::windows::logger_window::LoggerWindow::new(
         event_loop,
         renderer.device_arc(),
         renderer.queue_arc(),
@@ -210,8 +275,8 @@ impl Engine {
   /// whether or not a window can open, so they are not retried every frame
   fn open_pending_dev_windows(&mut self, event_loop: &ActiveEventLoop) {
     #[cfg(feature = "profiler")]
-    let profiler = std::mem::take(&mut self.pending_open_profiler);
-    let logger = std::mem::take(&mut self.pending_open_logger);
+    let profiler = std::mem::take(&mut self.dev_windows.open_profiler);
+    let logger = std::mem::take(&mut self.dev_windows.open_logger);
     let Some(GpuState { renderer, .. }) = &self.gpu else {
       return;
     };
@@ -219,9 +284,9 @@ impl Engine {
       return;
     };
     #[cfg(feature = "profiler")]
-    if profiler && self.profiler_window.is_none() {
+    if profiler && self.dev_windows.profiler.is_none() {
       // Opening turns scopes on, even when enable_profiler wasn't set
-      self.profiler_window = crate::core::windows::profiler_window::ProfilerWindow::new(
+      self.dev_windows.profiler = crate::core::windows::profiler_window::ProfilerWindow::new(
         event_loop,
         renderer.device_arc(),
         renderer.queue_arc(),
@@ -230,8 +295,8 @@ impl Engine {
         self.debug.enable_profiler,
       );
     }
-    if logger && self.logger_window.is_none() {
-      self.logger_window = crate::core::windows::logger_window::LoggerWindow::new(
+    if logger && self.dev_windows.logger.is_none() {
+      self.dev_windows.logger = crate::core::windows::logger_window::LoggerWindow::new(
         event_loop,
         renderer.device_arc(),
         renderer.queue_arc(),
@@ -245,13 +310,13 @@ impl Engine {
   /// Handles `event` when it is a dev window's: whether it was
   fn dev_window_event(&mut self, window_id: WindowId, event: &WindowEvent) -> bool {
     #[cfg(feature = "profiler")]
-    if let Some(profiler) = &mut self.profiler_window
+    if let Some(profiler) = &mut self.dev_windows.profiler
       && window_id == profiler.window_id()
     {
       match event {
         WindowEvent::CloseRequested => self.close_profiler_window(),
         WindowEvent::RedrawRequested => profiler.render(),
-        WindowEvent::Focused(focused) => self.profiler_window_focused = *focused,
+        WindowEvent::Focused(focused) => self.dev_windows.profiler_focused = *focused,
         _ => {
           profiler.handle_event(event);
         }
@@ -259,13 +324,13 @@ impl Engine {
       return true;
     }
 
-    if let Some(logger) = &mut self.logger_window
+    if let Some(logger) = &mut self.dev_windows.logger
       && window_id == logger.window_id()
     {
       match event {
         WindowEvent::CloseRequested => self.close_logger_window(),
         WindowEvent::RedrawRequested => logger.render(),
-        WindowEvent::Focused(focused) => self.logger_window_focused = *focused,
+        WindowEvent::Focused(focused) => self.dev_windows.logger_focused = *focused,
         _ => {
           logger.handle_event(event);
         }
@@ -278,7 +343,7 @@ impl Engine {
   /// A game frame begins: the profiler window counts its time
   fn dev_windows_frame_start(&mut self) {
     #[cfg(feature = "profiler")]
-    if let Some(profiler) = &mut self.profiler_window {
+    if let Some(profiler) = &mut self.dev_windows.profiler {
       profiler.track_frame_time();
     }
   }
@@ -286,10 +351,10 @@ impl Engine {
   /// Draws the open dev windows (each throttles itself)
   fn render_dev_windows(&mut self) {
     #[cfg(feature = "profiler")]
-    if let Some(profiler) = &mut self.profiler_window {
+    if let Some(profiler) = &mut self.dev_windows.profiler {
       profiler.render();
     }
-    if let Some(logger) = &mut self.logger_window {
+    if let Some(logger) = &mut self.dev_windows.logger {
       logger.render();
     }
   }
@@ -297,22 +362,22 @@ impl Engine {
   /// Whether a dev window has the focus
   fn dev_window_focused(&self) -> bool {
     #[cfg(feature = "profiler")]
-    if self.profiler_window_focused {
+    if self.dev_windows.profiler_focused {
       return true;
     }
-    self.logger_window_focused
+    self.dev_windows.logger_focused
   }
 
   /// A focused dev window gets no redraw events of its own: ask for one
   fn redraw_focused_dev_windows(&self) {
     #[cfg(feature = "profiler")]
-    if self.profiler_window_focused
-      && let Some(profiler) = &self.profiler_window
+    if self.dev_windows.profiler_focused
+      && let Some(profiler) = &self.dev_windows.profiler
     {
       profiler.request_redraw();
     }
-    if self.logger_window_focused
-      && let Some(logger) = &self.logger_window
+    if self.dev_windows.logger_focused
+      && let Some(logger) = &self.dev_windows.logger
     {
       logger.request_redraw();
     }
@@ -355,8 +420,8 @@ impl Engine {
     window.set_visible(true);
 
     let scale_factor = window.scale_factor();
-    self.window = Some(window);
-    self.cursor_resolver.window_reset();
+    self.window.handle = Some(window);
+    self.cursor.resolver.window_reset();
     self.init_gpu(renderer, scale_factor);
     // The first scene removed one of the engine's resources
     if self.has_failed() {
@@ -374,7 +439,7 @@ impl Engine {
   ) {
     match gpu {
       Ok(renderer) => {
-        if let Some(window) = self.window.clone() {
+        if let Some(window) = self.window.handle.clone() {
           let size = window.inner_size();
           self.finish_gpu_setup(event_loop, window, renderer);
           // The page sized the canvas while the GPU was on its way
@@ -437,7 +502,7 @@ impl Engine {
         WindowStep::Size(width, height) => {
           let new_size = winit::dpi::PhysicalSize::new(width, height);
           if let Some(actual_size) = window.request_inner_size(new_size) {
-            self.last_window_size = (actual_size.width, actual_size.height);
+            self.window.last_size = (actual_size.width, actual_size.height);
           }
         }
       }
@@ -472,7 +537,7 @@ impl Engine {
       }
     }
     self.set_display_mode(mode);
-    self.surface_needs_reconfigure = true;
+    self.window.needs_reconfigure = true;
   }
 
   /// The window as the OS left it (a resize, a fullscreen toggle of the
@@ -521,7 +586,7 @@ impl Engine {
     match shape {
       CursorShape::Style(style) => window.set_cursor(winit::window::Cursor::Icon(style.to_winit())),
       CursorShape::Custom(custom_data) => {
-        if let Some(cached) = self.custom_cursor_cache.get(&custom_data.id) {
+        if let Some(cached) = self.cursor.custom_cache.get(&custom_data.id) {
           window.set_cursor(cached.clone());
         } else {
           match winit::window::CustomCursor::from_rgba(
@@ -535,7 +600,8 @@ impl Engine {
               let cursor = event_loop.create_custom_cursor(source);
               window.set_cursor(cursor.clone());
               self
-                .custom_cursor_cache
+                .cursor
+                .custom_cache
                 .insert(custom_data.id.clone(), cursor);
             }
             Err(e) => {
@@ -544,7 +610,7 @@ impl Engine {
               window.set_cursor(winit::window::Cursor::Icon(
                 crate::core::cursor::CursorStyle::Default.to_winit(),
               ));
-              self.cursor_resolver.fell_back();
+              self.cursor.resolver.fell_back();
             }
           }
         }
@@ -567,11 +633,11 @@ impl Engine {
         // monitors; raw deltas arrive whatever the grab mode
         let _ = window.set_cursor_grab(CursorGrabMode::Confined);
         window.set_cursor_visible(false);
-        self.cursor_locked = true;
+        self.cursor.locked = true;
       } else {
         let _ = window.set_cursor_grab(CursorGrabMode::None);
         window.set_cursor_visible(true);
-        self.cursor_locked = false;
+        self.cursor.locked = false;
       }
     } else if let Some(confined) = request.confined {
       self.set_cursor_confined(window, confined);
@@ -640,7 +706,7 @@ impl Engine {
       }
       let total_ms = elapsed.as_secs_f64() * 1000.0;
       if total_ms > 33.0 {
-        let visible_and_focused = self.game_window_focused && !self.window_occluded;
+        let visible_and_focused = self.window.focused && !self.window.occluded;
         match frame_kind(frame, scene_entered, visible_and_focused) {
           FrameKind::Steady => {
             let warning = format!(
@@ -684,7 +750,7 @@ impl Engine {
 
   /// The game window gained or lost focus
   pub(crate) fn game_focus_changed(&mut self, focused: bool) {
-    self.game_window_focused = focused;
+    self.window.focused = focused;
     if !focused {
       self.drop_hidden_slow_frame();
       // Cmd+Tab or Alt+Tab press a modifier here and release it elsewhere
@@ -714,13 +780,13 @@ impl Engine {
       crate::core::profiler::new_frame();
     }
 
-    self.skip_present = !should_present(
-      self.window_occluded,
+    self.window.skip_present = !should_present(
+      self.window.occluded,
       throttle,
       self.config.settings.background_rendering,
     );
     let outcome = self.frame(None);
-    self.skip_present = false;
+    self.window.skip_present = false;
     if self.ends_run(outcome) {
       event_loop.exit();
       return;
@@ -749,7 +815,7 @@ impl Engine {
 impl ApplicationHandler<EngineEvent> for Engine {
   fn resumed(&mut self, event_loop: &ActiveEventLoop) {
     // The web can resume a page that already has its canvas
-    if self.window.is_some() {
+    if self.window.handle.is_some() {
       return;
     }
     let (width, height) = initial_window_size(
@@ -830,7 +896,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
     {
       use crate::core::saves::idb::{OPEN_TIMEOUT, open_in_time};
 
-      let proxy = self.proxy.clone();
+      let proxy = self.window.proxy.clone();
       let gpu_window = Arc::clone(&window);
       wasm_bindgen_futures::spawn_local(async move {
         let result = WgpuRenderer::new(gpu_window, settings).await;
@@ -838,7 +904,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
           let _ = proxy.send_event(EngineEvent::GpuReady(Box::new(result)));
         }
       });
-      let proxy = self.proxy.clone();
+      let proxy = self.window.proxy.clone();
       let store_name = self.store_name.clone();
       wasm_bindgen_futures::spawn_local(async move {
         let store = open_in_time(&store_name, OPEN_TIMEOUT).await;
@@ -846,8 +912,8 @@ impl ApplicationHandler<EngineEvent> for Engine {
           let _ = proxy.send_event(EngineEvent::StoreLoaded(Box::new(store)));
         }
       });
-      self.window = Some(window);
-      self.cursor_resolver.window_reset();
+      self.window.handle = Some(window);
+      self.cursor.resolver.window_reset();
     }
   }
 
@@ -855,11 +921,11 @@ impl ApplicationHandler<EngineEvent> for Engine {
     #[cfg(target_arch = "wasm32")]
     {
       match event {
-        EngineEvent::GpuReady(gpu) => self.startup.gpu_ready(gpu),
-        EngineEvent::StoreLoaded(store) => self.startup.store_ready(store),
+        EngineEvent::GpuReady(gpu) => self.window.startup.gpu_ready(gpu),
+        EngineEvent::StoreLoaded(store) => self.window.startup.store_ready(store),
       }
       // The first scene waits for both, so it loads from the store
-      let Some((gpu, store)) = self.startup.take() else {
+      let Some((gpu, store)) = self.window.startup.take() else {
         return;
       };
       self.store_arrived(
@@ -919,7 +985,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
         if *state == winit::event::ElementState::Released
           && *button == winit::event::MouseButton::Left
         {
-          self.cursor_refresh = true;
+          self.cursor.refresh = true;
         }
         self
           .world
@@ -931,7 +997,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
       }
       WindowEvent::CursorMoved { position, .. } => {
         // While locked, motion comes from DeviceEvent::MouseMotion instead
-        if !self.cursor_locked {
+        if !self.cursor.locked {
           self.cursor_moved(position.x, position.y);
         }
       }
@@ -955,12 +1021,13 @@ impl ApplicationHandler<EngineEvent> for Engine {
       }
       WindowEvent::Resized(new_size) => {
         self.resize_window(new_size.width, new_size.height);
-        if let Some(window) = self.window.clone() {
+        if let Some(window) = self.window.handle.clone() {
           // The page sizes the web's canvas, not the player
-          let windowed_size = (!self.minimized && !cfg!(target_arch = "wasm32")).then(|| {
-            let size = new_size.to_logical::<u32>(window.scale_factor());
-            (size.width, size.height)
-          });
+          let windowed_size =
+            (!self.window.minimized && !cfg!(target_arch = "wasm32")).then(|| {
+              let size = new_size.to_logical::<u32>(window.scale_factor());
+              (size.width, size.height)
+            });
           self.follow_os_window(display_mode_of(window.fullscreen().as_ref()), windowed_size);
           window.request_redraw();
         }
@@ -968,7 +1035,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
       WindowEvent::Occluded(occluded) => {
         // Hidden: frames run but are not drawn, so presenting cannot wait
         // on a drawable the system will not give
-        self.window_occluded = *occluded;
+        self.window.occluded = *occluded;
         log::debug!("Occluded: {}", occluded);
         if *occluded {
           self.drop_hidden_slow_frame();
@@ -983,8 +1050,8 @@ impl ApplicationHandler<EngineEvent> for Engine {
           audio.set_focused(*focused);
         }
         // Release the grab on Alt-Tab and restore it on return
-        if let Some((grab, visible)) = cursor_grab_for_focus(self.cursor_locked, *focused)
-          && let Some(window) = &self.window
+        if let Some((grab, visible)) = cursor_grab_for_focus(self.cursor.locked, *focused)
+          && let Some(window) = &self.window.handle
         {
           let _ = window.set_cursor_grab(grab);
           window.set_cursor_visible(visible);
@@ -1008,9 +1075,11 @@ impl ApplicationHandler<EngineEvent> for Engine {
         self.dev_windows_frame_start();
         crate::core::profiler::new_frame();
 
-        if self.surface_needs_reconfigure {
-          self.surface_needs_reconfigure = false;
-          if let (Some(window), Some(GpuState { renderer, .. })) = (&self.window, &mut self.gpu) {
+        if self.window.needs_reconfigure {
+          self.window.needs_reconfigure = false;
+          if let (Some(window), Some(GpuState { renderer, .. })) =
+            (&self.window.handle, &mut self.gpu)
+          {
             let size = window.inner_size();
             if size.width > 0 && size.height > 0 {
               renderer.resize(size.width, size.height);
@@ -1019,9 +1088,9 @@ impl ApplicationHandler<EngineEvent> for Engine {
         }
 
         let frame_start = Instant::now();
-        self.skip_present = !should_present(self.window_occluded, false, true);
+        self.window.skip_present = !should_present(self.window.occluded, false, true);
         let outcome = self.frame(None);
-        self.skip_present = false;
+        self.window.skip_present = false;
         let presented = matches!(outcome, FrameOutcome::Presented);
         if self.ends_run(outcome) {
           event_loop.exit();
@@ -1030,7 +1099,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
 
         // Dev windows draw from here while the game has focus (unfocused
         // windows get no redraw events on Windows)
-        if self.game_window_focused {
+        if self.window.focused {
           self.render_dev_windows();
         }
 
@@ -1053,7 +1122,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
     event: winit::event::DeviceEvent,
   ) {
     // While the cursor is locked, raw mouse motion is the mouse delta
-    if self.cursor_locked
+    if self.cursor.locked
       && !self.has_failed()
       && let winit::event::DeviceEvent::MouseMotion { delta } = event
     {
@@ -1120,7 +1189,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
     }
 
     self.apply_pending_vsync();
-    if let Some(window) = self.window.clone() {
+    if let Some(window) = self.window.handle.clone() {
       let request = std::mem::take(&mut *self.world.resource_mut::<WindowRequest>());
       if request.has_changes() {
         self.apply_window_request(&window, request);
@@ -1128,8 +1197,8 @@ impl ApplicationHandler<EngineEvent> for Engine {
       let mut request = std::mem::take(&mut *self.world.resource_mut::<CursorRequest>());
       // The console's override over the game's last cursor, applied only
       // when it changes (or the left button was released)
-      let refresh = std::mem::take(&mut self.cursor_refresh);
-      let shape = self.cursor_resolver.resolve(
+      let refresh = std::mem::take(&mut self.cursor.refresh);
+      let shape = self.cursor.resolver.resolve(
         request.cursor.take(),
         request.custom_cursor.take(),
         self.console_cursor(),
@@ -1147,8 +1216,8 @@ impl ApplicationHandler<EngineEvent> for Engine {
     self.open_pending_dev_windows(event_loop);
 
     // F5: toggle borderless
-    if std::mem::take(&mut self.pending_toggle_borderless)
-      && let Some(window) = self.window.clone()
+    if std::mem::take(&mut self.window.toggle_borderless)
+      && let Some(window) = self.window.handle.clone()
     {
       match self.world.resource::<WindowInfo>().display_mode() {
         DisplayMode::Windowed => {
@@ -1166,16 +1235,16 @@ impl ApplicationHandler<EngineEvent> for Engine {
           log::info!("Switched to windowed mode");
         }
       }
-      self.surface_needs_reconfigure = true;
+      self.window.needs_reconfigure = true;
     }
 
     // An unfocused game window gets no redraw events (Windows): run its frame
     // here, throttled unless a dev window has focus. The browser paces the
     // web's frames, focused or not.
-    if !self.game_window_focused && !cfg!(target_arch = "wasm32") {
+    if !self.window.focused && !cfg!(target_arch = "wasm32") {
       let throttle = !self.dev_window_focused();
       self.unfocused_tick(event_loop, throttle);
-    } else if let Some(window) = &self.window {
+    } else if let Some(window) = &self.window.handle {
       window.request_redraw();
     }
     self.redraw_focused_dev_windows();

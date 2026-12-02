@@ -27,15 +27,17 @@ use extract::DrawState;
 use frozen::Frozen;
 use gpu::GpuState;
 use std::collections::{BTreeMap, HashMap};
+#[cfg(any(target_arch = "wasm32", test))]
 use std::sync::Arc;
 use ui_pass::UiPassState;
 use web_time::Instant;
+use window::CursorState;
+#[cfg(all(dev_tools, not(target_arch = "wasm32")))]
+use window::DevWindows;
+use window::WindowState;
 
 use gilrs::Gilrs;
 use winit::event_loop::EventLoop;
-#[cfg(target_arch = "wasm32")]
-use winit::event_loop::EventLoopProxy;
-use winit::window::Window;
 
 use crate::core::asset::{AssetServer, DiskSource, insert_registry};
 use crate::core::audio::{AudioEngine, VolumeKind, audio_system, default_mixer};
@@ -176,7 +178,8 @@ pub struct Engine {
   config: Frozen<EngineConfig>,
   /// The live debug switches, begun as the build's
   debug: DebugConfig,
-  window: Option<Arc<Window>>,
+  /// The window, and what the window loop keeps about it
+  window: WindowState,
   /// The renderers the passes draw with, there once the GPU is ready
   gpu: Option<GpuState>,
   world: World,
@@ -187,10 +190,8 @@ pub struct Engine {
   ui: UiPassState,
   /// The draws the last frame's `ui` pass was given (0 when it did not run)
   ui_draw_count: u32,
-  /// The console's cursor override this frame (`None` = no opinion); the
-  /// console itself is the world's `Console`
-  #[cfg(dev_tools)]
-  console_cursor: Option<crate::core::cursor::CursorStyle>,
+  /// Which cursor the window shows, and how it is applied
+  cursor: CursorState,
   /// The last frame's console tick on the CPU (a closed console's check
   /// included); the dev windows are drawn by the window loop, outside a frame.
   /// The timer reads the clock twice a frame in every build with the tools,
@@ -198,11 +199,6 @@ pub struct Engine {
   #[cfg(dev_tools)]
   #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
   tools_time: std::time::Duration,
-  /// Which cursor the window shows: the console's override, else the game's
-  cursor_resolver: crate::core::cursor::CursorResolver,
-  /// The left button was released: show the cursor again (macOS applies a
-  /// new icon lazily)
-  cursor_refresh: bool,
   pub(crate) capture: CaptureState,
   input_script: InputScript,
   frame_timings: FrameTimings,
@@ -221,52 +217,25 @@ pub struct Engine {
   smoothed_stats: SmoothedDebugStats,
   debug_keys_enabled: bool,
   last_fps_log: Instant,
-  // The dev windows (native, a build with the tools; the profiler's with
-  // its feature)
-  #[cfg(all(feature = "profiler", not(target_arch = "wasm32")))]
-  profiler_window: Option<crate::core::windows::profiler_window::ProfilerWindow>,
+  /// The developer windows (native, a build with the tools; the profiler's
+  /// with its feature)
   #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
-  logger_window: Option<crate::core::windows::logger_window::LoggerWindow>,
-  game_window_focused: bool,
-  #[cfg(all(feature = "profiler", not(target_arch = "wasm32")))]
-  profiler_window_focused: bool,
-  #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
-  logger_window_focused: bool,
-  #[cfg(all(feature = "profiler", not(target_arch = "wasm32")))]
-  pending_open_profiler: bool,
-  #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
-  pending_open_logger: bool,
-  pending_toggle_borderless: bool,
+  dev_windows: DevWindows,
   // Window and input plumbing
   gilrs: Option<Gilrs>,
   /// Each gilrs pad's motors, made once and reused
   rumble: rumble::RumblePlayer<rumble::GilrsMotors>,
   /// The game clock was paused at the last rumble pass (a pause stops rumble)
   rumble_paused: bool,
-  custom_cursor_cache: HashMap<String, winit::window::CustomCursor>,
-  cursor_locked: bool,
-  /// The game window is hidden (covered, on another space, minimised):
-  /// frames run but are not drawn
-  window_occluded: bool,
   /// Frames run since the engine started, to tell the startup frames apart
   frames_run: u64,
   /// The scene manager's entry count after the last frame
   last_scene_entries: u64,
   /// A slow frame's warning, held until the window is known to have stayed up
   slow_frame: slow_frame::SlowFrameHold,
-  surface_needs_reconfigure: bool,
   /// The first failure of the run (a project file that could not be used,
   /// the window, the GPU), returned from `run`
   exit_error: Option<EngineError>,
-  // Delivers the web's asynchronous GPU setup and save store to the event loop
-  #[cfg(target_arch = "wasm32")]
-  proxy: Option<EventLoopProxy<EngineEvent>>,
-  /// The first scene waits for both
-  #[cfg(target_arch = "wasm32")]
-  startup: WebStartup,
-  last_window_size: (u32, u32),
-  // The window has a zero side: frames run but nothing is drawn
-  minimized: bool,
   /// A vsync setting to apply to the renderer after the frame
   pending_vsync: Option<bool>,
   /// The engine's settings as last applied
@@ -279,9 +248,6 @@ pub struct Engine {
   /// The log scope of the thread that built the engine: its frames log in
   /// it, and so do the threads it spawns (0 in a game; a test's capture)
   log_scope: u64,
-  /// Run the frame's logic but do not draw it (an unfocused window with
-  /// background rendering off)
-  skip_present: bool,
   // Headless runs (`RYO_HEADLESS`), and the wall time each of their steps
   // takes at least (`RYO_HEADLESS_HZ`)
   offscreen_run: bool,
@@ -752,7 +718,20 @@ impl Engine {
     let mut engine = Engine {
       config: Frozen::new(config),
       debug,
-      window: None,
+      window: WindowState {
+        handle: None,
+        focused: true,
+        toggle_borderless: false,
+        occluded: false,
+        needs_reconfigure: false,
+        #[cfg(target_arch = "wasm32")]
+        proxy: None,
+        #[cfg(target_arch = "wasm32")]
+        startup: WebStartup::new(),
+        last_size: initial_size,
+        minimized: false,
+        skip_present: false,
+      },
       gpu: None,
       world,
       schedules,
@@ -806,12 +785,16 @@ impl Engine {
         pass_log: ui_pass::UiPassLog::default(),
       },
       ui_draw_count: 0,
-      #[cfg(dev_tools)]
-      console_cursor: None,
+      cursor: CursorState {
+        #[cfg(dev_tools)]
+        console: None,
+        resolver: crate::core::cursor::CursorResolver::default(),
+        refresh: false,
+        custom_cache: HashMap::new(),
+        locked: false,
+      },
       #[cfg(dev_tools)]
       tools_time: std::time::Duration::ZERO,
-      cursor_resolver: crate::core::cursor::CursorResolver::default(),
-      cursor_refresh: false,
       capture: CaptureState::new(capture_config),
       input_script,
       frame_timings: FrameTimings::default(),
@@ -824,44 +807,31 @@ impl Engine {
       smoothed_stats: SmoothedDebugStats::default(),
       debug_keys_enabled,
       last_fps_log: Instant::now(),
-      #[cfg(all(feature = "profiler", not(target_arch = "wasm32")))]
-      profiler_window: None,
       #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
-      logger_window: None,
-      game_window_focused: true,
+      dev_windows: DevWindows {
+        #[cfg(feature = "profiler")]
+        profiler: None,
+        logger: None,
+        #[cfg(feature = "profiler")]
+        profiler_focused: false,
+        logger_focused: false,
+        #[cfg(feature = "profiler")]
+        open_profiler: false,
+        open_logger: false,
+      },
       rumble: Default::default(),
       rumble_paused: false,
-      #[cfg(all(feature = "profiler", not(target_arch = "wasm32")))]
-      profiler_window_focused: false,
-      #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
-      logger_window_focused: false,
-      #[cfg(all(feature = "profiler", not(target_arch = "wasm32")))]
-      pending_open_profiler: false,
-      #[cfg(all(dev_tools, not(target_arch = "wasm32")))]
-      pending_open_logger: false,
-      pending_toggle_borderless: false,
       gilrs,
-      custom_cursor_cache: HashMap::new(),
-      cursor_locked: false,
-      window_occluded: false,
       frames_run: 0,
       last_scene_entries: 0,
       slow_frame: slow_frame::SlowFrameHold::default(),
-      surface_needs_reconfigure: false,
       exit_error: None,
-      #[cfg(target_arch = "wasm32")]
-      proxy: None,
-      #[cfg(target_arch = "wasm32")]
-      startup: WebStartup::new(),
-      last_window_size: initial_size,
-      minimized: false,
       pending_vsync: None,
       applied_settings,
       headless,
       #[cfg(not(target_arch = "wasm32"))]
       log_folder,
       log_scope,
-      skip_present: false,
       offscreen_run: false,
       offscreen_refused: false,
       offscreen_pace: None,
@@ -941,7 +911,7 @@ impl Engine {
     {
       use winit::platform::web::EventLoopExtWebSys;
       console_error_panic_hook::set_once();
-      self.proxy = Some(event_loop.create_proxy());
+      self.window.proxy = Some(event_loop.create_proxy());
       event_loop.spawn_app(self);
       Ok(())
     }
@@ -1274,11 +1244,11 @@ impl Engine {
   /// The window (or offscreen target) is now `width x height` physical
   /// pixels. A zero side (minimised) skips frames until it comes back.
   pub(crate) fn resize_window(&mut self, width: u32, height: u32) {
-    self.minimized = width == 0 || height == 0;
-    if self.minimized {
+    self.window.minimized = width == 0 || height == 0;
+    if self.window.minimized {
       return;
     }
-    self.last_window_size = (width, height);
+    self.window.last_size = (width, height);
     let scale_factor = self.world.resource::<WindowInfo>().scale_factor();
     let mapping = ScreenMapping::new(self.config.presentation, (width, height), scale_factor);
     self.apply_mapping(mapping);
@@ -1296,7 +1266,7 @@ impl Engine {
       .world
       .resource_mut::<Input>()
       .set_scale_factor(scale_factor);
-    let (width, height) = self.last_window_size;
+    let (width, height) = self.window.last_size;
     self.resize_window(width, height);
   }
 
@@ -1420,7 +1390,7 @@ impl Engine {
   /// Whether F5 asked for borderless fullscreen (applied with a window)
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn borderless_toggle_pending(&self) -> bool {
-    self.pending_toggle_borderless
+    self.window.toggle_borderless
   }
 
   /// The debug switches: for a test to turn an overlay on, and for the
@@ -1638,7 +1608,7 @@ impl Engine {
     // The mapping is built from the config's presentation and the given
     // scale factor at the renderer's size, whatever the renderer was built
     // with
-    self.last_window_size = mapping.physical_size();
+    self.window.last_size = mapping.physical_size();
     self.set_scale_factor(scale_factor);
 
     // Enables puffin scope collection so F10 can open the profiler later

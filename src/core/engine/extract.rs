@@ -107,7 +107,7 @@ impl Engine {
     // laid out or its faces synced, with or without a GPU
     crate::core::text::fonts_follow_assets(&mut self.world);
     // A minimised window draws nothing until it comes back
-    if self.minimized {
+    if self.window.minimized {
       return PresentOutcome::Skipped;
     }
     // Borrowed for the frame, beside `self.world` and the draw's fields
@@ -723,18 +723,18 @@ impl Engine {
     let outcome = match result {
       Ok(()) => {
         if rend.take_needs_reconfigure() {
-          self.surface_needs_reconfigure = true;
+          self.window.needs_reconfigure = true;
         }
         PresentOutcome::Presented
       }
       // Recoverable: reconfigure and draw the next frame
       Err(FrameError::Skip) => PresentOutcome::Skipped,
       Err(FrameError::Reconfigure) => {
-        self.surface_needs_reconfigure = true;
+        self.window.needs_reconfigure = true;
         PresentOutcome::Skipped
       }
       Err(FrameError::Recreate) => {
-        if let Some(window) = &self.window {
+        if let Some(window) = &self.window.handle {
           let size = window.inner_size();
           rend.resize(size.width, size.height);
         }

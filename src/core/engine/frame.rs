@@ -209,7 +209,7 @@ impl Engine {
     }
     self.apply_rumble();
 
-    let outcome = if self.skip_present {
+    let outcome = if self.window.skip_present {
       FrameOutcome::Skipped
     } else {
       match self.present_frame() {
@@ -365,7 +365,7 @@ impl Engine {
   /// Whether a rumble asked for now would play: not while the game clock
   /// is paused or the window unfocused
   pub(crate) fn rumble_may_play(&self) -> bool {
-    self.game_window_focused && !self.world.resource::<Time>().game.is_paused()
+    self.window.focused && !self.world.resource::<Time>().game.is_paused()
   }
 
   /// Stop every pad's rumble now (focus loss and exit, which may run no
@@ -476,7 +476,7 @@ impl Engine {
         .resource_mut::<Input>()
         .key_pressed_and_consume(KeyCode::F5)
     {
-      self.pending_toggle_borderless = true;
+      self.window.toggle_borderless = true;
     }
   }
 
@@ -532,19 +532,19 @@ impl Engine {
       // The dev windows are native only
       #[cfg(not(target_arch = "wasm32"))]
       if pressed(KeyCode::F9) {
-        if self.logger_window.take().is_some() {
-          self.logger_window_focused = false;
+        if self.dev_windows.logger.take().is_some() {
+          self.dev_windows.logger_focused = false;
         } else {
           // Opened in the event loop, which has the ActiveEventLoop
-          self.pending_open_logger = true;
+          self.dev_windows.open_logger = true;
         }
       }
       #[cfg(all(feature = "profiler", not(target_arch = "wasm32")))]
       if pressed(KeyCode::F10) {
-        if self.profiler_window.take().is_some() {
-          self.profiler_window_focused = false;
+        if self.dev_windows.profiler.take().is_some() {
+          self.dev_windows.profiler_focused = false;
         } else {
-          self.pending_open_profiler = true;
+          self.dev_windows.open_profiler = true;
         }
       }
       if pressed(KeyCode::F12) {
@@ -595,7 +595,7 @@ impl Engine {
       .get_resource::<Console>()
       .is_some_and(|console| console.visible)
     {
-      self.console_cursor = None;
+      self.cursor.console = None;
       return;
     }
     let real_dt = self.world.resource::<Time>().real.delta();
@@ -635,7 +635,7 @@ impl Engine {
 
     // The console closed this frame ends its override here too
     let (mouse_x, mouse_y) = self.world.resource::<Input>().mouse_position();
-    self.console_cursor = self
+    self.cursor.console = self
       .world
       .get_resource::<Console>()
       .and_then(|console| console.desired_cursor(mouse_x * to_ui, mouse_y * to_ui));
@@ -2790,7 +2790,7 @@ mod tests {
         e.world_mut().resource_mut::<Input>().queue(event);
       }
       e.frame(Some(Duration::from_micros(16_667)));
-      e.console_cursor
+      e.cursor.console
     };
     let mouse = |x: f32, y: f32| InputEvent::MouseMove {
       x: f64::from(x),

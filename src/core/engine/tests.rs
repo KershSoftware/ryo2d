@@ -3456,17 +3456,17 @@ fn closing_with_the_x_button_clears_the_focus_flag() {
     .start_scene(EmptyScene)
     .resolve_in(None, true);
   let mut engine = Engine::new(resolved, true);
-  engine.profiler_window_focused = true;
-  engine.logger_window_focused = true;
+  engine.dev_windows.profiler_focused = true;
+  engine.dev_windows.logger_focused = true;
 
   // The handler's CloseRequested arms call these
   engine.close_profiler_window();
-  assert!(!engine.profiler_window_focused);
-  assert!(engine.profiler_window.is_none());
-  assert!(engine.logger_window_focused);
+  assert!(!engine.dev_windows.profiler_focused);
+  assert!(engine.dev_windows.profiler.is_none());
+  assert!(engine.dev_windows.logger_focused);
 
   engine.close_logger_window();
-  assert!(!engine.logger_window_focused);
+  assert!(!engine.dev_windows.logger_focused);
 }
 
 #[test]

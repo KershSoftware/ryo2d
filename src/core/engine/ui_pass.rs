@@ -234,7 +234,7 @@ impl Engine {
   /// The console's cursor over the game's this frame (`None`: no opinion)
   #[cfg(dev_tools)]
   pub(super) fn console_cursor(&self) -> Option<crate::core::cursor::CursorStyle> {
-    self.console_cursor
+    self.cursor.console
   }
 
   /// No console: a build without tools
