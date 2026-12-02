@@ -3955,7 +3955,7 @@ mod failures {
       assert_eq!(missing_engine_resource(&engine.world), Some(resource.name));
       let outcome = engine.frame(Some(std::time::Duration::from_millis(16)));
       assert!(
-        matches!(outcome, FrameOutcome::Failed),
+        matches!(outcome, FrameOutcome::Failed(_)),
         "{}: {outcome:?}",
         resource.name
       );
@@ -3965,6 +3965,38 @@ mod failures {
         other => panic!("{}: {other:?}", resource.name),
       }
     }
+  }
+
+  #[test]
+  fn a_failed_frame_carries_its_error_and_the_run_keeps_it_once() {
+    use crate::core::testing::HeadlessEngine;
+
+    let log = crate::core::testing::capture_log();
+    let Some(mut headless) = HeadlessEngine::new_or_skip(builder()) else {
+      return;
+    };
+    headless.step().unwrap();
+    let engine = headless.engine_mut();
+    engine.world.remove_resource::<crate::core::render::Look>();
+    let outcome = engine.frame(Some(std::time::Duration::from_millis(16)));
+    assert!(
+      matches!(
+        outcome,
+        FrameOutcome::Failed(EngineError::MissingResource("Look"))
+      ),
+      "{outcome:?}"
+    );
+    let logged = || log.containing("the engine's resource `Look` is missing");
+    // The frame keeps and logs nothing: whoever ends the run does
+    assert!(!engine.has_failed());
+    assert_eq!(logged(), 0, "{:#?}", log.warnings_and_errors());
+    assert!(engine.ends_run(outcome));
+    assert!(engine.has_failed());
+    assert_eq!(logged(), 1, "{:#?}", log.warnings_and_errors());
+    assert!(matches!(
+      engine.finish_run(),
+      Err(EngineError::MissingResource("Look"))
+    ));
   }
 
   #[test]
@@ -4184,7 +4216,10 @@ mod failures {
     let dt = engine.fixed_timestep();
     let outcome = engine.frame(Some(dt));
     assert!(
-      matches!(outcome, FrameOutcome::Failed),
+      matches!(
+        outcome,
+        FrameOutcome::Failed(EngineError::MissingResource("Look"))
+      ),
       "{stage}: {outcome:?}"
     );
     assert!(engine.ends_run(outcome), "{stage}");

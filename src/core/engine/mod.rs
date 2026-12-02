@@ -309,7 +309,7 @@ pub(crate) enum PresentOutcome {
 }
 
 /// Result of one engine frame (logic + render).
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) enum FrameOutcome {
   Presented,
   Skipped,
@@ -317,8 +317,8 @@ pub(crate) enum FrameOutcome {
   Quit,
   /// Rendering failed fatally
   Fatal(crate::core::graphics::GpuError),
-  /// The frame could not run; the reason was kept with `Engine::fail`
-  Failed,
+  /// The frame stopped part way: an engine resource is missing
+  Failed(EngineError),
 }
 
 /// `RYO_CAPTURE_*` and `RYO_INPUT` from the environment, warnings reported;
@@ -985,14 +985,18 @@ impl Engine {
     self.run.exit_error.is_some()
   }
 
-  /// Whether `outcome` ends the run; a fatal one is kept with [`fail`](Self::fail)
-  /// (a failed one was kept by the frame)
+  /// Whether `outcome` ends the run; a fatal or failed one's error is kept
+  /// with [`fail`](Self::fail), which logs it
   pub(crate) fn ends_run(&mut self, outcome: FrameOutcome) -> bool {
     match outcome {
       FrameOutcome::Presented | FrameOutcome::Skipped => false,
-      FrameOutcome::Quit | FrameOutcome::Failed => true,
+      FrameOutcome::Quit => true,
       FrameOutcome::Fatal(error) => {
         self.fail(error.into());
+        true
+      }
+      FrameOutcome::Failed(error) => {
+        self.fail(error);
         true
       }
     }
@@ -1099,7 +1103,7 @@ impl Engine {
       let started = std::time::Instant::now();
       let outcome = self.frame(Some(dt));
       // The requests read the resources a failed frame found missing
-      if !matches!(outcome, FrameOutcome::Failed) {
+      if !matches!(outcome, FrameOutcome::Failed(_)) {
         self.apply_headless_requests();
       }
       let reports = self.scripted.capture.poll_writes();

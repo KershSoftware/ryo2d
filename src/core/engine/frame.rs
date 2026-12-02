@@ -211,14 +211,15 @@ impl Engine {
 
   /// Run one stage of the frame, then check that the engine's resources are
   /// still in the world. A `Break` from `run` ends the frame at once, with
-  /// no check; a missing resource is a `Break` of its own
+  /// no check; a missing resource is a `Break` of its own, carrying its
+  /// error for whoever ends the run (`ends_run`) to keep
   fn stage<T>(
     &mut self,
     run: impl FnOnce(&mut Self) -> ControlFlow<FrameOutcome, T>,
   ) -> ControlFlow<FrameOutcome, T> {
     let value = run(self)?;
-    if !self.engine_resources_present() {
-      return ControlFlow::Break(FrameOutcome::Failed);
+    if let Some(name) = missing_engine_resource(&self.world) {
+      return ControlFlow::Break(FrameOutcome::Failed(EngineError::MissingResource(name)));
     }
     ControlFlow::Continue(value)
   }
@@ -256,6 +257,7 @@ impl Engine {
 
   /// Whether every one of the engine's own resources is in the world; the
   /// first one missing is kept with `fail` as `EngineError::MissingResource`
+  /// (`init_gpu`'s check, which has no frame to carry it)
   pub(super) fn engine_resources_present(&mut self) -> bool {
     match missing_engine_resource(&self.world) {
       None => true,

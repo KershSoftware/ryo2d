@@ -213,7 +213,7 @@ impl HeadlessEngine {
     }
     let outcome = self.engine.frame(Some(real));
     // The requests and releases read the resources a failed frame found missing
-    if !matches!(outcome, FrameOutcome::Failed) {
+    if !matches!(outcome, FrameOutcome::Failed(_)) {
       self.engine.apply_headless_requests();
       for key in self.pending_releases.drain(..) {
         self.engine.input_mut().queue(InputEvent::Key {
@@ -239,11 +239,15 @@ impl HeadlessEngine {
         self.quit = true;
         Ok(StepOutcome::Quit)
       }
-      FrameOutcome::Fatal(error) => Err(HeadlessError::Gpu(error)),
-      // The frame kept its reason with `fail`
-      FrameOutcome::Failed => {
-        self.engine.finish_run()?;
-        Ok(StepOutcome::Quit)
+      // A failed engine has ended, and the caller has its error: nothing
+      // is kept or logged
+      FrameOutcome::Fatal(error) => {
+        self.quit = true;
+        Err(HeadlessError::Gpu(error))
+      }
+      FrameOutcome::Failed(error) => {
+        self.quit = true;
+        Err(HeadlessError::Engine(error))
       }
     }
   }
@@ -1114,11 +1118,20 @@ mod tests {
   }
 
   #[test]
-  fn a_headless_step_reports_a_missing_engine_resource() {
+  fn a_headless_engine_that_failed_has_ended() {
+    use crate::core::ecs::ResMut;
+    use crate::core::schedule::Phase;
+
+    #[derive(crate::core::ecs::Resource, Default)]
+    struct Frames(u32);
+
+    let log = crate::core::testing::capture_log();
     let Some(mut engine) = HeadlessEngine::new_or_skip(
       EngineBuilder::new()
         .resolution(64, 64)
-        .start_scene(EmptyScene),
+        .start_scene(EmptyScene)
+        .insert_resource(Frames::default())
+        .add_systems(Phase::First, |mut frames: ResMut<Frames>| frames.0 += 1),
     ) else {
       return;
     };
@@ -1130,10 +1143,18 @@ mod tests {
       engine.step(),
       Err(HeadlessError::Engine(EngineError::MissingResource("Look")))
     ));
-    // The frame does not run again: the next step reports the same
-    assert!(matches!(
-      engine.step(),
-      Err(HeadlessError::Engine(EngineError::MissingResource("Look")))
-    ));
+    let frames = engine.world().resource::<Frames>().0;
+    // The engine has ended: no later step runs a frame
+    for _ in 0..2 {
+      assert!(matches!(engine.step(), Ok(StepOutcome::Quit)));
+    }
+    assert_eq!(engine.world().resource::<Frames>().0, frames);
+    // The caller has the error: the engine logged none
+    assert_eq!(
+      log.count(log::Level::Error),
+      0,
+      "{:#?}",
+      log.warnings_and_errors()
+    );
   }
 }
