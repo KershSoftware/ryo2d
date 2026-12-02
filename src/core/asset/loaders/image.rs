@@ -186,10 +186,9 @@ mod tests {
   use std::sync::Arc;
 
   use super::*;
-  use crate::core::asset::{
-    AssetServer, Assets, AssetsView, Handle, MemorySource, insert_registry,
-  };
+  use crate::core::asset::{AssetServer, Assets, AssetsView, Handle, MemorySource};
   use crate::core::ecs::kernel::World;
+  use crate::core::engine::insert_registry;
   use crate::core::graphics::atlas::{BORDER, extrude_border, mip_chain};
 
   /// `width`x`height` pixels, no two neighbours alike, some translucent

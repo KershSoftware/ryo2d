@@ -193,7 +193,7 @@ The surface's rules, as `src/core/AGENTS.md` (The public surface) states them; t
 
 In engine code:
 
-- Engine code that keeps something built from an asset keys it by `AssetId` (and the store's version), never by a `Handle`: only handles keep assets alive, so a cache holding one keeps what the game let go. A new engine asset type is registered with its loader in `insert_registry` (`asset/mod.rs`). How to add one: `src/core/asset/AGENTS.md`.
+- Engine code that keeps something built from an asset keys it by `AssetId` (and the store's version), never by a `Handle`: only handles keep assets alive, so a cache holding one keeps what the game let go. A new engine asset type is registered with its loader by its module's `register_assets`, which the engine's set-up (`insert_registry`, `engine/mod.rs`) calls from one list in a fixed order. How to add one: `src/core/asset/AGENTS.md`.
 - Rustdoc every public item; it is the API reference.
 - No `unwrap()` in library code; return `Result` with the module's error type (`error.rs` re-exports them).
 - **A game's values never panic or hang a public function.** Where a value has a nearest meaning, use it (a frame duration of zero becomes the shortest allowed); where it has none, make something that does nothing (an occluder with too few vertices casts no shadow, a generator given no room returns no points). Either way `warn_once!` naming the function and the value. A function that builds data from raw bytes returns a `Result` (`Image::from_rgba`). Only a mistake in a game's set-up that fails the first time the line runs, whatever the player does, may panic, and it says so under `# Panics`.

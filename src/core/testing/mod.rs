@@ -101,9 +101,10 @@ use std::time::Duration;
 
 use glam::Vec2;
 
-use crate::core::asset::{AssetServer, Assets, MemorySource, insert_registry};
+use crate::core::asset::{AssetServer, Assets, MemorySource};
 use crate::core::audio::{AudioEngine, audio_system};
 use crate::core::ecs::{Entity, World};
+use crate::core::engine::insert_registry;
 use crate::core::particles::ParticleEmitter;
 use crate::core::particles::ParticleStore;
 use crate::core::skeleton::{Part, Parts, Skeleton, SkeletonAttachment, SkeletonData};

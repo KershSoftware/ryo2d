@@ -40,9 +40,10 @@ mod tests {
 
   use super::*;
   use crate::core::asset::{
-    AssetEvent, AssetServer, Assets, AssetsView, LoadState, MemorySource, insert_registry, pump,
+    AssetEvent, AssetServer, Assets, AssetsView, LoadState, MemorySource, pump,
   };
   use crate::core::ecs::kernel::{Messages, World};
+  use crate::core::engine::insert_registry;
 
   const GLOW: &str =
     "fn sprite(in: SpriteIn, params: Params) -> vec4<f32> { return sample(in.uv) * 2.0; }";

@@ -126,3 +126,14 @@ pub(crate) fn register_messages(world: &mut crate::core::ecs::World) {
   register_message::<ParticleCollision>(world);
   register_message::<EmitterFinished>(world);
 }
+
+/// Register this module's asset types with their loaders in `world`, for the
+/// engine's one list (`engine::insert_registry`), which fixes their order.
+pub(crate) fn register_assets(
+  world: &mut crate::core::ecs::World,
+  server: &crate::core::asset::AssetServer,
+) {
+  use crate::core::asset::ParticleEffectLoader;
+  server.register_asset::<ParticleEffect>(world);
+  server.register_loader(ParticleEffectLoader);
+}

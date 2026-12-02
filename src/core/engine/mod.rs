@@ -54,7 +54,7 @@ use window::WindowState;
 use gilrs::Gilrs;
 use winit::event_loop::EventLoop;
 
-use crate::core::asset::{AssetServer, DiskSource, insert_registry};
+use crate::core::asset::{AssetServer, DiskSource};
 use crate::core::audio::{AudioEngine, VolumeKind, audio_system, default_mixer};
 use crate::core::capture::{AutoCaptureConfig, CaptureReport, CaptureState};
 use crate::core::cursor::CursorRequest;
@@ -433,6 +433,52 @@ pub(crate) fn init_world_resources(
   world.insert_resource(crate::core::console::Console::new());
   world.insert_resource(FallbackErrorHandler(handle_system_error));
   register_engine_messages(world);
+}
+
+/// Puts `server` in `world` as its asset registry, with the engine's own
+/// asset types registered with their loaders: each module's, in this order
+/// and no other. The engine's world, the test worlds and `UiHarness` all
+/// start this way, so every store exists before anything loads and a
+/// loader's `check` finds the stores it reads. `graphics` registers
+/// [`crate::core::graphics::Image`] with [`crate::core::asset::ImageLoader`];
+/// `ecs` [`crate::core::ecs::Shader`] with [`crate::core::asset::ShaderLoader`];
+/// `text` [`crate::core::text::Font`] with [`crate::core::asset::FontLoader`]
+/// and [`crate::core::text::BitmapFont`] with
+/// [`crate::core::asset::BitmapFontLoader`]; `ui` [`crate::core::ui::UiFile`]
+/// with [`crate::core::asset::UiFileLoader`] and [`crate::core::ui::Theme`]
+/// with [`crate::core::asset::ThemeLoader`]; `audio`
+/// [`crate::core::audio::AudioClip`] with
+/// [`crate::core::asset::AudioClipLoader`], [`crate::core::audio::Sound`] with
+/// [`crate::core::asset::SoundLoader`], [`crate::core::audio::Music`] with
+/// [`crate::core::asset::MusicLoader`] and [`crate::core::audio::Mixer`] with
+/// [`crate::core::asset::MixerLoader`]; `tilemap`
+/// [`crate::core::tilemap::TileMap`] with
+/// [`crate::core::tilemap::TiledMapLoader`], [`crate::core::tilemap::Tileset`]
+/// with [`crate::core::tilemap::TiledTilesetLoader`],
+/// [`crate::core::tilemap::TileWorld`] with
+/// [`crate::core::tilemap::TileWorldLoader`] and
+/// [`crate::core::tilemap::LdtkProject`] with
+/// [`crate::core::tilemap::LdtkLoader`]; `particles`
+/// [`crate::core::particles::ParticleEffect`] with
+/// [`crate::core::asset::ParticleEffectLoader`]; and `skeleton`
+/// [`crate::core::skeleton::SkeletonData`] with
+/// [`crate::core::asset::SkeletonLoader`]. This is the one place that fixes
+/// that order, and it matters: each store and its `AssetEvent` buffer are
+/// resources, so entities, and a type registered in another place shifts the
+/// id of every entity made after it. A new engine asset type goes in its
+/// module's `register_assets`; a new owner goes at the end of this list.
+/// A game's loaders are added after, so for an extension both take, the
+/// game's wins.
+pub(crate) fn insert_registry(world: &mut World, server: AssetServer) {
+  crate::core::graphics::register_assets(world, &server);
+  crate::core::ecs::register_assets(world, &server);
+  crate::core::text::register_assets(world, &server);
+  crate::core::ui::register_assets(world, &server);
+  crate::core::audio::register_assets(world, &server);
+  crate::core::tilemap::register_assets(world, &server);
+  crate::core::particles::register_assets(world, &server);
+  crate::core::skeleton::register_assets(world, &server);
+  world.insert_resource(server);
 }
 
 /// Register the engine's own message types: each module's, in this order and

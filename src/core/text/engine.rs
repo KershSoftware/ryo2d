@@ -1985,9 +1985,10 @@ mod tests {
   use super::*;
   use crate::core::asset::{
     AssetError, AssetPath, AssetServer, AssetSource, AssetsView, Handle, LoadState, MemorySource,
-    insert_registry, pump,
+    pump,
   };
   use crate::core::ecs::kernel::World;
+  use crate::core::engine::insert_registry;
   use crate::core::text::fonts::TestFonts;
   use crate::core::text::{
     BitmapFont, Font, FontRole, Fonts, TextSpan, fonts_follow_assets, insert_fonts,

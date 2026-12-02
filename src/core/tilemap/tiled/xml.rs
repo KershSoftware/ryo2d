@@ -607,10 +607,9 @@ mod tests {
 
   use glam::{IVec2, UVec2, Vec2};
 
-  use crate::core::asset::{
-    Asset, AssetServer, Assets, AssetsView, Handle, MemorySource, insert_registry,
-  };
+  use crate::core::asset::{Asset, AssetServer, Assets, AssetsView, Handle, MemorySource};
   use crate::core::ecs::kernel::World;
+  use crate::core::engine::insert_registry;
   use crate::core::physics::CellRect;
   use crate::core::tilemap::{
     GridShape, ImageLayer, LayerKind, MapGrid, StaggerAxis, StaggerIndex, Tile, TileFlip, TileGrid,

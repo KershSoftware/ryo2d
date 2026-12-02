@@ -313,10 +313,11 @@ mod tests {
   use kira::sound::{EndPosition, PlaybackPosition, Region};
 
   use crate::core::asset::{
-    AssetServer, Assets, AssetsView, AudioClipSettings, ClipMode, MemorySource, insert_registry,
+    AssetServer, Assets, AssetsView, AudioClipSettings, ClipMode, MemorySource,
   };
   use crate::core::audio::{AudioClip, Music, MusicData};
   use crate::core::ecs::kernel::World;
+  use crate::core::engine::insert_registry;
   use crate::core::testing::wav;
 
   const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/audio");

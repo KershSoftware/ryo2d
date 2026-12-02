@@ -234,9 +234,10 @@ mod tests {
   use super::*;
   use crate::core::asset::{
     Asset, AssetChanges, AssetError, AssetEvent, AssetLoader, AssetServer, AssetSource, Assets,
-    DiskSource, Handle, LoadContext, insert_registry, pump,
+    DiskSource, Handle, LoadContext, pump,
   };
   use crate::core::ecs::kernel::{MessageCursor, Messages, World};
+  use crate::core::engine::insert_registry;
   use crate::core::graphics::Image;
 
   #[derive(Debug)]

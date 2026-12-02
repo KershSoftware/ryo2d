@@ -52,3 +52,20 @@ pub(crate) use stream::{StreamInfo, open_probed};
 pub use system::audio_system;
 pub use view::{AudioView, PlayOptions, Playable};
 pub use voice::{Voice, VoicePick};
+
+/// Register this module's asset types with their loaders in `world`, for the
+/// engine's one list (`engine::insert_registry`), which fixes their order.
+pub(crate) fn register_assets(
+  world: &mut crate::core::ecs::World,
+  server: &crate::core::asset::AssetServer,
+) {
+  use crate::core::asset::{AudioClipLoader, MixerLoader, MusicLoader, SoundLoader};
+  server.register_asset::<AudioClip>(world);
+  server.register_loader(AudioClipLoader::default());
+  server.register_asset::<Sound>(world);
+  server.register_loader(SoundLoader);
+  server.register_asset::<Music>(world);
+  server.register_loader(MusicLoader);
+  server.register_asset::<Mixer>(world);
+  server.register_loader(MixerLoader);
+}

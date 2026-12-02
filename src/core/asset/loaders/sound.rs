@@ -327,10 +327,11 @@ mod tests {
 
   use crate::core::asset::{
     AssetPath, AssetServer, AssetSource, Assets, AssetsView, AudioClipSettings, ClipMode,
-    MemorySource, insert_registry, pump,
+    MemorySource, pump,
   };
   use crate::core::audio::{AudioClip, Falloff, LimitRule, Sound, Spatial, VoiceLimit};
   use crate::core::ecs::kernel::World;
+  use crate::core::engine::insert_registry;
 
   const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/audio");
 

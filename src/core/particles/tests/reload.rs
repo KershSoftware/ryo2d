@@ -2,10 +2,9 @@
 
 use std::time::{Duration, Instant};
 
-use crate::core::asset::{
-  AssetServer, Assets, AssetsView, Handle, MemorySource, insert_registry, pump,
-};
+use crate::core::asset::{AssetServer, Assets, AssetsView, Handle, MemorySource, pump};
 use crate::core::ecs::{Entity, Transform, World};
+use crate::core::engine::insert_registry;
 use crate::core::particles::ParticleEmitter;
 use crate::core::particles::effect::ParticleEffect;
 use crate::core::particles::testing::{

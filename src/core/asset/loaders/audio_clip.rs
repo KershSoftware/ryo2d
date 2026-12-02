@@ -476,7 +476,7 @@ mod tests {
     let files = MemorySource::new();
     files.insert("tone.wav", fixture("tone.wav"));
     let mut world = World::new();
-    crate::core::asset::insert_registry(&mut world, AssetServer::new(files));
+    crate::core::engine::insert_registry(&mut world, AssetServer::new(files));
     let handle = match AssetsView::new(&mut world).load_now::<AudioClip>("tone.wav") {
       Ok(handle) => handle,
       Err(error) => panic!("{}", error.report()),

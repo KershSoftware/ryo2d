@@ -107,6 +107,22 @@ pub(crate) fn register_messages(world: &mut crate::core::ecs::World) {
   register_message::<ChunkEvent>(world);
 }
 
+/// Register this module's asset types with their loaders in `world`, for the
+/// engine's one list (`engine::insert_registry`), which fixes their order.
+pub(crate) fn register_assets(
+  world: &mut crate::core::ecs::World,
+  server: &crate::core::asset::AssetServer,
+) {
+  server.register_asset::<TileMap>(world);
+  server.register_asset::<Tileset>(world);
+  server.register_loader(TiledMapLoader::default());
+  server.register_loader(TiledTilesetLoader::default());
+  server.register_asset::<TileWorld>(world);
+  server.register_loader(TileWorldLoader);
+  server.register_asset::<LdtkProject>(world);
+  server.register_loader(LdtkLoader);
+}
+
 /// The map systems that run each frame and step: collision kept in step
 /// with the tiles before the tile colliders rebuild (so an edit made in
 /// `update` collides in that step), occluders before transforms propagate

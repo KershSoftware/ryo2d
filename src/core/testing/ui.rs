@@ -7,10 +7,10 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use crate::core::asset::{
-  Asset, AssetError, AssetEvent, AssetServer, AssetSource, AssetsView, MemorySource,
-  insert_registry, pump,
+  Asset, AssetError, AssetEvent, AssetServer, AssetSource, AssetsView, MemorySource, pump,
 };
 use crate::core::ecs::kernel::{Entity, Message, Messages, Tick, World};
+use crate::core::engine::insert_registry;
 use crate::core::input::{Direction, GamepadButton, InputView};
 use crate::core::messages::{register_message, update_messages};
 use crate::core::render::UiSpace;

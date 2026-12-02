@@ -20,8 +20,9 @@ mod tests {
 
   use glam::{IVec2, UVec2, Vec2};
 
-  use crate::core::asset::{AssetServer, Assets, AssetsView, MemorySource, insert_registry, pump};
+  use crate::core::asset::{AssetServer, Assets, AssetsView, MemorySource, pump};
   use crate::core::ecs::kernel::World;
+  use crate::core::engine::insert_registry;
   use crate::core::graphics::Image;
   use crate::core::render::batch::{BlendMode, Filter};
   use crate::core::testing::{LogCapture, capture_log};

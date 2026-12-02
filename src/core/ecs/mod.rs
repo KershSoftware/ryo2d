@@ -59,6 +59,17 @@ pub(crate) fn entity_order(entity: &Entity) -> (u32, Entity) {
   (entity.index_u32(), *entity)
 }
 
+/// Register this module's asset types with their loaders in `world`, for the
+/// engine's one list (`engine::insert_registry`), which fixes their order.
+pub(crate) fn register_assets(
+  world: &mut crate::core::ecs::World,
+  server: &crate::core::asset::AssetServer,
+) {
+  use crate::core::asset::ShaderLoader;
+  server.register_asset::<Shader>(world);
+  server.register_loader(ShaderLoader);
+}
+
 #[cfg(test)]
 pub(crate) mod test_util {
   use super::{Component, Resource, World};

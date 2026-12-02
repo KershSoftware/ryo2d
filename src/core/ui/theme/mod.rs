@@ -1037,9 +1037,10 @@ mod tests {
 
     use super::super::{Theme, UiTheme, follow_now, use_followed};
     use crate::core::asset::{
-      AssetEvent, AssetServer, Assets, AssetsView, Handle, MemorySource, insert_registry, pump,
+      AssetEvent, AssetServer, Assets, AssetsView, Handle, MemorySource, pump,
     };
     use crate::core::ecs::kernel::{Messages, Mut, World};
+    use crate::core::engine::insert_registry;
     use crate::core::ui::Color;
 
     /// A registry over `files` and the UI theme, as a scene's world has them

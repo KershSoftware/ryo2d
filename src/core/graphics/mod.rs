@@ -60,6 +60,17 @@ pub use sprite_gpu::{BatchCollector, SpriteDraw, SpriteGpuRenderer, SpriteInstan
 pub(crate) use texture_registry::{TextureId, TextureRegistry, TextureSource};
 pub use tile::{CompositeTile, CompositeTileBuilder, TileDirection, TilePart};
 
+/// Register this module's asset types with their loaders in `world`, for the
+/// engine's one list (`engine::insert_registry`), which fixes their order.
+pub(crate) fn register_assets(
+  world: &mut crate::core::ecs::World,
+  server: &crate::core::asset::AssetServer,
+) {
+  use crate::core::asset::ImageLoader;
+  server.register_asset::<Image>(world);
+  server.register_loader(ImageLoader);
+}
+
 /// The GPU device and queue, shared by the renderers and the texture manager.
 #[derive(crate::core::ecs::Resource, Clone)]
 pub struct Gpu {

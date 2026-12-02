@@ -1233,7 +1233,8 @@ fn add_children(
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::core::asset::{AssetServer, MemorySource, insert_registry};
+  use crate::core::asset::{AssetServer, MemorySource};
+  use crate::core::engine::insert_registry;
   use crate::core::ui::file::reader::read;
   use crate::core::ui::nodes::{RowShape, fingerprint};
   use crate::prelude::*;

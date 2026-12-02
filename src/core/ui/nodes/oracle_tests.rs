@@ -1445,7 +1445,7 @@ fn a_reloaded_ui_file_looks_the_same_cached() {
     .frames(3);
   let run = oracle_with(
     |h| {
-      crate::core::asset::insert_registry(
+      crate::core::engine::insert_registry(
         h.world_mut(),
         crate::core::asset::AssetServer::new(crate::core::asset::DiskSource::new(dir.path())),
       );

@@ -2309,8 +2309,9 @@ mod tests {
   /// menu pops
   #[test]
   fn a_loop_that_lands_under_a_pause_menu_starts_held() {
-    use crate::core::asset::{AssetServer, AssetsView, MemorySource, insert_registry};
+    use crate::core::asset::{AssetServer, AssetsView, MemorySource};
     use crate::core::audio::{AudioEngine, AudioLogKind, Sound};
+    use crate::core::engine::insert_registry;
     use crate::core::testing::audio_step;
     use kira::sound::PlaybackState::{Paused, Resuming};
 

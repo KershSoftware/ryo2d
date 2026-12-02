@@ -524,10 +524,11 @@ mod tests {
   use std::time::{Duration, Instant};
 
   use crate::core::asset::{
-    AssetEvent, AssetServer, AssetSource, Assets, AssetsView, MemorySource, insert_registry, pump,
+    AssetEvent, AssetServer, AssetSource, Assets, AssetsView, MemorySource, pump,
   };
   use crate::core::ecs::kernel::World;
   use crate::core::ecs::{Ease, Messages, SpriteEffect, Vec2};
+  use crate::core::engine::insert_registry;
   use crate::core::graphics::Image;
   use crate::core::particles::{
     Burst, CollisionConfig, CollisionResponse, ColorRange, Curve, DrawOrder, EmitShape, Flipbook,

@@ -39,10 +39,10 @@ The renderer, naming the features it draws:
 
 Loaders and settings beside the platform, naming a feature's types:
 
-- `asset` -> `skeleton`: the loader of `SkeletonData` (`.skeleton.ron`) lives in `asset/loaders/` and builds the skeleton's types, and the asset types are registered in one list here. Stays while the loader lives in `asset/loaders/` rather than beside its type.
-- `asset` -> `particles`: the loader of `ParticleEffect` (`.particles.ron`) lives in `asset/loaders/` and builds the effect's types, and the asset types are registered in one list here. Stays while the loader lives in `asset/loaders/` rather than beside its type.
-- `asset` -> `text`: the loaders of `Font` and `BitmapFont` live in `asset/loaders/`, and the asset types are registered in one list here. Stays while the loaders live in `asset/loaders/` rather than beside their types.
-- `asset` -> `ui`: the loaders of `UiFile` and `Theme` live in `asset/loaders/`, and the asset types are registered in one list here. Stays while the loaders live in `asset/loaders/` rather than beside their types.
+- `asset` -> `skeleton`: the loader of `SkeletonData` (`.skeleton.ron`) lives in `asset/loaders/` and builds the skeleton's types. Stays while the loader lives in `asset/loaders/` rather than beside its type.
+- `asset` -> `particles`: the loader of `ParticleEffect` (`.particles.ron`) lives in `asset/loaders/` and builds the effect's types. Stays while the loader lives in `asset/loaders/` rather than beside its type.
+- `asset` -> `text`: the loaders of `Font` and `BitmapFont` live in `asset/loaders/`. Stays while the loaders live in `asset/loaders/` rather than beside their types.
+- `asset` -> `ui`: the loaders of `UiFile` and `Theme` live in `asset/loaders/`. Stays while the loaders live in `asset/loaders/` rather than beside their types.
 - `config` -> `diagnostics`: the project file's `[debug]` section is the debug overlays' own `DebugConfig`, read straight into it. Stays: the overlays own their switches and the project file holds them.
 - `config` -> `lighting`: the project file reads its shadow quality as the lighting's `ShadowQuality`. Stays: the setting's values are the lighting's.
 - `config` -> `particles`: the project file's particle budget defaults to the particles' `DEFAULT_PARTICLE_BUDGET`. Stays: the default is the particles' own.
@@ -53,7 +53,7 @@ Loaders and settings beside the platform, naming a feature's types:
 
 The drawable components that still live in `ecs`:
 
-- `ecs` -> `asset`: the drawable components and materials hold their images and shaders by `Handle` and `Assets`, and `Shader` is an `Asset`. Stays while the drawable components live in `ecs`.
+- `ecs` -> `asset`: the drawable components and materials hold their images and shaders by `Handle` and `Assets`, and `Shader` is an `Asset`, which `ecs` registers with its loader (`register_assets` names `AssetServer` and `ShaderLoader`). Stays while the drawable components live in `ecs`, which registers `Shader`.
 - `ecs` -> `graphics`: the drawable components name `Image`, `RenderTarget` and `TileDirection`, and the world's helpers find the `MainCamera`. Stays while the drawable components live in `ecs`.
 - `ecs` -> `render`: a drawable's `Renderable` names the renderer's `BlendMode` and `Filter`. Stays while the drawable components live in `ecs`.
 - `ecs` -> `shaders`: a `Shader` asset compiles and checks itself with the shaders' `custom` module (`CompiledShader`, `ShaderError`, `ShaderKind`). Stays while `Shader` lives in `ecs`.
@@ -64,7 +64,6 @@ What goes as types move to the module that owns them:
 
 - `error` -> `graphics`: `EngineError` has a variant for the GPU's `GpuError`. Until `EngineError` is the engine's and `error` keeps only `ErrorReport`.
 - `error` -> `config`: `EngineError` has a variant for the project file's `ProjectError`. Until `EngineError` is the engine's and `error` keeps only `ErrorReport`.
-- `asset` -> `tilemap`: the tile maps' four asset types and four loaders are registered in one list here (`insert_registry`). Until each module registers its own asset types and loaders.
 - `audio` -> `scene`: the audio registers what it clears when a scene ends with the scene's `SceneScope` and `register_scene_scope`. Until scene scopes are registered through a foundation module.
 - `particles` -> `scene`: the particles register what they clear when a scene ends with the scene's `SceneScope` and `register_scene_scope`. Until scene scopes are registered through a foundation module.
 - `skeleton` -> `scene`: skeletons register what they clear when a scene ends with the scene's `SceneScope` and `register_scene_scope`. Until scene scopes are registered through a foundation module.

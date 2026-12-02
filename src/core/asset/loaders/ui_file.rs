@@ -54,9 +54,10 @@ mod tests {
   use crate::core::asset::AssetEvent;
   use crate::core::asset::{
     AssetError, AssetLoader, AssetPath, AssetServer, AssetSource, Assets, AssetsView, CheckContext,
-    LoadState, MemorySource, insert_registry, pump,
+    LoadState, MemorySource, pump,
   };
   use crate::core::ecs::kernel::{MessageCursor, Messages, World};
+  use crate::core::engine::insert_registry;
   use crate::core::graphics::Image;
   use crate::core::ui::{UiFile, UiFileError};
 

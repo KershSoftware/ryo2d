@@ -1032,7 +1032,8 @@ impl Check<'_> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::core::asset::{MemorySource, insert_registry};
+  use crate::core::asset::MemorySource;
+  use crate::core::engine::insert_registry;
   use crate::core::ui::nodes::fingerprint;
   use crate::prelude::*;
 

@@ -54,10 +54,10 @@ mod tests {
   use std::time::{Duration, Instant};
 
   use crate::core::asset::{
-    AssetError, AssetPath, AssetServer, AssetSource, Assets, AssetsView, MemorySource,
-    insert_registry, pump,
+    AssetError, AssetPath, AssetServer, AssetSource, Assets, AssetsView, MemorySource, pump,
   };
   use crate::core::ecs::kernel::World;
+  use crate::core::engine::insert_registry;
   use crate::core::graphics::Image;
   use crate::core::types::Color;
   use crate::core::ui::Theme;

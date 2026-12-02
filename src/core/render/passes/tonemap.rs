@@ -372,8 +372,9 @@ mod tests {
 
   #[test]
   fn a_lut_warning_names_its_image_by_the_path_it_came_from() {
-    use crate::core::asset::{AssetsView, MemorySource, insert_registry};
+    use crate::core::asset::{AssetsView, MemorySource};
     use crate::core::ecs::World;
+    use crate::core::engine::insert_registry;
     let mut png = Vec::new();
     image::RgbaImage::new(3, 5)
       .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)

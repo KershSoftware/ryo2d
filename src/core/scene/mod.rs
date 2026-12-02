@@ -550,7 +550,7 @@ pub(crate) fn init_world_resources_for_tests(world: &mut crate::core::ecs::World
     1.0,
   ));
   spawn_main_camera(world, glam::Vec2::new(800.0, 600.0));
-  crate::core::asset::insert_registry(world, AssetServer::new(MemorySource::new()));
+  crate::core::engine::insert_registry(world, AssetServer::new(MemorySource::new()));
   world.insert_resource(EffectsManager::new());
   world.insert_resource(crate::core::render::Look::default());
   world.insert_resource(LightingSettings::default());

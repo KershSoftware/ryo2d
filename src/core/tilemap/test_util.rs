@@ -2,8 +2,9 @@
 
 use std::path::Path;
 
-use crate::core::asset::{AssetServer, AssetsView, Handle, MemorySource, insert_registry, pump};
+use crate::core::asset::{AssetServer, AssetsView, Handle, MemorySource, pump};
 use crate::core::ecs::{Entity, IntoScheduleConfigs, World};
+use crate::core::engine::insert_registry;
 use crate::core::physics::test_util::world as physics_world;
 use crate::core::schedule::{EngineSchedules, Phase};
 

@@ -47,10 +47,9 @@ impl AssetLoader for FontLoader {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::core::asset::{
-    AssetError, AssetServer, Assets, AssetsView, MemorySource, insert_registry,
-  };
+  use crate::core::asset::{AssetError, AssetServer, Assets, AssetsView, MemorySource};
   use crate::core::ecs::kernel::World;
+  use crate::core::engine::insert_registry;
   use crate::core::text::Font;
 
   const INTER: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");

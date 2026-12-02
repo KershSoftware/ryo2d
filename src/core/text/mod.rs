@@ -48,6 +48,19 @@ pub(crate) fn register_messages(world: &mut crate::core::ecs::World) {
   register_message::<TextRevealed>(world);
 }
 
+/// Register this module's asset types with their loaders in `world`, for the
+/// engine's one list (`engine::insert_registry`), which fixes their order.
+pub(crate) fn register_assets(
+  world: &mut crate::core::ecs::World,
+  server: &crate::core::asset::AssetServer,
+) {
+  use crate::core::asset::{BitmapFontLoader, FontLoader};
+  server.register_asset::<Font>(world);
+  server.register_loader(FontLoader);
+  server.register_asset::<BitmapFont>(world);
+  server.register_loader(BitmapFontLoader);
+}
+
 #[cfg(test)]
 mod guard {
   /// parley, swash and fdsm stay inside src/core/text/

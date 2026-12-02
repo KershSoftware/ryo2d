@@ -25,9 +25,10 @@ impl AssetLoader for MixerLoader {
 
 #[cfg(test)]
 mod tests {
-  use crate::core::asset::{AssetServer, AssetsView, MemorySource, insert_registry};
+  use crate::core::asset::{AssetServer, AssetsView, MemorySource};
   use crate::core::audio::{BusDef, DistortionKind, EffectDef, EqKind, FocusLoss, Mixer};
   use crate::core::ecs::kernel::World;
+  use crate::core::engine::insert_registry;
 
   const PATH: &str = "audio/test.mixer.ron";
 

@@ -1266,11 +1266,10 @@ impl SkeletonFile {
 mod tests {
   use std::sync::Arc;
 
-  use crate::core::asset::{
-    AssetServer, AssetSource, Assets, AssetsView, MemorySource, insert_registry,
-  };
+  use crate::core::asset::{AssetServer, AssetSource, Assets, AssetsView, MemorySource};
   use crate::core::ecs::kernel::World;
   use crate::core::ecs::{Affine2, Vec2};
+  use crate::core::engine::insert_registry;
   use crate::core::graphics::Image;
   use crate::core::skeleton::{
     BoneId, BoneInherit, BoneSetup, BoundingBoxAttachment, IkBend, IkSetup, IkValues,
