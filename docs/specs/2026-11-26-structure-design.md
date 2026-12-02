@@ -153,3 +153,53 @@ Settled on 2026-11-30 against main 96bd6096, after part 1 landed. The calls are 
 - **A subsystem registers one scene scope** (a `SceneScope` of four functions: enter, leave, hold, release) in a `SceneScopes` resource; audio, particles, skeletons and the console's commands each register theirs, and the manager no longer names them. Entering and leaving a scene's scopes allocates nothing, since it happens for every scene callback.
 - **The order of a builder's systems against a scene's inside the `Game` sets is today's order, made explicit**: the plan finds it with a test and pins it.
 - **A missing engine resource** is found by one check at the start of a frame and ends the run with `EngineError::MissingResource`, naming it. A scene that removes one and reads it through the context in the same callback still panics there.
+
+## Part 2, second half: details settled at planning
+
+Settled on 2026-12-01 against main 9534769f, after the first half landed. The calls are mine. Three decisions of the first half changed while it was built, and the code and the module notes are their record: `EngineBuilder::ui_scale` takes the scale itself; inside the `Game` sets a scene's systems run before the builder's in both phases; and the engine checks for its own resources after each stage of the frame, not once a frame.
+
+This half is goal 5: `Engine`'s own shape, which no game sees. It is a rearrangement. One behaviour changes, and it is named below.
+
+### The parts
+
+`Engine` has 106 fields today. It keeps four that every part reads (`config`, `debug`, `world`, `schedules`), and the rest move into parts, each a plain struct the engine owns:
+
+- **`gpu: Option<GpuState>`**: the renderer, the sprite renderer, the batch, the UI renderer and the lighting renderer, made together when the GPU is ready. It is `None` before that and never half there.
+- **`draw: DrawState`**: what drawing a frame keeps between frames (the drawers, the draw list, camera and light scratch, the asset-sync cursors).
+- **`ui: UiPassState`**: the UI pass's state, and the text engine, the UI commands, the UI space and the prompts that the draw reads after it.
+- **`window: WindowState`**, **`cursor: CursorState`**, **`dev_windows: DevWindows`** (only in a native build with the developer tools).
+- **`diagnostics: Diagnostics`**: timings, statistics, the overlay mode, the slow-frame hold.
+- **`pads: Pads`**, **`scripted: ScriptedRun`** (frame capture, the input script, the offscreen run), **`player_settings: PlayerSettingsState`** (what was last applied, a vsync change waiting for the window, the stores), **`run: RunState`** (the run's failure, its log, the game's name).
+
+Rules:
+
+- **A part is not a resource.** A resource is an entity in bevy_ecs 0.20, so one more of them shifts every later entity's id and the order a fresh query sees (the UI notes' rule 6; the first half's one changed frame came from exactly this). No resource, entity or archetype is added, removed or reordered by this work, and the demo tour is compared with main's byte for byte.
+- **A field several parts read stays on `Engine`**; a field one concern owns moves into that concern's part. `debug` stays where the first half put it.
+- **Borrow the part, do not take it.** The GPU state is borrowed for the draw; the five `take()`s and their put-back go, and with them the case where one missing renderer would drop the other four for good.
+- **A stage is a function over the parts it needs**, never over the whole engine, so two parts can be borrowed at once. Where a borrow is held across other parts, fields are reached by path (`&mut self.ui.commands` beside `&mut self.world`), as they are today.
+- **Code moves; it does not run at another time.** The order of statements in the engine's set-up, in the frame, in the UI pass and in the draw is kept, and so is where each timer starts and stops: the benches read those timers.
+
+### Drawing a frame
+
+`draw_frame` (661 lines) becomes a short function that names its stages in order: sync the GPU's copies of assets, let the scenes render, collect lights, plan the cameras, collect the world (particles, parallax, tiles, entities, world text), collect shadows, lines and debug shapes, build the UI, prepare the batches, finish the UI's frame, record statistics, render the pipeline, present. Each stage is a private function over `GpuState`, `DrawState`, the UI's parts and the world. What crosses from stage to stage is passed as values. Nothing a frame does allocates that did not before.
+
+### The frame
+
+- **One runner follows each stage with the resource check.** `frame_in_scope` stays the one place that states the frame's order; each stage runs through one function that checks for the engine's resources after it, so a stage added later cannot be without the check. A test per stage shows the next stage does not run.
+- **A failed frame carries its error**, as a fatal GPU error does: `FrameOutcome::Failed(EngineError)`. The frame no longer keeps or logs it; whoever ends the run does, once.
+- **The one behaviour change: a headless engine that failed has ended.** The step that fails returns the error, for a missing resource and a fatal GPU error alike, and every later step answers that the run has quit, as after a failed set-up. Today the three differ: a missing resource is checked and logged again on every later step, and a fatal GPU error is never kept at all. With it, the failure is logged when the run ends and not inside the frame, so a headless step logs nothing (its caller has the error) and an offscreen run logs it after that frame's capture report.
+
+### Files
+
+- `EngineBuilder` and the build's resolution (the resolved build, the settings file's read, the launch overrides) move to `engine/builder.rs`; `EngineConfig` to `engine/config.rs`, where its two first-window fields become `initial_window_size` and `initial_display_mode` so they do not read like the game's defaults in `settings`.
+- The UI pass's functions and `UiPassState` move to `engine/ui_pass.rs`. Each part with behaviour sits with it: `GpuState` in `engine/gpu.rs`, `DrawState` with the draw, `WindowState`, `CursorState` and `DevWindows` with the window's code.
+- Test modules stay where they are (part 4 moves them), and so do the files' names.
+
+### Speed
+
+The rearrangement must hold the frame's speed. Before the final review the benches that go through the frame (`foundation`, `text`, `ui_render`, `lighting`, `lines`, `particles`, `skeleton`, `tilemap`, `assets`, `dev_tools`, `saves`) are run on main and on the branch from binaries built once each, alternating, three times, on a quiet machine, and the medians compared; every guard in the benches must still be met. The allocation guards and the end-to-end suite pass unchanged throughout.
+
+### Left for later
+
+- The window loop, the offscreen run and the headless engine repeat the same after-frame, request, GPU-start and exit code; `Engine::new` is 326 lines and `draw_ui` 213. Each is a clean-up of its own.
+- What is public in `Engine`, `EngineConfig` and `ResolvedSettings` is part 3's question.
