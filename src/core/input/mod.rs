@@ -24,7 +24,7 @@ mod text;
 use devices::DeadzoneLayers;
 pub(crate) use devices::sanitise_deadzone;
 pub use devices::{
-  DEFAULT_STICK_DEADZONE, DEFAULT_TRIGGER_DEADZONE, GamepadButton, MAX_DEADZONE, Stick, Trigger,
+  DEFAULT_STICK_DEADZONE, DEFAULT_TRIGGER_DEADZONE, GamepadButton, MAX_DEADZONE, PadTrigger, Stick,
 };
 use oneshot::{InputBlock, OneShots, one_shot_in};
 use pads::Group;
@@ -139,7 +139,7 @@ pub enum InputEvent {
   /// A trigger's value (0..1) on virtual pad `pad`
   VirtualPadTrigger {
     pad: u8,
-    trigger: Trigger,
+    trigger: PadTrigger,
     value: f32,
   },
   /// Connect virtual pad `pad` (it keeps its `PadId` across a disconnect)
@@ -232,7 +232,7 @@ pub struct Input {
   /// Pad buttons and stick directions consumed this frame, on every pad
   consumed_gamepad: HashSet<GamepadButton>,
   consumed_stick_dirs: HashSet<StickDirection>,
-  consumed_pulls: HashSet<Trigger>,
+  consumed_pulls: HashSet<PadTrigger>,
   /// The game's and the player's deadzones (the pads keep the ones in use)
   deadzones: DeadzoneLayers,
 
@@ -543,7 +543,7 @@ impl Input {
 #[derive(Debug, Clone, Copy)]
 enum AxisHalf {
   Stick(StickDirection),
-  Trigger(Trigger),
+  Trigger(PadTrigger),
 }
 
 /// This frame's input as the UI pass sees it: every set filtered through the

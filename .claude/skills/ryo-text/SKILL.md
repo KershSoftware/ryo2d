@@ -2,7 +2,7 @@
 name: ryo-text
 description: "Text: fonts, styles, rich text and markup, inline icons, typewriter reveal and glyph effects, world text (Text2d) and the damage-number recipe."
 metadata:
-  version: 1.5.0
+  version: 1.6.0
 ---
 
 # Ryo2D Text Specialist
@@ -173,15 +173,15 @@ let options = TextLayoutOptions::default()
 let rich = RichText::new("Press ")
   .icon_named("jump")                                            // from TextIcons
   .plain(" to ")
-  .span("jump", Span::bold().with_color(Color::YELLOW))
+  .span("jump", TextSpan::bold().with_color(Color::YELLOW))
   .plain(".")
   .pause(0.5);                                                   // the typewriter holds here
 
 let parsed = RichText::markup("Deal [b][color=#f44]20[/color][/b] damage[pause=0.4]!");
 ```
 
-- Builders: `new`, `plain(&str)`, `span(&str, Span)`, `icon(Handle<Image>)`, `icon_sized(Handle<Image>, Vec2)`, `icon_named(name)`, `pause(seconds)`, `prompt(action)`, `markup(&str)`; read with `as_str()` (characters only) and `is_empty()`.
-- `Span` overrides (all optional, unset keeps the base style): `color`, `size`, `font`, `weight`, `italic`, `outline`, `effect`. Constructors `Span::color(c)`, `size(s)`, `font(TextFont)`, `bold()`, `italic()`, `outline(width, color)`, `effect(name)`; chain with `with_color`, `with_size`, `with_font`, `with_weight`, `with_italic`, `with_outline`, `with_effect`.
+- Builders: `new`, `plain(&str)`, `span(&str, TextSpan)`, `icon(Handle<Image>)`, `icon_sized(Handle<Image>, Vec2)`, `icon_named(name)`, `pause(seconds)`, `prompt(action)`, `markup(&str)`; read with `as_str()` (characters only) and `is_empty()`.
+- `TextSpan` overrides (all optional, unset keeps the base style): `color`, `size`, `font`, `weight`, `italic`, `outline`, `effect`. Constructors `TextSpan::color(c)`, `size(s)`, `font(TextFont)`, `bold()`, `italic()`, `outline(width, color)`, `effect(name)`; chain with `with_color`, `with_size`, `with_font`, `with_weight`, `with_italic`, `with_outline`, `with_effect`.
 - Spans never overlap (`RichText` appends); a text uses a span's size and pixel face with the same snapping as a style.
 
 ### Markup tags
@@ -240,7 +240,7 @@ icons.remove("coin");
 
 ## 6. Effects
 
-Per-glyph effects animate characters without laying the text out again. Name one in markup (`[wave]..[/wave]`) or a `Span::effect`.
+Per-glyph effects animate characters without laying the text out again. Name one in markup (`[wave]..[/wave]`) or a `TextSpan::effect`.
 
 | Built in | Tag | Defaults |
 |----------|-----|----------|

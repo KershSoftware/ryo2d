@@ -180,16 +180,16 @@ impl Stick {
 
 /// A gamepad's analogue trigger
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Trigger {
+pub enum PadTrigger {
   Left,
   Right,
 }
 
-impl Trigger {
+impl PadTrigger {
   pub(super) fn index(self) -> usize {
     match self {
-      Trigger::Left => 0,
-      Trigger::Right => 1,
+      PadTrigger::Left => 0,
+      PadTrigger::Right => 1,
     }
   }
 }
@@ -325,7 +325,7 @@ impl Input {
 
   /// A trigger of the group's pad whose trigger was last pulled past half
   /// (else its primary pad)
-  pub(super) fn trigger_in(&self, group: Group, trigger: Trigger) -> f32 {
+  pub(super) fn trigger_in(&self, group: Group, trigger: PadTrigger) -> f32 {
     if self.keys_blocked() {
       return 0.0;
     }
@@ -339,7 +339,7 @@ impl Input {
     self.stick_in(PLAYER_ZERO, stick, raw)
   }
 
-  fn trigger_of(&self, trigger: Trigger) -> f32 {
+  fn trigger_of(&self, trigger: PadTrigger) -> f32 {
     self.trigger_in(PLAYER_ZERO, trigger)
   }
 
@@ -385,12 +385,12 @@ impl Input {
   /// The left trigger (0.0 to 1.0), from player 0's pad whose trigger was
   /// last pulled past half (else its primary pad).
   pub fn left_trigger(&self) -> f32 {
-    self.trigger_of(Trigger::Left)
+    self.trigger_of(PadTrigger::Left)
   }
 
   /// The right trigger (0.0 to 1.0), from the same pad as `left_trigger`.
   pub fn right_trigger(&self) -> f32 {
-    self.trigger_of(Trigger::Right)
+    self.trigger_of(PadTrigger::Right)
   }
 
   /// Sets the game's stick deadzone (radial, rescaled from its edge; 0 to
@@ -429,7 +429,7 @@ impl Input {
     self.pads.set_deadzones(self.deadzones.resolve());
   }
 
-  pub(super) fn trigger_pull_down_in(&self, group: Group, trigger: Trigger) -> bool {
+  pub(super) fn trigger_pull_down_in(&self, group: Group, trigger: PadTrigger) -> bool {
     !self.keys_blocked()
       && !self.consumed_pulls.contains(&trigger)
       && self.pads.combined(group).pulls.down.contains(&trigger)
@@ -439,7 +439,7 @@ impl Input {
     &self,
     view: OneShots,
     group: Group,
-    trigger: Trigger,
+    trigger: PadTrigger,
   ) -> bool {
     if self.keys_blocked() || self.consumed_pulls.contains(&trigger) {
       return false;
@@ -448,7 +448,7 @@ impl Input {
     one_shot_in(view, &pulls.pressed, &pulls.pressed_fixed, &trigger)
   }
 
-  pub(super) fn trigger_pull_released_in(&self, group: Group, trigger: Trigger) -> bool {
+  pub(super) fn trigger_pull_released_in(&self, group: Group, trigger: PadTrigger) -> bool {
     let pulls = &self.pads.combined(group).pulls;
     pulls.released_in(self.oneshots(), &trigger)
   }
@@ -695,7 +695,7 @@ mod tests {
     };
     let trigger = |value| InputEvent::VirtualPadTrigger {
       pad: 0,
-      trigger: Trigger::Right,
+      trigger: PadTrigger::Right,
       value,
     };
     // A held stick at 0.6 reads 0.53: down. A deadzone of 0.5 reads it 0.2

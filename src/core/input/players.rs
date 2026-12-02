@@ -173,7 +173,7 @@ impl<'a> PlayerInput<'a> {
   }
 
   /// A trigger of this player's pads, 0 to 1
-  pub fn trigger(&self, trigger: Trigger) -> f32 {
+  pub fn trigger(&self, trigger: PadTrigger) -> f32 {
     self
       .group()
       .map_or(0.0, |group| self.input.trigger_in(group, trigger))

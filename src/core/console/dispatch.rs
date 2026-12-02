@@ -10,7 +10,7 @@
 
 use super::Console;
 use super::colors;
-use super::command::{Command, split};
+use super::command::{ConsoleCommand, split};
 use super::registry::{ConsoleCommands, EngineHooks, ErasedSceneHandler, Handler};
 use crate::core::ecs::World;
 use crate::core::engine::SceneHost;
@@ -41,7 +41,7 @@ pub(crate) fn run_line(world: &mut World, hooks: &mut EngineHooks<'_>, line: &st
     return;
   };
 
-  let mut cmd = Command::new(&spec.name, &words[1..], spec.usage.as_deref());
+  let mut cmd = ConsoleCommand::new(&spec.name, &words[1..], spec.usage.as_deref());
   let mut from_below = false;
   let result = match handler {
     Handler::Builtin(call) => call(world, hooks, &mut cmd),
@@ -114,7 +114,7 @@ fn run_scene(
   world: &mut World,
   scope: u64,
   call: &ErasedSceneHandler,
-  cmd: &mut Command<'_>,
+  cmd: &mut ConsoleCommand<'_>,
 ) -> Ran {
   let Some(mut host) = world.remove_non_send::<SceneHost>() else {
     return Ran::NoStack;

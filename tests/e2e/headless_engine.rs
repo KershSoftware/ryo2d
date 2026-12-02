@@ -726,16 +726,16 @@ fn headless_input_addresses_pads_by_number() {
   engine.connect_pad_n(0);
   engine.press_pad_n(1, GamepadButton::South);
   engine.set_stick_n(2, Stick::Right, 1.0, 0.0);
-  engine.set_trigger_n(1, Trigger::Left, 0.6);
+  engine.set_trigger_n(1, PadTrigger::Left, 0.6);
   engine.step().unwrap();
   let input = engine.world().resource::<Input>();
   let pads: Vec<PadId> = input.pads().collect();
   assert_eq!(pads.len(), 3);
   let one = input.pad(pads[1]).expect("pad 1");
   assert!(one.button_down(GamepadButton::South));
-  assert_eq!(one.trigger_raw(Trigger::Left), 0.6);
+  assert_eq!(one.trigger_raw(PadTrigger::Left), 0.6);
   // After the trigger's 0.05 deadzone
-  assert!((one.trigger(Trigger::Left) - 0.55 / 0.95).abs() < 1e-6);
+  assert!((one.trigger(PadTrigger::Left) - 0.55 / 0.95).abs() < 1e-6);
   assert!(input.pad(pads[2]).expect("pad 2").stick(Stick::Right).x > 0.99);
   assert!(
     !input

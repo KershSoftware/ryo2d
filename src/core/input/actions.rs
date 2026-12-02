@@ -11,7 +11,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use super::action_state::{ActionState, closest};
-use super::{GamepadButton, Stick, Trigger};
+use super::{GamepadButton, PadTrigger, Stick};
 
 macro_rules! key_table {
   ($($key:ident),* $(,)?) => {
@@ -328,10 +328,10 @@ impl PadAxis {
   }
 
   /// The trigger it is; none for a stick axis
-  pub(crate) fn trigger(self) -> Option<Trigger> {
+  pub(crate) fn trigger(self) -> Option<PadTrigger> {
     match self {
-      PadAxis::LeftTrigger => Some(Trigger::Left),
-      PadAxis::RightTrigger => Some(Trigger::Right),
+      PadAxis::LeftTrigger => Some(PadTrigger::Left),
+      PadAxis::RightTrigger => Some(PadTrigger::Right),
       _ => None,
     }
   }

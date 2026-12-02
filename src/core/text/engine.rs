@@ -1990,7 +1990,7 @@ mod tests {
   use crate::core::ecs::kernel::World;
   use crate::core::text::fonts::TestFonts;
   use crate::core::text::{
-    BitmapFont, Font, FontRole, Fonts, Span, fonts_follow_assets, insert_fonts,
+    BitmapFont, Font, FontRole, Fonts, TextSpan, fonts_follow_assets, insert_fonts,
   };
   use crate::core::ui::Color;
 
@@ -2381,7 +2381,7 @@ mod tests {
   fn spans_set_colour_and_size_per_run() {
     let (mut engine, _) = engine();
     let red = Color::rgb(255, 0, 0);
-    let text = RichText::new("ab").span("cd", Span::color(red).with_size(28.0));
+    let text = RichText::new("ab").span("cd", TextSpan::color(red).with_size(28.0));
     let laid = layout(&mut engine, text, &TextStyle::default());
     assert_eq!(laid.glyphs.len(), 4);
     let styles: Vec<Color> = laid
@@ -2642,7 +2642,7 @@ mod tests {
     let (mut engine, _) = engine();
     let laid = layout(
       &mut engine,
-      RichText::new("a").span("b", Span::bold()),
+      RichText::new("a").span("b", TextSpan::bold()),
       &TextStyle::default(),
     );
     assert!(laid.glyphs.iter().all(|g| g.coords == 0));
@@ -2793,7 +2793,7 @@ mod tests {
       &TextStyle::default().font(TextFont::Face(handle.clone())),
     );
     assert!(laid.glyphs.iter().all(|g| g.font == bold));
-    let span = RichText::new("a").span("b", Span::font(TextFont::Face(handle)));
+    let span = RichText::new("a").span("b", TextSpan::font(TextFont::Face(handle)));
     let laid = layout(&mut engine, span, &TextStyle::default());
     assert_ne!(laid.glyphs[0].font, bold);
     assert_eq!(laid.glyphs[1].font, bold);
@@ -3073,7 +3073,7 @@ mod tests {
       text: "h\u{e9}llo".into(),
       spans: vec![SpanMark {
         range: 0..2,
-        span: Span::color(Color::BLACK),
+        span: TextSpan::color(Color::BLACK),
       }],
       icons: vec![IconMark {
         at: 2,
@@ -3330,11 +3330,11 @@ mod tests {
   fn pixel_spans_snap_too() {
     let (mut engine, _) = engine();
     // A sized span in pixel text
-    let text = RichText::new("ab").span("cd", Span::size(12.0));
+    let text = RichText::new("ab").span("cd", TextSpan::size(12.0));
     let laid = layout(&mut engine, text, &pixel_style(32.0));
     assert_eq!(sizes(&laid), vec![32.0, 32.0, 16.0, 16.0]);
     // A pixel span in outline text
-    let text = RichText::new("ab").span("cd", Span::font(TextFont::Role(FontRole::Pixel)));
+    let text = RichText::new("ab").span("cd", TextSpan::font(TextFont::Role(FontRole::Pixel)));
     let laid = layout(&mut engine, text, &TextStyle::default().size(10.0));
     assert_eq!(sizes(&laid), vec![10.0, 10.0, 16.0, 16.0]);
   }

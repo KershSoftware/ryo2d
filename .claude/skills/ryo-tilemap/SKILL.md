@@ -2,7 +2,7 @@
 name: ryo-tilemap
 description: "Tile maps - the workflow from Tiled (.tmx, .tmj) or LDtk (.ldtk) through assets/ to a MapRoot entity, layers and the reserved layer properties (collides, occludes, self_shadow, y_sort, lit, filter, floor), storeys (MapFloors) and the entities on them (Floor, drawn lifted), stairs and ramps that characters climb between storeys (Climber, FloorChanged), tilesets and typed tile data, objects and class tiles as entities, MapEvent, reading and editing tiles with ctx.maps() and Wang terrain, collision from tile shapes and IntGrids, tile shadows, y-sorting and parallax, worlds of levels, maps built in code and by procgen, endless worlds streamed from a generator (MapStream, StreamAnchor, ChunkEvent, SavedChunks, ChunkOwned), hot reload, the web, performance and testing."
 metadata:
-  version: 1.13.0
+  version: 1.14.0
 ---
 
 # Ryo2D Tile Maps
@@ -503,7 +503,7 @@ if let Some(paths) = &mut self.paths {
 
 - **Paths across storeys:** `ctx.maps().floor_navigation(map, window)` is a `FloorNavigation`: each storey's grid (`navigation` of its bottom tile layer, its first enabled one) over `window` of the ground floor's cells, joined at every cell of the map's runs of stairs (section 10, Stairs) by a `StairLink { cell, lower, upper }`, crossed for a thousandth of a step: next to nothing, since it is the same ground, but enough that of paths otherwise as cheap the search takes the one changing storey least, so a path crosses a run of stairs once (a link step pays no cell's cost, so give a stair cell the same cost on both storeys' grids, or a path steps onto it on the cheaper one and crosses there). `Pathfinder::find_floor_path(&floors, from, from_floor, to, to_floor)` or `find_floor_path_grid(&floors, (floor, cell), (floor, cell))` searches it with the same A* as one grid, its node budget for the whole search, in one call: a search across storeys is not time-sliced (there is no `start_pathfinding` for it). `find_floor_path`'s points are in ground space, each read through its storey's grid: where a character on that storey stands (its `Transform`), not where it draws; a point clicked on a storey's art is a storey's height off, so a click goes through `floor_cell_at_world` (section 6) into `find_floor_path_grid`. Each `PathNode` carries its `floor`, which changes between two nodes at a stair cell, one on each storey: a character following the path changes floor where the stairs do (a `Climber` does it by itself as it crosses the run; anything else sets its `Floor` as it reaches the node). Smoothing works within each storey's run of nodes and keeps the two nodes at the stairs. It brings the map's collision and its stairs up to its tiles first, as `navigation` does. A storey whose bottom tile layer stands elsewhere than the ground floor's (another grid, or another place in ground space) is left out, warned once a map; a map without storeys gives its ground floor's grid alone; `None` until the map lands, or with no tile layer on the ground floor. Like `navigation` it is a copy: take it again after edits, and for the game's own obstacles or costs clone its `grids()`, change them, and make it again with `FloorNavigation::new(grids, floors.links().to_vec())`.
 
-<!-- self: town: Entity, hero: Entity, route: Option<Path> -->
+<!-- self: town: Entity, hero: Entity, route: Option<NavPath> -->
 ```rust
 // On a click, the way from where the hero stands, on the storey it is on,
 // to the cell drawn under the pointer, on whichever storey that is

@@ -1,7 +1,7 @@
 //! What `ctx.console()` gives a scene: its commands, and the console's
 //! output.
 
-use super::command::{Command, CommandSpec};
+use super::command::{CommandSpec, ConsoleCommand};
 use crate::core::ecs::World;
 use crate::core::scene::{Scene, SceneContext};
 use crate::core::ui::Color;
@@ -69,7 +69,7 @@ impl ConsoleScope<'_> {
   pub fn command<S: Scene>(
     &mut self,
     spec: impl Into<CommandSpec>,
-    handler: impl Fn(&mut S, &mut SceneContext<'_>, &mut Command<'_>) -> Result<(), String>
+    handler: impl Fn(&mut S, &mut SceneContext<'_>, &mut ConsoleCommand<'_>) -> Result<(), String>
     + Send
     + Sync
     + 'static,
@@ -114,7 +114,7 @@ impl ConsoleScope<'_> {
   }
 
   /// Print a line to the console, at once. From inside a command's handler
-  /// it lands before the lines the handler prints through its `Command`,
+  /// it lands before the lines the handler prints through its `ConsoleCommand`,
   /// which go to the console when the handler returns.
   pub fn print(&mut self, text: impl Into<String>) {
     #[cfg(dev_tools)]

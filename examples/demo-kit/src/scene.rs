@@ -241,7 +241,7 @@ impl Scene for PageScene {
 pub fn page_command<P: DemoPage>(
   ctx: &mut SceneContext,
   spec: impl Into<CommandSpec>,
-  handler: impl Fn(&mut P, &mut SceneContext<'_>, &mut Command<'_>) -> Result<(), String>
+  handler: impl Fn(&mut P, &mut SceneContext<'_>, &mut ConsoleCommand<'_>) -> Result<(), String>
   + Send
   + Sync
   + 'static,

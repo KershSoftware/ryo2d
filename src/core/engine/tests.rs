@@ -2534,7 +2534,7 @@ mod console {
   use std::time::Duration;
 
   use super::*;
-  use crate::core::console::{Command, CommandSpec, Console, ConsoleCommands, colors};
+  use crate::core::console::{CommandSpec, Console, ConsoleCommand, ConsoleCommands, colors};
   use crate::core::ecs::Entity;
   use crate::core::graphics::{Image, WgpuRenderer};
   use crate::core::particles::{ParticleEffect, ParticleEmitter};
@@ -2620,7 +2620,7 @@ mod console {
   fn a_handler_s_error_prints_in_red() {
     let Some(mut e) = engine(
       EngineBuilder::new()
-        .console_command(("game:fail", "Fail"), |_, cmd: &mut Command<'_>| {
+        .console_command(("game:fail", "Fail"), |_, cmd: &mut ConsoleCommand<'_>| {
           cmd.print("before");
           Err("it broke".to_string())
         })

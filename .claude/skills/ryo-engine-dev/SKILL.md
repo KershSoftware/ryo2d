@@ -156,7 +156,7 @@ Engine::frame
 | `saves/` | Game saves: `SavesView` / `Saves`, the save service and its writer thread, the checksummed save file, `SaveVersions`, the crash-safe replace and recover, the folder, browser (IndexedDB) and memory stores; `src/core/saves/AGENTS.md` |
 | `settings/` | The player's settings: `Settings` and its game sections, `system.json` (format 3, older formats converted), the debounced `SettingsWriter`; `src/core/settings/AGENTS.md` |
 | `diagnostics/` | The runtime `DebugConfig`, frame timings (`FrameCost`) and the F1 overlays' drawing; `src/core/diagnostics/AGENTS.md` |
-| `console/` | Developer console and commands (a dev tool but `Command`, `CommandSpec` and `ConsoleScope`); `src/core/console/AGENTS.md` |
+| `console/` | Developer console and commands (a dev tool but `ConsoleCommand`, `CommandSpec` and `ConsoleScope`); `src/core/console/AGENTS.md` |
 | `capture/` | Frame capture to PNG (`RYO_CAPTURE_*`) |
 | `testing/` | `HeadlessEngine` (pad, wheel, trackpad and UI-focus helpers, its in-memory saves), `UiHarness` (UI frames without a GPU), `shared_gpu`, `MemorySaves` |
 | `network/` | Client/server, replication, RPC (`ryo-network`); the `network` feature, native only |
@@ -233,7 +233,7 @@ See `ryo-ecs-internals` and `src/core/systems/AGENTS.md`. In short: derive `Comp
 
 The developer tools (the console, the dev windows, the debug keys and overlays, the log's ring) are in a build only under the cfg `dev_tools`, which `src/build.rs` sets when debug assertions are on or the `dev-tools` feature is (`ryo2d build --dev-tools`; the `profiler` feature brings it too). `ryo2d::DEV_TOOLS` reads it. A game built with plain `ryo2d build` holds none of their code or strings.
 
-- Gate a tool with `#[cfg(dev_tools)]` on items and fields, never `if cfg!(..)` around live code. Where both builds call into a tool, write a pair of small `cfg`ed functions (`Engine::console_rect`, `console_cursor`). Game-facing calls (`ctx.console()`, `Command`, `CommandSpec`, the builder's console calls, the log macros) exist in both builds and do nothing without the tools.
+- Gate a tool with `#[cfg(dev_tools)]` on items and fields, never `if cfg!(..)` around live code. Where both builds call into a tool, write a pair of small `cfg`ed functions (`Engine::console_rect`, `console_cursor`). Game-facing calls (`ctx.console()`, `ConsoleCommand`, `CommandSpec`, the builder's console calls, the log macros) exist in both builds and do nothing without the tools.
 - `[debug]` switches resolve off in a build without the tools, whatever the project or the builder set (`DebugConfig::switch_tools_off`; `src/core/config/AGENTS.md`).
 - The engine's tests also run in a release build, without the tools (`cargo test --release -p ryo2d`): a test of a tool is gated `#[cfg(dev_tools)]`. `cargo test --release --test no_tools` runs `tests/no_tools.rs`, what a shipped build leaves out (empty in a development run), and `cargo check -p ryo2d --lib --release` and `cargo check -p console-demo --release` keep that build warning-free. Details: `src/core/AGENTS.md`, A build without the tools.
 

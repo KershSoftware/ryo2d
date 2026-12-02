@@ -128,8 +128,8 @@ pub mod prelude {
   pub use crate::core::input::{
     Actions, AxisBinding, AxisSign, Binding, DEFAULT_STICK_DEADZONE, DEFAULT_TRIGGER_DEADZONE,
     Direction, GamepadButton, Input, InputDevice, InputEvent, MAX_DEADZONE, MAX_RUMBLE_SECONDS,
-    PLAYERS, PadAxis, PadFamily, PadId, PadView, PlayerId, PlayerInput, PlayerInputMut,
-    PlayerJoined, PlayerPadLost, Rebound, Rumble, Stick, StickDirection, Trigger, VIRTUAL_PADS,
+    PLAYERS, PadAxis, PadFamily, PadId, PadTrigger, PadView, PlayerId, PlayerInput, PlayerInputMut,
+    PlayerJoined, PlayerPadLost, Rebound, Rumble, Stick, StickDirection, VIRTUAL_PADS,
     VectorBinding,
   };
   pub use winit::event::MouseButton;
@@ -158,8 +158,9 @@ pub mod prelude {
   // Text
   pub use crate::core::text::{
     BitmapFont, Font, FontError, FontId, FontRender, FontRole, Fonts, Glow, GlyphContext, GlyphMod,
-    Icon, IconSource, Outline, RichText, Shadow, Span, Text2d, TextAlign, TextBounds, TextEffects,
-    TextFont, TextIcons, TextLayoutOptions, TextOverflow, TextReveal, TextRevealed, TextStyle,
+    Icon, IconSource, Outline, RichText, Shadow, Text2d, TextAlign, TextBounds, TextEffects,
+    TextFont, TextIcons, TextLayoutOptions, TextOverflow, TextReveal, TextRevealed, TextSpan,
+    TextStyle,
   };
 
   // Tiled rendering
@@ -306,9 +307,9 @@ pub mod prelude {
 
   // Navigation and pathfinding
   pub use crate::core::navigation::{
-    CellState, FloorNavigation, GridCoord, NavAgent, NavAgentState, NavTarget, NavigationBuilder,
-    NavigationGrid, Path, PathNode, PathResult, PathSmoothing, Pathfinder, PathfinderConfig,
-    StairLink, steering,
+    CellState, FloorNavigation, GridCoord, NavAgent, NavAgentState, NavPath, NavTarget,
+    NavigationBuilder, NavigationGrid, PathNode, PathResult, PathSmoothing, Pathfinder,
+    PathfinderConfig, StairLink, steering,
   };
 
   // State machines
@@ -368,7 +369,7 @@ pub mod prelude {
   pub use crate::core::profiler::{profile_function, profile_scope};
 
   // Developer console commands (they do nothing in a build without the tools)
-  pub use crate::core::console::{Command, CommandSpec, ConsoleScope};
+  pub use crate::core::console::{CommandSpec, ConsoleCommand, ConsoleScope};
 
   // The log's macros for game code, under the `game` target
   pub use crate::{debug, error, info, trace, warn, warn_once};

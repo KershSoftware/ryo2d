@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 
 use crate::core::asset::{AssetLoader, AssetServer, AssetSource};
 use crate::core::config::{DisplayMode, ProjectFile, UserPreference};
-use crate::core::console::{Command, CommandSpec};
+use crate::core::console::{CommandSpec, ConsoleCommand};
 use crate::core::diagnostics::DebugConfig;
 use crate::core::ecs::{IntoScheduleConfigs, Message, Resource, ScheduleSystem, World};
 use crate::core::error::ErrorReport;
@@ -555,7 +555,7 @@ impl EngineBuilder {
   pub fn console_command(
     self,
     spec: impl Into<CommandSpec>,
-    handler: impl Fn(&mut World, &mut Command<'_>) -> Result<(), String> + Send + Sync + 'static,
+    handler: impl Fn(&mut World, &mut ConsoleCommand<'_>) -> Result<(), String> + Send + Sync + 'static,
   ) -> Self {
     #[cfg(dev_tools)]
     {

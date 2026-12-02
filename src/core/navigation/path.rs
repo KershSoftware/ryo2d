@@ -60,7 +60,7 @@ pub enum PathSmoothing {
 
 /// A computed path from A* pathfinding
 #[derive(Debug, Clone, PartialEq)]
-pub struct Path {
+pub struct NavPath {
   /// Waypoints from start to goal (in world coordinates)
   waypoints: Vec<PathNode>,
   /// Current waypoint index being navigated to
@@ -71,11 +71,11 @@ pub struct Path {
   total_length: f32,
 }
 
-impl Path {
+impl NavPath {
   /// Create a new path from waypoints
   pub fn new(waypoints: Vec<PathNode>, grid_generation: u64) -> Self {
     let total_length = Self::calculate_length(&waypoints);
-    Path {
+    NavPath {
       waypoints,
       current_index: 0,
       grid_generation,
@@ -85,7 +85,7 @@ impl Path {
 
   /// Create an empty/invalid path
   pub fn empty() -> Self {
-    Path {
+    NavPath {
       waypoints: Vec::new(),
       current_index: 0,
       grid_generation: 0,
@@ -339,14 +339,14 @@ fn catmull_rom(
 mod tests {
   use super::*;
 
-  fn make_path() -> Path {
+  fn make_path() -> NavPath {
     let waypoints = vec![
       PathNode::new(0.0, 0.0, GridCoord::new(0, 0)),
       PathNode::new(10.0, 0.0, GridCoord::new(1, 0)),
       PathNode::new(20.0, 0.0, GridCoord::new(2, 0)),
       PathNode::new(30.0, 0.0, GridCoord::new(3, 0)),
     ];
-    Path::new(waypoints, 1)
+    NavPath::new(waypoints, 1)
   }
 
   #[test]
@@ -396,7 +396,7 @@ mod tests {
 
   #[test]
   fn empty_path() {
-    let path = Path::empty();
+    let path = NavPath::empty();
     assert!(!path.is_valid());
     assert!(path.is_complete());
     assert!(path.current_waypoint().is_none());
@@ -437,7 +437,7 @@ mod tests {
       PathNode::new(25.0, 5.0, GridCoord::new(2, 0)),
       PathNode::new(35.0, 5.0, GridCoord::new(3, 0)),
     ];
-    let mut path = Path::new(waypoints, grid.generation());
+    let mut path = NavPath::new(waypoints, grid.generation());
 
     path.smooth_line_of_sight(&grid);
 

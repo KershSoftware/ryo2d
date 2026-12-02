@@ -1,8 +1,8 @@
 ---
 name: ryo-console
-description: Developer console - registering commands for a scene (ctx.console().command) or the whole run (EngineBuilder::console_command), Command's arguments and printing, scene changes from a command, the built-in commands (debug overlays, time scale, log levels), help and Tab completion, the log's warnings in the console, and what a shipped build has (none of it).
+description: Developer console - registering commands for a scene (ctx.console().command) or the whole run (EngineBuilder::console_command), ConsoleCommand's arguments and printing, scene changes from a command, the built-in commands (debug overlays, time scale, log levels), help and Tab completion, the log's warnings in the console, and what a shipped build has (none of it).
 metadata:
-  version: 1.8.0
+  version: 1.9.0
 ---
 
 # Ryo2D Developer Console
@@ -25,7 +25,7 @@ Commands run once a frame before the scene UI and the fixed steps, on real time,
 
 ## A scene's command
 
-A scene registers commands with `ctx.console().command`, usually in `on_enter`. The handler is called with the scene itself, the scene context `update` gets, and the running `Command`. It returns `Result<(), String>`: an `Err` prints in red.
+A scene registers commands with `ctx.console().command`, usually in `on_enter`. The handler is called with the scene itself, the scene context `update` gets, and the running `ConsoleCommand`. It returns `Result<(), String>`: an `Err` prints in red.
 
 ```rust
 struct Level {
@@ -57,7 +57,7 @@ impl Scene for Level {
 
 ## A command for the whole run
 
-`EngineBuilder::console_command` registers a command that lasts for the whole run. Its handler gets the `World` and the `Command`:
+`EngineBuilder::console_command` registers a command that lasts for the whole run. Its handler gets the `World` and the `ConsoleCommand`:
 
 <!-- with: #[derive(Resource, Default)] struct Gold(u32); struct Menu; impl Scene for Menu {} -->
 ```rust
@@ -90,7 +90,7 @@ fn main() -> EngineResult<()> {
 - Use a `category:command` form; the game's commands go under `game:`. `help` groups commands by the text before the first `:`.
 - A name that is empty or has a space in it is refused, with a warning in the log naming it.
 
-## The running `Command`
+## The running `ConsoleCommand`
 
 The arguments are the words typed after the name. Double quotes keep a phrase together as one argument (`game:say "hello there"`), and `""` is an empty argument. Indexes count from 0.
 

@@ -304,7 +304,7 @@ fn nav_agent_state_machine() {
   assert!(!agent.has_path());
 
   // Set a path
-  let path = Path::new(
+  let path = NavPath::new(
     vec![
       PathNode::new(0.0, 0.0, GridCoord::new(0, 0)),
       PathNode::new(100.0, 0.0, GridCoord::new(10, 0)),
@@ -541,7 +541,7 @@ fn layer_of(grid: MapGrid) -> LayerGrid {
 
 /// What a path costs: each step's world length over the shortest step,
 /// times the cost of the cell it enters
-fn path_cost(grid: &NavigationGrid, path: &Path) -> f64 {
+fn path_cost(grid: &NavigationGrid, path: &NavPath) -> f64 {
   path
     .waypoints()
     .windows(2)
@@ -986,7 +986,7 @@ fn ways_of(grid: MapGrid, nav: Option<&NavigationGrid>, cell: IVec2) -> Vec<IVec
 /// leaves; every other step goes to a neighbouring cell (`ways_of` on
 /// `grid`) on one floor, walkable there, and every node is its cell's
 /// centre
-fn crossings(nav: &FloorNavigation, grid: MapGrid, path: &Path) -> Vec<(usize, StairLink)> {
+fn crossings(nav: &FloorNavigation, grid: MapGrid, path: &NavPath) -> Vec<(usize, StairLink)> {
   let nodes = path.waypoints();
   let mut crossed = Vec::new();
   for node in nodes {
@@ -1111,7 +1111,7 @@ const LINK_COST: f64 = 1e-3;
 /// What a path across floors costs: `path_cost` with each step on the
 /// floor it enters, a step onto another floor at a link costing
 /// `LINK_COST`
-fn floor_path_cost(nav: &FloorNavigation, path: &Path) -> f64 {
+fn floor_path_cost(nav: &FloorNavigation, path: &NavPath) -> f64 {
   path
     .waypoints()
     .windows(2)
@@ -1391,7 +1391,7 @@ fn smoothing_never_skips_across_a_stair_link() {
     );
   }
 
-  // `Path::smooth_line_of_sight` on one floor's grid straightens that
+  // `NavPath::smooth_line_of_sight` on one floor's grid straightens that
   // floor's run alone
   let mut on_ground = raw.clone();
   on_ground.smooth_line_of_sight(ground);

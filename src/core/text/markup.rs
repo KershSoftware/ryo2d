@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Mutex, OnceLock};
 
-use crate::core::text::rich::{PauseMark, PromptMark, RichText, Span};
+use crate::core::text::rich::{PauseMark, PromptMark, RichText, TextSpan};
 use crate::core::text::style::TextFont;
 use crate::core::ui::Color;
 
@@ -31,7 +31,7 @@ enum Token<'a> {
 #[derive(Debug, Clone, PartialEq)]
 enum Resolved {
   Text(String),
-  Push(Span),
+  Push(TextSpan),
   Pop,
   Icon(String),
   Pause(f32),
@@ -120,7 +120,7 @@ enum Open {
   /// Drawn as written
   Literal(&'static str),
   /// Applies a span until its close
-  Span(Span),
+  Span(TextSpan),
   Icon(String),
   Pause(f32),
   Prompt(String),
@@ -149,23 +149,23 @@ fn classify(name: &str, value: Option<&str>, source: &str) -> Open {
       None => bad,
     },
     "color" => match value.and_then(parse_color) {
-      Some(color) => Open::Span(Span::color(color)),
+      Some(color) => Open::Span(TextSpan::color(color)),
       None => bad,
     },
     "size" => match value.and_then(parse_positive) {
-      Some(size) => Open::Span(Span::size(size)),
+      Some(size) => Open::Span(TextSpan::size(size)),
       None => bad,
     },
     "font" => match value {
-      Some(v) if !v.is_empty() => Open::Span(Span::font(TextFont::Family(v.to_string()))),
+      Some(v) if !v.is_empty() => Open::Span(TextSpan::font(TextFont::Family(v.to_string()))),
       _ => bad,
     },
     "b" => match value {
-      None => Open::Span(Span::bold()),
+      None => Open::Span(TextSpan::bold()),
       Some(_) => bad,
     },
     "i" => match value {
-      None => Open::Span(Span::italic()),
+      None => Open::Span(TextSpan::italic()),
       Some(_) => bad,
     },
     "outline" => {
@@ -174,12 +174,12 @@ fn classify(name: &str, value: Option<&str>, source: &str) -> Open {
         Some((parse_positive(width)?, parse_color(color.trim())?))
       });
       match parsed {
-        Some((width, color)) => Open::Span(Span::outline(width, color)),
+        Some((width, color)) => Open::Span(TextSpan::outline(width, color)),
         None => bad,
       }
     }
     // Any other tag names an effect, `name=value` kept whole
-    _ => Open::Span(Span::effect(&source[1..source.len() - 1])),
+    _ => Open::Span(TextSpan::effect(&source[1..source.len() - 1])),
   }
 }
 
@@ -264,8 +264,8 @@ fn resolve(tokens: &[Token<'_>], problems: &mut Vec<&'static str>) -> Vec<Resolv
 
 fn build(resolved: &[Resolved]) -> RichText {
   let mut rich = RichText::default();
-  let base = Span::default();
-  let mut stack = vec![Span::default()];
+  let base = TextSpan::default();
+  let mut stack = vec![TextSpan::default()];
   for item in resolved {
     let top = stack.last().unwrap_or(&base).clone();
     match item {
@@ -350,7 +350,7 @@ fn warn_once(source: &str, problem: &str) {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::core::text::Span;
+  use crate::core::text::TextSpan;
   use crate::core::ui::Color;
 
   #[test]
@@ -373,7 +373,7 @@ mod tests {
   fn nested_tags_merge_into_flat_spans() {
     let rich = RichText::markup("[b]bold [color=red]both[/color][/b] plain");
     assert_eq!(rich.as_str(), "bold both plain");
-    let spans: Vec<(std::ops::Range<usize>, Span)> = rich
+    let spans: Vec<(std::ops::Range<usize>, TextSpan)> = rich
       .spans
       .iter()
       .map(|m| (m.range.clone(), m.span.clone()))

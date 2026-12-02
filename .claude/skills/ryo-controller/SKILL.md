@@ -2,7 +2,7 @@
 name: ryo-controller
 description: Gamepad/controller input with gilrs - buttons, sticks, triggers, actions and stick directions, analogue actions (vectors, axes) and deadzones the game and the player set, pad families and button prompts, the last-used device, and scripted or headless pad input.
 metadata:
-  version: 2.4.0
+  version: 2.5.0
 ---
 
 # Ryo2D Gamepad/Controller Specialist
@@ -247,7 +247,7 @@ player_speed = base_speed + (ctx.input.right_trigger() * boost_speed);
 
 - The `gamepad_*` reads see every pad together (player 0's pads, once players are assigned; Players, below): a button is down while any pad holds it, pressed when the first pad presses it, released when the last lets go; stick directions the same. The sticks read the pad whose stick was last pushed past half (or one moved gently while that pad's sticks rest), the triggers the pad whose trigger was last pulled past half (else the primary pad's). So a second pad plugged into a one-player game changes nothing until it is used.
 - `ctx.input.primary_pad()` is the last used pad (a press or a stick past half), else the first connected; `gamepad_name()` and `pad_family()` are its, and when `last_device()` is `Gamepad`, it is the pad.
-- `ctx.input.pads()` lists the connected pads; `ctx.input.pad(id)` is one pad's view (`PadView`: `name()`, `family()`, `connected()`, `button_down/pressed/released`, `stick_direction_down/pressed/released`, `stick(Stick) -> Vec2`, `stick_raw(Stick)`, `trigger(Trigger) -> f32`, `trigger_raw(Trigger)`), read through the same one-shot, consume and block rules.
+- `ctx.input.pads()` lists the connected pads; `ctx.input.pad(id)` is one pad's view (`PadView`: `name()`, `family()`, `connected()`, `button_down/pressed/released`, `stick_direction_down/pressed/released`, `stick(Stick) -> Vec2`, `stick_raw(Stick)`, `trigger(PadTrigger) -> f32`, `trigger_raw(PadTrigger)`), read through the same one-shot, consume and block rules.
 - A pad that disconnects releases what it held once (its view still reads the releases that frame, with `connected()` false), then reads nothing.
 
 ```rust
@@ -257,7 +257,7 @@ for id in ctx.input.pads() {
             println!("{} (pad {}) pressed Start", pad.name(), id.index());
         }
         let _aim = pad.stick(Stick::Right);
-        let _throttle = pad.trigger(Trigger::Right);
+        let _throttle = pad.trigger(PadTrigger::Right);
     }
 }
 ```
@@ -269,7 +269,7 @@ Up to four local players, player 0 to player 3 (`PlayerId(0)` to `PlayerId(3)`; 
 - `ctx.input.assign_pad(pad, player)` gives a pad to a player, `unassign_pad(pad)` gives it back to player 0, and `player_of(pad)` says whose it is. A pad assigned to players 1 to 3 is left out of player 0's reads (`action_*` and `gamepad_*`).
 - `ctx.input.join_on_press(n)` lets players join: the first button press on an unassigned pad gives it to the next free player of the first `n` and sends `PlayerJoined { player, pad }`. A free player has no pad; player 0 is free until a key or mouse button is pressed while joining (a key held from before, auto-repeating, does not count), so with pads alone the first pad pressed is player 0's, and once the keyboard has been used pads join from player 1. `join_on_press_from(PlayerId(1), n)` keeps player 0 for the keyboard from the start. The joining press presses nothing: the new player's actions and the UI see it held, never pressed, so joining neither jumps nor clicks a focused button. Once each player is taken, another pad's press joins no one and the pad stays player 0's, with no message. Sticks and triggers never join. `stop_joining()` ends it.
 - A pad that disconnects sends `PlayerPadLost { player, pad }` and releases what it held once for its player; the same pad reconnecting goes back to that player. The gone pad keeps that player's seat, and `pads()` lists connected pads only, so a player who picks up a different pad joins as a new player: to give them their seat back, keep the `pad` from `PlayerPadLost` and `unassign_pad` it (or `assign_pad` the new pad to that player).
-- `ctx.input.player(p)` reads one player: `action_pressed/held/released`, `action_pressed_within`, `action_vector`, `action_value`, `pads()`, `button_down/pressed/released`, `stick(Stick)`, `stick_direction_down/pressed/released`, `trigger(Trigger)`, with the same one-shot rule per player. `ctx.input.player_mut(p)` has the action reads too, beside `consume_action` and `rumble`, so code that reads a press and takes it needs one borrow.
+- `ctx.input.player(p)` reads one player: `action_pressed/held/released`, `action_pressed_within`, `action_vector`, `action_value`, `pads()`, `button_down/pressed/released`, `stick(Stick)`, `stick_direction_down/pressed/released`, `trigger(PadTrigger)`, with the same one-shot rule per player. `ctx.input.player_mut(p)` has the action reads too, beside `consume_action` and `rumble`, so code that reads a press and takes it needs one borrow.
 - The UI reads every device, whoever has it, and hides a binding it used from every player until it is released.
 
 ```rust
@@ -398,7 +398,7 @@ assert!(engine.ui_focused().is_some());     // the UI's focus after the last ste
 // Numbered pads: press_pad_n, release_pad_n, tap_pad_n, set_stick_n,
 // set_trigger_n, connect_pad_n and disconnect_pad_n
 engine.press_pad_n(1, GamepadButton::Start);
-engine.set_trigger_n(1, Trigger::Right, 0.8);
+engine.set_trigger_n(1, PadTrigger::Right, 0.8);
 engine.step().unwrap();
 engine.disconnect_pad_n(1);                 // what pad 1 held is released
 engine.step().unwrap();

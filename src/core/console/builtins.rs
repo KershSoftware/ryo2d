@@ -10,7 +10,7 @@ use log::LevelFilter;
 
 use super::Console;
 use super::colors;
-use super::command::{Command, CommandSpec};
+use super::command::{CommandSpec, ConsoleCommand};
 use super::registry::{ConsoleCommands, EngineHooks, Handler};
 use crate::core::asset::AssetServer;
 use crate::core::capture::CaptureTarget;
@@ -23,7 +23,7 @@ use crate::core::time::{GameClock, Time};
 pub(crate) fn add_builtins(commands: &mut ConsoleCommands) {
   let mut add =
     |spec: CommandSpec,
-     run: fn(&mut World, &mut EngineHooks<'_>, &mut Command<'_>) -> Result<(), String>| {
+     run: fn(&mut World, &mut EngineHooks<'_>, &mut ConsoleCommand<'_>) -> Result<(), String>| {
       commands.add(spec, Handler::Builtin(Arc::new(run)));
     };
 
@@ -231,7 +231,11 @@ pub(crate) fn add_builtins(commands: &mut ConsoleCommands) {
   );
 }
 
-fn quit(_: &mut World, _: &mut EngineHooks<'_>, cmd: &mut Command<'_>) -> Result<(), String> {
+fn quit(
+  _: &mut World,
+  _: &mut EngineHooks<'_>,
+  cmd: &mut ConsoleCommand<'_>,
+) -> Result<(), String> {
   cmd.print_colored("Shutting down...", colors::SYSTEM);
   cmd.quit();
   Ok(())
@@ -239,7 +243,11 @@ fn quit(_: &mut World, _: &mut EngineHooks<'_>, cmd: &mut Command<'_>) -> Result
 
 /// `help`: every command grouped by the text before its first `:` (those
 /// without one first), or one command's description, usage and help
-fn help(world: &mut World, _: &mut EngineHooks<'_>, cmd: &mut Command<'_>) -> Result<(), String> {
+fn help(
+  world: &mut World,
+  _: &mut EngineHooks<'_>,
+  cmd: &mut ConsoleCommand<'_>,
+) -> Result<(), String> {
   let Some(commands) = world.get_resource::<ConsoleCommands>() else {
     return Err("No commands".to_string());
   };
@@ -304,7 +312,7 @@ fn help(world: &mut World, _: &mut EngineHooks<'_>, cmd: &mut Command<'_>) -> Re
 fn fps(
   world: &mut World,
   hooks: &mut EngineHooks<'_>,
-  cmd: &mut Command<'_>,
+  cmd: &mut ConsoleCommand<'_>,
 ) -> Result<(), String> {
   let show = !hooks.debug.show_fps;
   let flags = (show, hooks.debug.show_frame_timing, hooks.debug.show_stats);
@@ -322,7 +330,7 @@ fn fps(
 fn toggle_overlay(
   world: &mut World,
   hooks: &mut EngineHooks<'_>,
-  cmd: &mut Command<'_>,
+  cmd: &mut ConsoleCommand<'_>,
   mode: OverlayMode,
 ) -> Result<(), String> {
   let next = if *hooks.overlay == mode {
@@ -349,13 +357,13 @@ fn toggle_overlay(
 }
 
 /// Flip `flag` and say so: `<what> visible` or `<what> hidden`
-fn flip(cmd: &mut Command<'_>, flag: &mut bool, what: &str, (on, off): (&str, &str)) {
+fn flip(cmd: &mut ConsoleCommand<'_>, flag: &mut bool, what: &str, (on, off): (&str, &str)) {
   *flag = !*flag;
   cmd.print(format!("{what} {}", if *flag { on } else { off }));
 }
 
 /// Set `flag` from an `on` or `off` argument (none leaves it); its value
-fn switch(cmd: &Command<'_>, flag: &mut bool) -> Result<bool, String> {
+fn switch(cmd: &ConsoleCommand<'_>, flag: &mut bool) -> Result<bool, String> {
   match cmd
     .args()
     .first()
@@ -378,7 +386,7 @@ fn on_off(on: bool) -> &'static str {
 fn timescale(
   world: &mut World,
   _: &mut EngineHooks<'_>,
-  cmd: &mut Command<'_>,
+  cmd: &mut ConsoleCommand<'_>,
 ) -> Result<(), String> {
   let Some(mut time) = world.get_resource_mut::<Time>() else {
     return Err("No game clock".to_string());
@@ -403,7 +411,7 @@ fn timescale(
 fn version(
   _: &mut World,
   hooks: &mut EngineHooks<'_>,
-  cmd: &mut Command<'_>,
+  cmd: &mut ConsoleCommand<'_>,
 ) -> Result<(), String> {
   if let Some(name) = hooks.game_name {
     cmd.print(name);
@@ -425,7 +433,11 @@ fn version(
   Ok(())
 }
 
-fn scenes(world: &mut World, _: &mut EngineHooks<'_>, cmd: &mut Command<'_>) -> Result<(), String> {
+fn scenes(
+  world: &mut World,
+  _: &mut EngineHooks<'_>,
+  cmd: &mut ConsoleCommand<'_>,
+) -> Result<(), String> {
   let Some(host) = world.get_non_send::<SceneHost>() else {
     return Err("No scene stack".to_string());
   };
@@ -438,7 +450,11 @@ fn scenes(world: &mut World, _: &mut EngineHooks<'_>, cmd: &mut Command<'_>) -> 
   Ok(())
 }
 
-fn assets(world: &mut World, _: &mut EngineHooks<'_>, cmd: &mut Command<'_>) -> Result<(), String> {
+fn assets(
+  world: &mut World,
+  _: &mut EngineHooks<'_>,
+  cmd: &mut ConsoleCommand<'_>,
+) -> Result<(), String> {
   let Some(server) = world.get_resource::<AssetServer>() else {
     return Err("No asset registry".to_string());
   };
@@ -458,7 +474,7 @@ const LOG_SHOW_USAGE: &str = "log:show [level|off]";
 
 /// Argument `index` as a level's name, as `RYO_LOG` takes it; else the
 /// valid names and `usage`
-fn parse_level(cmd: &Command<'_>, index: usize, usage: &str) -> Result<LevelFilter, String> {
+fn parse_level(cmd: &ConsoleCommand<'_>, index: usize, usage: &str) -> Result<LevelFilter, String> {
   let text = cmd
     .args()
     .get(index)
@@ -476,7 +492,11 @@ fn level_name(level: LevelFilter) -> String {
 /// `log:level`: `game`, `engine` and `library` name the three defaults (as
 /// everywhere a level is set); any other word is a target prefix with a
 /// level of its own
-fn log_level(_: &mut World, _: &mut EngineHooks<'_>, cmd: &mut Command<'_>) -> Result<(), String> {
+fn log_level(
+  _: &mut World,
+  _: &mut EngineHooks<'_>,
+  cmd: &mut ConsoleCommand<'_>,
+) -> Result<(), String> {
   use crate::core::logging::{level, set_level};
   let target = cmd.args().first().cloned();
   let new_level = match cmd.args().len() {
@@ -511,7 +531,7 @@ fn log_level(_: &mut World, _: &mut EngineHooks<'_>, cmd: &mut Command<'_>) -> R
 fn log_show(
   world: &mut World,
   _: &mut EngineHooks<'_>,
-  cmd: &mut Command<'_>,
+  cmd: &mut ConsoleCommand<'_>,
 ) -> Result<(), String> {
   let level = match cmd.args().is_empty() {
     true => None,

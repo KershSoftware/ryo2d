@@ -14,7 +14,7 @@ use crate::core::ui::Color;
 /// Overrides for one run of text; unset fields keep the base style
 #[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
-pub struct Span {
+pub struct TextSpan {
   pub color: Option<Color>,
   pub size: Option<f32>,
   pub font: Option<TextFont>,
@@ -26,7 +26,7 @@ pub struct Span {
   pub effect: Option<String>,
 }
 
-impl Span {
+impl TextSpan {
   pub fn new() -> Self {
     Self::default()
   }
@@ -81,8 +81,8 @@ impl Span {
   }
 
   /// This span laid over another (the markup parser nests tags with it)
-  pub(crate) fn over(&self, base: &Span) -> Span {
-    Span {
+  pub(crate) fn over(&self, base: &TextSpan) -> TextSpan {
+    TextSpan {
       color: self.color.or(base.color),
       size: self.size.or(base.size),
       font: self.font.clone().or_else(|| base.font.clone()),
@@ -143,7 +143,7 @@ impl Icon {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SpanMark {
   pub(crate) range: Range<usize>,
-  pub(crate) span: Span,
+  pub(crate) span: TextSpan,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -167,7 +167,7 @@ pub(crate) struct PromptMark {
   pub(crate) at: usize,
   pub(crate) action: String,
   /// The span around it in markup (`None` in the base style)
-  pub(crate) span: Option<Span>,
+  pub(crate) span: Option<TextSpan>,
 }
 
 impl PromptMark {
@@ -235,7 +235,7 @@ impl RichText {
   }
 
   /// Append text with overrides
-  pub fn span(mut self, text: &str, span: Span) -> Self {
+  pub fn span(mut self, text: &str, span: TextSpan) -> Self {
     let start = self.text.len();
     self.text.push_str(text);
     if !text.is_empty() {
@@ -307,7 +307,7 @@ impl RichText {
   /// inside, which splits around it). Marks after `at` move with the text;
   /// marks at `at` stay before it. Skipped when `at` is not a character
   /// boundary.
-  pub(crate) fn insert_text(&mut self, at: usize, text: &str, span: Span) {
+  pub(crate) fn insert_text(&mut self, at: usize, text: &str, span: TextSpan) {
     if text.is_empty() || !self.text.is_char_boundary(at) {
       return;
     }
@@ -417,8 +417,8 @@ mod tests {
   #[test]
   fn a_span_over_another_keeps_what_it_does_not_set() {
     let red = Color::rgb(255, 0, 0);
-    let inner = Span::bold().with_size(20.0);
-    let outer = Span::color(red).with_size(10.0).with_effect("wave");
+    let inner = TextSpan::bold().with_size(20.0);
+    let outer = TextSpan::color(red).with_size(10.0).with_effect("wave");
     let nested = inner.over(&outer);
     assert_eq!(nested.color, Some(red));
     assert_eq!(nested.size, Some(20.0), "the inner span wins");
@@ -429,9 +429,9 @@ mod tests {
   #[test]
   fn appending_spans_and_icons_marks_their_bytes() {
     let text = RichText::new("Hi ")
-      .span("there", Span::italic())
+      .span("there", TextSpan::italic())
       .icon_named("star")
-      .span("", Span::bold());
+      .span("", TextSpan::bold());
     assert_eq!(text.as_str(), "Hi there");
     assert_eq!(text.spans.len(), 1, "an empty span marks nothing");
     assert_eq!(text.spans[0].range, 3..8);
@@ -445,9 +445,9 @@ mod tests {
       .icon_named("at")
       .pause(1.0)
       .prompt("p")
-      .span("cd", Span::italic())
+      .span("cd", TextSpan::italic())
       .icon_named("after");
-    text.insert_text(2, "XY", Span::bold());
+    text.insert_text(2, "XY", TextSpan::bold());
     assert_eq!(text.as_str(), "abXYcd");
     let ranges: Vec<_> = text.spans.iter().map(|m| m.range.clone()).collect();
     assert_eq!(ranges, vec![2..4, 4..6], "in order, the italic moved");
@@ -456,8 +456,8 @@ mod tests {
     assert_eq!(text.icons[1].at, 6);
     assert_eq!(text.pauses[0].at, 2);
     assert_eq!(text.prompts, vec![(2, "p".to_string())]);
-    text.insert_text(1, "\u{e9}", Span::bold());
-    text.insert_text(2, "z", Span::bold());
+    text.insert_text(1, "\u{e9}", TextSpan::bold());
+    text.insert_text(2, "z", TextSpan::bold());
     assert_eq!(
       text.as_str(),
       "a\u{e9}bXYcd",

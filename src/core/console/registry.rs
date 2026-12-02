@@ -11,7 +11,7 @@ use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::command::{Command, CommandSpec, WorldHandler};
+use super::command::{CommandSpec, ConsoleCommand, WorldHandler};
 use crate::core::capture::CaptureTarget;
 use crate::core::diagnostics::{DebugConfig, OverlayMode};
 use crate::core::ecs::{Resource, World};
@@ -21,11 +21,12 @@ use crate::core::scene::{
 use crate::core::settings::apply::AppliedSettings;
 
 /// A built-in command's handler: the world and the engine's own state.
-pub(crate) type BuiltinHandler =
-  dyn Fn(&mut World, &mut EngineHooks<'_>, &mut Command<'_>) -> Result<(), String> + Send + Sync;
+pub(crate) type BuiltinHandler = dyn Fn(&mut World, &mut EngineHooks<'_>, &mut ConsoleCommand<'_>) -> Result<(), String>
+  + Send
+  + Sync;
 
 /// A scene's handler with its scene type erased (see [`erase`]).
-pub(crate) type ErasedSceneHandler = dyn Fn(&mut dyn Scene, &mut SceneContext<'_>, &mut Command<'_>) -> Result<(), String>
+pub(crate) type ErasedSceneHandler = dyn Fn(&mut dyn Scene, &mut SceneContext<'_>, &mut ConsoleCommand<'_>) -> Result<(), String>
   + Send
   + Sync;
 
@@ -57,13 +58,13 @@ impl Handler {
 /// scene; called with a scene of another type it refuses, with
 /// `"<name> was registered for another scene type"`.
 pub(crate) fn erase<S: Scene>(
-  handler: impl Fn(&mut S, &mut SceneContext<'_>, &mut Command<'_>) -> Result<(), String>
+  handler: impl Fn(&mut S, &mut SceneContext<'_>, &mut ConsoleCommand<'_>) -> Result<(), String>
   + Send
   + Sync
   + 'static,
 ) -> Arc<ErasedSceneHandler> {
   Arc::new(
-    move |scene: &mut dyn Scene, ctx: &mut SceneContext<'_>, cmd: &mut Command<'_>| {
+    move |scene: &mut dyn Scene, ctx: &mut SceneContext<'_>, cmd: &mut ConsoleCommand<'_>| {
       let scene: &mut dyn Any = scene;
       match scene.downcast_mut::<S>() {
         Some(scene) => handler(scene, ctx, cmd),
@@ -214,7 +215,7 @@ mod tests {
 
   fn world_handler(text: &'static str) -> Handler {
     Handler::World(Arc::new(
-      move |_world: &mut World, cmd: &mut Command<'_>| {
+      move |_world: &mut World, cmd: &mut ConsoleCommand<'_>| {
         cmd.print(text);
         Ok(())
       },
@@ -226,7 +227,7 @@ mod tests {
     Handler::Scene {
       scope,
       call: erase(
-        move |_menu: &mut Menu, _ctx: &mut SceneContext<'_>, cmd: &mut Command<'_>| {
+        move |_menu: &mut Menu, _ctx: &mut SceneContext<'_>, cmd: &mut ConsoleCommand<'_>| {
           cmd.print(text);
           Ok(())
         },
@@ -244,7 +245,7 @@ mod tests {
     world.insert_resource(Time::new(60));
     world.insert_resource(Input::new());
     let mut slot = SceneSlot::new(Box::new(Level), 1);
-    let mut cmd = Command::new(name, &[], None);
+    let mut cmd = ConsoleCommand::new(name, &[], None);
     let result = SceneContext::scoped(&mut world, &mut slot, |ctx| call(scene, ctx, &mut cmd));
     let lines = cmd.take_lines().into_iter().map(|(text, _)| text).collect();
     (result, lines)
@@ -257,7 +258,7 @@ mod tests {
     };
     match handler {
       Handler::World(call) => {
-        let mut cmd = Command::new(name, &[], None);
+        let mut cmd = ConsoleCommand::new(name, &[], None);
         let result = call(&mut World::new(), &mut cmd);
         assert_eq!(result, Ok(()));
         cmd.take_lines().into_iter().map(|(text, _)| text).collect()
@@ -420,7 +421,7 @@ mod tests {
   #[test]
   fn an_erased_handler_refuses_another_scene_type() {
     let call = erase(
-      |menu: &mut Menu, _ctx: &mut SceneContext<'_>, cmd: &mut Command<'_>| {
+      |menu: &mut Menu, _ctx: &mut SceneContext<'_>, cmd: &mut ConsoleCommand<'_>| {
         menu.opened += 1;
         cmd.print("opened");
         Ok(())

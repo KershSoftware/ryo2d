@@ -138,7 +138,7 @@ fn a_scene_s_command_can_switch_scene() {
 fn who<S: Scene>(
   scene: &mut S,
   _ctx: &mut SceneContext<'_>,
-  cmd: &mut Command<'_>,
+  cmd: &mut ConsoleCommand<'_>,
 ) -> Result<(), String> {
   cmd.print(scene.name().to_string());
   Ok(())

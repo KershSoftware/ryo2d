@@ -378,3 +378,17 @@ fn the_prelude_exports_every_name_under_its_own_name() {
     .collect();
   assert!(aliases.is_empty(), "aliases in the prelude: {aliases:?}");
 }
+
+#[test]
+fn the_prelude_shadows_no_name_a_game_file_is_likely_to_use() {
+  const TAKEN: &[&str] = &[
+    "Path", "Command", "Trigger", "Span", "Option", "Result", "Error", "Box", "Vec", "String",
+    "Duration", "Instant", "Range",
+  ];
+  let clashes: Vec<String> = prelude_exports()
+    .into_iter()
+    .map(|e| e.name)
+    .filter(|n| TAKEN.contains(&n.as_str()))
+    .collect();
+  assert!(clashes.is_empty(), "the prelude exports {clashes:?}");
+}

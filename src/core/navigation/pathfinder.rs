@@ -4,7 +4,7 @@
 
 use super::floors::FloorNavigation;
 use super::grid::{GridCoord, NavigationGrid};
-use super::path::{Path, PathNode, PathSmoothing};
+use super::path::{NavPath, PathNode, PathSmoothing};
 use crate::core::ecs::{Floor, Vec2};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, HashSet};
@@ -15,7 +15,7 @@ use std::hash::Hash;
 #[derive(Debug, Clone, PartialEq)]
 pub enum PathResult {
   /// Path was found
-  Found(Path),
+  Found(NavPath),
   /// Pathfinding is still in progress (time-sliced)
   InProgress,
   /// No valid path exists
@@ -33,7 +33,7 @@ impl PathResult {
   }
 
   /// Get the path if found
-  pub fn path(self) -> Option<Path> {
+  pub fn path(self) -> Option<NavPath> {
     match self {
       PathResult::Found(path) => Some(path),
       _ => None,
@@ -295,7 +295,10 @@ impl Pathfinder {
 
     // Same cell = already there
     if start == goal {
-      return PathResult::Found(Path::new(vec![Graph::node(grid, start)], grid.generation()));
+      return PathResult::Found(NavPath::new(
+        vec![Graph::node(grid, start)],
+        grid.generation(),
+      ));
     }
 
     let mut search = Search::new(start, goal, grid);
@@ -326,7 +329,7 @@ impl Pathfinder {
   ///
   /// /// The way from where the hero stands to where the guard stands,
   /// /// each on its own storey
-  /// fn route_to(ctx: &mut SceneContext<'_>, map: Entity, hero: Entity, guard: Entity) -> Option<Path> {
+  /// fn route_to(ctx: &mut SceneContext<'_>, map: Entity, hero: Entity, guard: Entity) -> Option<NavPath> {
   ///   let stand = |entity: Entity| {
   ///     let at = ctx.world.get::<Transform>(entity)?.translation;
   ///     let floor = ctx.world.get::<Floor>(entity).copied().unwrap_or_default();
@@ -382,7 +385,7 @@ impl Pathfinder {
   ///
   /// /// The way from where the hero stands to the cell clicked, on
   /// /// whichever storey is drawn under the pointer
-  /// fn route_up(ctx: &mut SceneContext<'_>, map: Entity, hero: Entity) -> Option<Path> {
+  /// fn route_up(ctx: &mut SceneContext<'_>, map: Entity, hero: Entity) -> Option<NavPath> {
   ///   let at = ctx.world.get::<Transform>(hero)?.translation;
   ///   let on = ctx.world.get::<Floor>(hero).copied().unwrap_or_default();
   ///   let (x, y) = ctx.input.mouse_position();
@@ -413,7 +416,7 @@ impl Pathfinder {
       }
     }
     if from == to {
-      return PathResult::Found(Path::new(vec![nav.node(from)], Graph::generation(nav)));
+      return PathResult::Found(NavPath::new(vec![nav.node(from)], Graph::generation(nav)));
     }
     let mut search = Search::new(from, to, nav);
     loop {
@@ -447,7 +450,10 @@ impl Pathfinder {
 
     // Same cell = already there
     if start == goal {
-      let result = PathResult::Found(Path::new(vec![Graph::node(grid, start)], grid.generation()));
+      let result = PathResult::Found(NavPath::new(
+        vec![Graph::node(grid, start)],
+        grid.generation(),
+      ));
       return (0, self.apply_smoothing(result, grid));
     }
 
@@ -575,7 +581,7 @@ impl Pathfinder {
   }
 
   /// Reconstruct path from the came_from map
-  fn reconstruct_path<G: Graph>(&self, graph: &G, search: &Search<G::Key>) -> Path {
+  fn reconstruct_path<G: Graph>(&self, graph: &G, search: &Search<G::Key>) -> NavPath {
     let mut path_coords = Vec::new();
     let mut current = search.goal;
 
@@ -595,7 +601,7 @@ impl Pathfinder {
       .map(|coord| graph.node(coord))
       .collect();
 
-    Path::new(waypoints, search.grid_generation)
+    NavPath::new(waypoints, search.grid_generation)
   }
 
   /// Apply configured smoothing to a path result
@@ -823,7 +829,7 @@ mod tests {
 
   #[test]
   fn path_result_helpers() {
-    let path = Path::empty();
+    let path = NavPath::empty();
     let found = PathResult::Found(path);
     let no_path = PathResult::NoPath;
     let in_progress = PathResult::InProgress;
@@ -986,7 +992,7 @@ mod tests {
       ..*pathfinder.config()
     });
     // A path's cost in steps: every cell here costs 1
-    let cost = |grid: &NavigationGrid, path: &Path| {
+    let cost = |grid: &NavigationGrid, path: &NavPath| {
       let steps: f32 = path
         .waypoints()
         .windows(2)

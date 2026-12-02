@@ -155,5 +155,5 @@ pub mod steering;
 pub use agent::{NavAgent, NavAgentState, NavTarget};
 pub use floors::{FloorNavigation, StairLink};
 pub use grid::{CellState, GridCoord, NavigationBuilder, NavigationGrid};
-pub use path::{Path, PathNode, PathSmoothing};
+pub use path::{NavPath, PathNode, PathSmoothing};
 pub use pathfinder::{PathResult, Pathfinder, PathfinderConfig, PathfindingState};

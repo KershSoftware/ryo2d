@@ -36,7 +36,7 @@ use winit::event::{ElementState, MouseButton, MouseScrollDelta};
 use winit::keyboard::KeyCode;
 
 use crate::core::input::actions::{key_from_name, pad_button_from_name};
-use crate::core::input::{GamepadButton, Input, InputEvent, Stick, Trigger, VIRTUAL_PADS};
+use crate::core::input::{GamepadButton, Input, InputEvent, PadTrigger, Stick, VIRTUAL_PADS};
 
 /// When a scripted press comes back up
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,7 +57,7 @@ enum Control {
   /// A numbered virtual pad's stick held at a position
   Stick(u8, Stick, f32, f32),
   /// A numbered virtual pad's trigger held pulled (0..1)
-  Trigger(u8, Trigger, f32),
+  Trigger(u8, PadTrigger, f32),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -257,8 +257,8 @@ fn parse_entry(token: &str) -> Option<Entry> {
   // A trigger takes one value; everything else a point
   let trigger_named = |name: &str| {
     [
-      ("LeftTrigger", Trigger::Left),
-      ("RightTrigger", Trigger::Right),
+      ("LeftTrigger", PadTrigger::Left),
+      ("RightTrigger", PadTrigger::Right),
     ]
     .into_iter()
     .find(|(n, _)| name.eq_ignore_ascii_case(n))
@@ -369,7 +369,7 @@ fn parse_point(raw: &str) -> Option<(f32, f32)> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::core::input::Trigger;
+  use crate::core::input::PadTrigger;
 
   fn script(raw: &str) -> InputScript {
     InputScript::parse(raw).unwrap_or_else(|e| panic!("{raw:?}: {e}"))
@@ -719,7 +719,7 @@ mod tests {
     assert!(
       input
         .pad(zero)
-        .is_some_and(|p| p.trigger_raw(Trigger::Right) == 0.8)
+        .is_some_and(|p| p.trigger_raw(PadTrigger::Right) == 0.8)
     );
     finish(&mut s, &mut input, true);
     start(&mut s, &mut input, 2);
@@ -729,19 +729,19 @@ mod tests {
     assert!(
       input
         .pad(one)
-        .is_some_and(|p| p.trigger(Trigger::Left) == 1.0)
+        .is_some_and(|p| p.trigger(PadTrigger::Left) == 1.0)
     );
     finish(&mut s, &mut input, true);
     start(&mut s, &mut input, 3);
     assert!(
       input
         .pad(zero)
-        .is_some_and(|p| p.trigger(Trigger::Right) == 0.0)
+        .is_some_and(|p| p.trigger(PadTrigger::Right) == 0.0)
     );
     assert!(
       input
         .pad(one)
-        .is_some_and(|p| p.trigger(Trigger::Left) == 0.0),
+        .is_some_and(|p| p.trigger(PadTrigger::Left) == 0.0),
       "a tap lets go after an update"
     );
     for bad in [

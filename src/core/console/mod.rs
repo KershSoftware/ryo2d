@@ -17,7 +17,7 @@
 //! ```
 //!
 //! The console is a developer tool: a build without the tools compiles only
-//! `ConsoleScope`, `Command` and `CommandSpec`, whose calls do nothing.
+//! `ConsoleScope`, `ConsoleCommand` and `CommandSpec`, whose calls do nothing.
 
 #[cfg(dev_tools)]
 mod builtins;
@@ -30,7 +30,7 @@ mod scope;
 #[cfg(dev_tools)]
 mod view;
 
-pub use command::{Command, CommandSpec};
+pub use command::{CommandSpec, ConsoleCommand};
 pub use scope::ConsoleScope;
 
 #[cfg(dev_tools)]

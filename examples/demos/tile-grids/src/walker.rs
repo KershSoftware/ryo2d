@@ -149,7 +149,7 @@ impl CellPath {
   /// `path`'s cells, floors, centres and cost, each step's cost read from
   /// the grid of its floor (`grid_of`); a step from one floor to another,
   /// on the stairs, costs nothing
-  fn along<'a>(path: &Path, grid_of: impl Fn(Floor) -> Option<&'a NavigationGrid>) -> CellPath {
+  fn along<'a>(path: &NavPath, grid_of: impl Fn(Floor) -> Option<&'a NavigationGrid>) -> CellPath {
     let nodes = path.waypoints();
     let cells: Vec<IVec2> = nodes.iter().map(|node| node.grid_coord.into()).collect();
     let floors: Vec<Floor> = nodes.iter().map(|node| node.floor).collect();

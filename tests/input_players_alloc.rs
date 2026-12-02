@@ -60,7 +60,7 @@ fn frame(input: &mut Input, n: u32) -> usize {
     });
     input.queue(InputEvent::VirtualPadTrigger {
       pad,
-      trigger: Trigger::Right,
+      trigger: PadTrigger::Right,
       value: if down { 0.8 } else { 0.1 },
     });
   }

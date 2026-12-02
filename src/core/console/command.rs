@@ -1,5 +1,5 @@
 //! The types a game writes console commands with: a command's description
-//! ([`CommandSpec`]) and what its handler receives ([`Command`]).
+//! ([`CommandSpec`]) and what its handler receives ([`ConsoleCommand`]).
 //!
 //! These exist in every build, so a game's registration compiles in a build
 //! without tools too, where it does nothing.
@@ -82,7 +82,7 @@ impl From<(&str, &str)> for CommandSpec {
 /// The arguments are the words after the name; double quotes keep a phrase
 /// together as one argument. Indexes count from 0 (`args()[0]` is the first
 /// argument); error messages count from 1, as a person reads them.
-pub struct Command<'a> {
+pub struct ConsoleCommand<'a> {
   name: &'a str,
   args: &'a [String],
   usage: Option<&'a str>,
@@ -91,7 +91,7 @@ pub struct Command<'a> {
   quit: bool,
 }
 
-impl<'a> Command<'a> {
+impl<'a> ConsoleCommand<'a> {
   /// A command called `name` with its split arguments and usage line.
   #[cfg(any(dev_tools, test))]
   pub(crate) fn new(name: &'a str, args: &'a [String], usage: Option<&'a str>) -> Self {
@@ -106,7 +106,7 @@ impl<'a> Command<'a> {
   }
 }
 
-impl Command<'_> {
+impl ConsoleCommand<'_> {
   /// The command's name, as registered (lower case).
   pub fn name(&self) -> &str {
     self.name
@@ -261,14 +261,15 @@ pub(crate) fn split(line: &str) -> Vec<String> {
 /// A command handler registered on the engine builder: called with the
 /// world, for the whole run.
 #[cfg(dev_tools)]
-pub type WorldHandler = dyn Fn(&mut World, &mut Command<'_>) -> Result<(), String> + Send + Sync;
+pub type WorldHandler =
+  dyn Fn(&mut World, &mut ConsoleCommand<'_>) -> Result<(), String> + Send + Sync;
 
 #[cfg(test)]
 mod tests {
   use super::*;
 
-  fn command<'a>(name: &'a str, args: &'a [String], usage: Option<&'a str>) -> Command<'a> {
-    Command::new(name, args, usage)
+  fn command<'a>(name: &'a str, args: &'a [String], usage: Option<&'a str>) -> ConsoleCommand<'a> {
+    ConsoleCommand::new(name, args, usage)
   }
 
   #[test]

@@ -588,7 +588,7 @@ impl<'w> MapsView<'w> {
   /// ([`NavigationGrid::set`]), and takes the grid again after
   /// [`ChunkEvent`](super::ChunkEvent)s or edits. A grid taken again is a
   /// new grid, its `generation` counted afresh, so find the paths found on
-  /// an earlier one again rather than asking `Path::is_stale` of the new
+  /// an earlier one again rather than asking `NavPath::is_stale` of the new
   /// one. It costs the window's cells (8 bytes each; a window past
   /// 4,194,304 cells is cut down as `for_layer` says) and the colliding
   /// cells in it.
@@ -598,7 +598,7 @@ impl<'w> MapsView<'w> {
   ///
   /// /// The way from one point to another over the board's hexes, round
   /// /// its walls
-  /// fn route(ctx: &mut SceneContext<'_>, board: Entity, from: Vec2, to: Vec2) -> Option<Path> {
+  /// fn route(ctx: &mut SceneContext<'_>, board: Entity, from: Vec2, to: Vec2) -> Option<NavPath> {
   ///   let mut maps = ctx.maps();
   ///   let bounds = maps.bounds(board)?;
   ///   let grid = maps.navigation(board, "ground", bounds)?;

@@ -5,7 +5,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use super::actions::key_name;
-use super::{AxisSign, Binding, Direction, GamepadButton, Stick, Trigger};
+use super::{AxisSign, Binding, Direction, GamepadButton, PadTrigger, Stick};
 
 /// The face-button layout a pad's labels follow, from its name
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -173,8 +173,8 @@ impl Binding {
       Binding::Axis { axis, sign } => {
         if let Some(trigger) = axis.trigger() {
           let button = match trigger {
-            Trigger::Left => GamepadButton::LeftTrigger,
-            Trigger::Right => GamepadButton::RightTrigger,
+            PadTrigger::Left => GamepadButton::LeftTrigger,
+            PadTrigger::Right => GamepadButton::RightTrigger,
           };
           return pad_label(button, family).to_string();
         }

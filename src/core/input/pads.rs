@@ -131,7 +131,7 @@ pub(super) struct Pad {
   dirs: Edges<StickDirection>,
   /// The triggers read as buttons: down past 0.5 after the deadzone, up
   /// again below 0.4
-  pulls: Edges<Trigger>,
+  pulls: Edges<PadTrigger>,
   /// Left then right: as the pad reports them, and deadzoned
   pub(super) raw: [(f32, f32); 2],
   pub(super) sticks: [(f32, f32); 2],
@@ -169,7 +169,7 @@ impl Group {
 pub(super) struct Combined {
   pub(super) buttons: Edges<GamepadButton>,
   pub(super) dirs: Edges<StickDirection>,
-  pub(super) pulls: Edges<Trigger>,
+  pub(super) pulls: Edges<PadTrigger>,
   last_used: Option<PadId>,
   stick_pad: Option<PadId>,
   trigger_pad: Option<PadId>,
@@ -507,7 +507,7 @@ impl Pads {
     })
   }
 
-  fn pull_held(&self, group: Group, pull: Trigger) -> bool {
+  fn pull_held(&self, group: Group, pull: PadTrigger) -> bool {
     self.list.iter().enumerate().any(|(index, pad)| {
       pad.connected && pad.pulls.down.contains(&pull) && self.in_group(PadId(index), group)
     })
@@ -632,7 +632,7 @@ impl Pads {
   /// Store a trigger's raw value and its deadzoned one, and update its
   /// pull (down past 0.5 after the deadzone, up below 0.4); a pull past half
   /// makes the pad the one its groups' triggers read
-  fn set_trigger(&mut self, id: PadId, trigger: Trigger, value: f32) {
+  fn set_trigger(&mut self, id: PadId, trigger: PadTrigger, value: f32) {
     let deadzone = self.deadzones.trigger;
     let Some(pad) = self.list.get_mut(id.0).filter(|pad| pad.connected) else {
       return;
@@ -650,7 +650,7 @@ impl Pads {
 
   /// Update one trigger's pull from its deadzoned value: down past 0.5, up
   /// below 0.4
-  fn set_pull(&mut self, id: PadId, trigger: Trigger, pulled: f32) {
+  fn set_pull(&mut self, id: PadId, trigger: PadTrigger, pulled: f32) {
     let pad = &mut self.list[id.0];
     let down = pad.pulls.down.contains(&trigger);
     if !down && pulled > DIGITAL_PRESS {
@@ -717,7 +717,10 @@ impl Pads {
           self.set_stick_direction(id, StickDirection { stick, direction }, value);
         }
       }
-      for (trigger, pulled) in [Trigger::Left, Trigger::Right].into_iter().zip(triggers) {
+      for (trigger, pulled) in [PadTrigger::Left, PadTrigger::Right]
+        .into_iter()
+        .zip(triggers)
+      {
         self.set_pull(id, trigger, pulled);
       }
     }
@@ -782,7 +785,7 @@ impl Pads {
 
   /// Take a trigger pull's press back from every pad, every group and both
   /// views
-  pub(super) fn hide_pull_press(&mut self, pull: Trigger) {
+  pub(super) fn hide_pull_press(&mut self, pull: PadTrigger) {
     for combined in self.all_combined_mut() {
       combined.pulls.hide_press(&pull);
     }
@@ -796,7 +799,7 @@ impl Pads {
 struct Held {
   buttons: HashSet<GamepadButton>,
   dirs: HashSet<StickDirection>,
-  pulls: HashSet<Trigger>,
+  pulls: HashSet<PadTrigger>,
 }
 
 impl Held {
@@ -918,7 +921,7 @@ impl PadView<'_> {
   }
 
   /// A trigger's value with the deadzone applied, 0 to 1
-  pub fn trigger(&self, trigger: Trigger) -> f32 {
+  pub fn trigger(&self, trigger: PadTrigger) -> f32 {
     if self.input.keys_blocked() {
       return 0.0;
     }
@@ -926,7 +929,7 @@ impl PadView<'_> {
   }
 
   /// A trigger's value as the pad reports it
-  pub fn trigger_raw(&self, trigger: Trigger) -> f32 {
+  pub fn trigger_raw(&self, trigger: PadTrigger) -> f32 {
     if self.input.keys_blocked() {
       return 0.0;
     }
@@ -1093,8 +1096,8 @@ impl Input {
     };
     use gilrs::Button;
     match button {
-      Button::LeftTrigger2 => self.pads.set_trigger(pad, Trigger::Left, value),
-      Button::RightTrigger2 => self.pads.set_trigger(pad, Trigger::Right, value),
+      Button::LeftTrigger2 => self.pads.set_trigger(pad, PadTrigger::Left, value),
+      Button::RightTrigger2 => self.pads.set_trigger(pad, PadTrigger::Right, value),
       _ => {}
     }
   }
@@ -1131,7 +1134,7 @@ impl Input {
     }
   }
 
-  pub(super) fn virtual_pad_trigger(&mut self, number: u8, trigger: Trigger, value: f32) {
+  pub(super) fn virtual_pad_trigger(&mut self, number: u8, trigger: PadTrigger, value: f32) {
     if let Some(pad) = self.connect_virtual_pad(number) {
       self.pads.set_trigger(pad, trigger, value);
     }
@@ -1189,7 +1192,7 @@ mod tests {
         stick(2, 0.0, 1.0),
         InputEvent::VirtualPadTrigger {
           pad: 2,
-          trigger: Trigger::Right,
+          trigger: PadTrigger::Right,
           value: 0.75,
         },
       ],
@@ -1212,8 +1215,8 @@ mod tests {
     };
     assert!((two.stick(Stick::Left).y - 1.0).abs() < 1e-5);
     // After the trigger's 0.05 deadzone
-    assert!((two.trigger(Trigger::Right) - 0.7 / 0.95).abs() < 1e-6);
-    assert_eq!(two.trigger_raw(Trigger::Right), 0.75);
+    assert!((two.trigger(PadTrigger::Right) - 0.7 / 0.95).abs() < 1e-6);
+    assert_eq!(two.trigger_raw(PadTrigger::Right), 0.75);
 
     // The one-shot rule holds per pad
     input.set_fixed_step(0);
@@ -1283,7 +1286,7 @@ mod tests {
     assert!(
       input
         .pad(pads[2])
-        .is_some_and(|p| p.stick(Stick::Left) == Vec2::ZERO && p.trigger(Trigger::Right) == 0.0)
+        .is_some_and(|p| p.stick(Stick::Left) == Vec2::ZERO && p.trigger(PadTrigger::Right) == 0.0)
     );
     frame(&mut input, vec![]);
     assert!(
@@ -1424,7 +1427,7 @@ mod tests {
     );
     let pull = |value| InputEvent::VirtualPadTrigger {
       pad: 1,
-      trigger: Trigger::Right,
+      trigger: PadTrigger::Right,
       value,
     };
     frame(

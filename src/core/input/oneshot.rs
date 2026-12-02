@@ -901,7 +901,7 @@ mod tests {
     });
     input.apply(InputEvent::VirtualPadTrigger {
       pad: 0,
-      trigger: Trigger::Left,
+      trigger: PadTrigger::Left,
       value: 1.0,
     });
 

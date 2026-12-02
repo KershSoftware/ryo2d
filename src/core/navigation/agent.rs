@@ -2,7 +2,7 @@
 //!
 //! Provides `NavAgent` and `NavTarget` components for entity pathfinding.
 
-use super::path::{Path, PathSmoothing};
+use super::path::{NavPath, PathSmoothing};
 use crate::core::ecs::{Component, Entity};
 use crate::core::state_machine::StateMachine;
 use std::hash::Hash;
@@ -112,7 +112,7 @@ fn create_nav_state_machine() -> StateMachine<NavAgentState> {
 #[derive(Component, Debug, Clone)]
 pub struct NavAgent {
   /// Current path being followed
-  pub current_path: Option<Path>,
+  pub current_path: Option<NavPath>,
   /// State machine managing navigation state with validated transitions
   state_machine: StateMachine<NavAgentState>,
   /// Movement speed in pixels per second
@@ -248,7 +248,7 @@ impl NavAgent {
   /// Set a new path to follow, transitioning to Moving state.
   ///
   /// This will transition from Computing or Idle to Moving.
-  pub fn set_path(&mut self, path: Path) {
+  pub fn set_path(&mut self, path: NavPath) {
     self.current_path = Some(path);
     // Try normal transition first, fall back to force if needed
     if self
@@ -428,7 +428,7 @@ mod tests {
   fn nav_agent_stop() {
     let mut agent = NavAgent::new(100.0);
     // Use set_path to transition to Moving (creates a minimal path)
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
 
     agent.stop();
 
@@ -456,7 +456,7 @@ mod tests {
     assert_eq!(agent.state(), NavAgentState::Idle);
 
     // Can set path to go directly to Moving
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
     assert_eq!(agent.state(), NavAgentState::Moving);
 
     // Can arrive from Moving
@@ -540,7 +540,7 @@ mod tests {
     assert_eq!(agent.state(), NavAgentState::Computing);
 
     // Path found, start moving
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
     assert_eq!(agent.state(), NavAgentState::Moving);
 
     // Arrive at destination
@@ -569,7 +569,7 @@ mod tests {
     assert_eq!(agent.state(), NavAgentState::Computing);
 
     // This time path found
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
     assert_eq!(agent.state(), NavAgentState::Moving);
   }
 
@@ -578,7 +578,7 @@ mod tests {
     let mut agent = NavAgent::new(100.0);
 
     // Get to moving state
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
     assert_eq!(agent.state(), NavAgentState::Moving);
 
     // Path gets blocked
@@ -590,7 +590,7 @@ mod tests {
     assert_eq!(agent.state(), NavAgentState::Idle);
 
     // Or recover by retrying
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
     assert!(agent.fail());
     assert!(agent.start_computing());
     assert_eq!(agent.state(), NavAgentState::Computing);
@@ -601,7 +601,7 @@ mod tests {
     let mut agent = NavAgent::new(100.0);
 
     // Complete a navigation
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
     agent.arrive();
     assert_eq!(agent.state(), NavAgentState::Arrived);
 
@@ -658,7 +658,7 @@ mod tests {
     assert_eq!(agent.previous_state(), Some(NavAgentState::Idle));
 
     // Transition to Moving
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
     assert_eq!(agent.previous_state(), Some(NavAgentState::Computing));
 
     // Transition to Arrived
@@ -699,7 +699,7 @@ mod tests {
   #[test]
   fn nav_agent_can_transition_to_from_moving() {
     let mut agent = NavAgent::new(100.0);
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
 
     // From Moving, can go to Arrived or Failed
     assert!(agent.can_transition_to(NavAgentState::Arrived));
@@ -713,7 +713,7 @@ mod tests {
   #[test]
   fn nav_agent_can_transition_to_from_arrived() {
     let mut agent = NavAgent::new(100.0);
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
     agent.arrive();
 
     // From Arrived, can go to Idle or Computing
@@ -755,13 +755,13 @@ mod tests {
 
     // Test stop from Moving
     let mut agent = NavAgent::new(100.0);
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
     agent.stop();
     assert_eq!(agent.state(), NavAgentState::Idle);
 
     // Test stop from Arrived
     let mut agent = NavAgent::new(100.0);
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
     agent.arrive();
     agent.stop();
     assert_eq!(agent.state(), NavAgentState::Idle);
@@ -802,7 +802,7 @@ mod tests {
     assert!((agent.time_in_state() - 0.5).abs() < 0.001);
 
     // Transition to Moving - time should reset
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
     assert_eq!(agent.time_in_state(), 0.0);
 
     // Accumulate time in Moving
@@ -829,7 +829,7 @@ mod tests {
     let mut agent = NavAgent::new(100.0);
     agent.pathfinding_request = Some(42);
 
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
 
     assert!(agent.pathfinding_request.is_none());
   }
@@ -837,7 +837,7 @@ mod tests {
   #[test]
   fn nav_agent_fail_clears_path_and_request() {
     let mut agent = NavAgent::new(100.0);
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
     agent.pathfinding_request = Some(42);
 
     agent.fail();
@@ -849,7 +849,7 @@ mod tests {
   #[test]
   fn nav_agent_stop_clears_everything() {
     let mut agent = NavAgent::new(100.0);
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
     agent.pathfinding_request = Some(42);
 
     agent.stop();
@@ -864,7 +864,7 @@ mod tests {
     let mut agent = NavAgent::new(100.0);
 
     // Can set path directly from Idle (skips Computing)
-    agent.set_path(Path::empty());
+    agent.set_path(NavPath::empty());
 
     assert_eq!(agent.state(), NavAgentState::Moving);
     assert_eq!(agent.previous_state(), Some(NavAgentState::Idle));

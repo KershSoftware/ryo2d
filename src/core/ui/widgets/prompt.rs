@@ -10,7 +10,7 @@ use glam::Vec2;
 use super::common::{WidgetOpts, widget_builders};
 use crate::core::input::{Binding, InputDevice, PadFamily};
 use crate::core::render::batch::Filter;
-use crate::core::text::{Icon, RichText, Span, TextLayoutOptions};
+use crate::core::text::{Icon, RichText, TextLayoutOptions, TextSpan};
 use crate::core::ui::id::UiId;
 use crate::core::ui::immediate::{PromptContext, UiContext};
 use crate::core::ui::layout::{Edges, Measure};
@@ -115,7 +115,7 @@ pub(crate) fn resolve_prompts<'t>(
     }
     let label = label_of(&bindings, prompts.family);
     // Bold in the accent, over the style the prompt was written in
-    let label_span = Span::bold().with_color(accent);
+    let label_span = TextSpan::bold().with_color(accent);
     let label_span = match &mark.span {
       Some(around) => label_span.over(around),
       None => label_span,
@@ -399,7 +399,7 @@ mod tests {
 
   /// `markup` resolved on the keyboard with `jump` on Space, and the span
   /// over the `[Space]` label
-  fn label_span(markup: &str) -> (String, Span) {
+  fn label_span(markup: &str) -> (String, TextSpan) {
     let jump = ("jump", vec![Binding::Key(KeyCode::Space)]);
     let context = prompts_with(InputDevice::Keyboard, &[jump]);
     let text = RichText::markup(markup);

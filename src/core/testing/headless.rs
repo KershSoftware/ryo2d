@@ -18,7 +18,7 @@ use crate::core::ecs::{Entity, World};
 use crate::core::engine::{Engine, EngineBuilder, FrameOutcome};
 use crate::core::error::ErrorReport;
 use crate::core::graphics::{ScreenMapping, WgpuRenderer};
-use crate::core::input::{GamepadButton, InputEvent, PadId, Rumble, Stick, Trigger};
+use crate::core::input::{GamepadButton, InputEvent, PadId, PadTrigger, Rumble, Stick};
 use crate::core::particles::StepState;
 use crate::core::render::UiRenderStats;
 use crate::core::saves::MemorySaves;
@@ -452,7 +452,7 @@ impl HeadlessEngine {
   }
 
   /// Hold a trigger of virtual pad `pad` at `value` (0..1) until set again.
-  pub fn set_trigger_n(&mut self, pad: u8, trigger: Trigger, value: f32) {
+  pub fn set_trigger_n(&mut self, pad: u8, trigger: PadTrigger, value: f32) {
     self
       .engine
       .input_mut()

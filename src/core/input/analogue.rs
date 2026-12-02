@@ -215,7 +215,7 @@ mod tests {
     }
   }
 
-  fn trigger(pad: u8, trigger: Trigger, value: f32) -> InputEvent {
+  fn trigger(pad: u8, trigger: PadTrigger, value: f32) -> InputEvent {
     InputEvent::VirtualPadTrigger {
       pad,
       trigger,
@@ -342,9 +342,9 @@ mod tests {
         }],
       );
     // The trigger: 0.52 reads 0.49 after the 0.05 deadzone, so not yet down
-    frame(&mut input, vec![trigger(0, Trigger::Right, 0.52)]);
+    frame(&mut input, vec![trigger(0, PadTrigger::Right, 0.52)]);
     assert!(!input.action_held("accelerate"));
-    frame(&mut input, vec![trigger(0, Trigger::Right, 0.6)]);
+    frame(&mut input, vec![trigger(0, PadTrigger::Right, 0.6)]);
     assert!(input.action_pressed("accelerate") && input.action_held("accelerate"));
     input.set_fixed_step(0);
     assert!(
@@ -353,10 +353,10 @@ mod tests {
     );
     input.end_fixed_steps(true);
     // 0.45 reads 0.42: still down above 0.4
-    frame(&mut input, vec![trigger(0, Trigger::Right, 0.45)]);
+    frame(&mut input, vec![trigger(0, PadTrigger::Right, 0.45)]);
     assert!(input.action_held("accelerate") && !input.action_pressed("accelerate"));
     // 0.42 reads 0.39: up
-    frame(&mut input, vec![trigger(0, Trigger::Right, 0.42)]);
+    frame(&mut input, vec![trigger(0, PadTrigger::Right, 0.42)]);
     assert!(input.action_released("accelerate") && !input.action_held("accelerate"));
 
     // A stick half: 0.55 reads 0.47 after the 0.15 deadzone
@@ -405,7 +405,7 @@ mod tests {
       Vec2::new(input.action_value("turn"), 0.0),
     );
 
-    frame(&mut input, vec![trigger(0, Trigger::Right, 0.525)]);
+    frame(&mut input, vec![trigger(0, PadTrigger::Right, 0.525)]);
     assert!((input.action_value("throttle") - 0.5).abs() < 1e-4);
     assert_eq!(input.action_value("nothing"), 0.0);
     assert_eq!(input.action_vector("nothing"), Vec2::ZERO);
@@ -428,7 +428,7 @@ mod tests {
       vec![
         key(KeyCode::KeyD, true),
         left_stick(1, 0.0, -1.0),
-        trigger(1, Trigger::Left, 1.0),
+        trigger(1, PadTrigger::Left, 1.0),
       ],
     );
     close(input.action_vector("move"), Vec2::new(1.0, 0.0));
@@ -508,7 +508,10 @@ mod tests {
     input.set_player_deadzones(Some(0.3), Some(0.2));
     frame(
       &mut input,
-      vec![left_stick(0, 0.25, 0.0), trigger(0, Trigger::Right, 0.15)],
+      vec![
+        left_stick(0, 0.25, 0.0),
+        trigger(0, PadTrigger::Right, 0.15),
+      ],
     );
     assert_eq!(
       input.action_vector("aim"),
@@ -522,7 +525,7 @@ mod tests {
     );
     frame(
       &mut input,
-      vec![left_stick(0, 0.65, 0.0), trigger(0, Trigger::Right, 0.6)],
+      vec![left_stick(0, 0.65, 0.0), trigger(0, PadTrigger::Right, 0.6)],
     );
     close(input.action_vector("aim"), Vec2::new(0.5, 0.0));
     assert!((input.action_value("throttle") - 0.5).abs() < 1e-4);
