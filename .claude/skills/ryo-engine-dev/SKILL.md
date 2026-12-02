@@ -14,7 +14,7 @@ You help developers work on the Ryo2D engine itself (games use `ryo-game-dev`).
 | Doc | Covers |
 |-----|--------|
 | `AGENTS.md` (root) | Workspace layout, dev scripts, conventions, commit rules |
-| `src/core/AGENTS.md` | Cross-cutting design, time, input, cursor and window requests |
+| `src/core/AGENTS.md` | Cross-cutting design, the layers and their exceptions, time, input, cursor and window requests |
 | `src/core/ecs/AGENTS.md` | Phases and sets, resource-scope rule, transforms, interpolation, pooling, messages |
 | `src/core/systems/AGENTS.md` | Built-in systems and how to add one |
 | `src/core/*/AGENTS.md` | Each module's conventions and decisions (read the nearest one) |
@@ -166,6 +166,23 @@ Engine::frame
 | `logging/` | The log: the engine's `log::Log`, levels per target (`RYO_LOG`), stderr, the browser console, the log file and panic hook, the ring the dev tools read, `capture_log` for tests, the prelude's macros; `src/core/logging/AGENTS.md` |
 | `window.rs`, `cursor.rs` | Window modes and requests, cursor requests |
 | `profiler.rs`, `error.rs` | Puffin macros; `ErrorReport`, to print any error with its causes (each error type lives beside what it describes) |
+
+## Layers
+
+The modules of `src/core` are in four layers, lowest first; `src/core/AGENTS.md` ("Layers" and "Upward dependencies") holds the lists, and `tests/integration/layers.rs` reads them from there:
+
+- **Foundation**: what every other layer is written with, needing nothing above it (the ECS, time, schedules, messages, logging, `Color` and `Rect`, the scene scopes).
+- **Platform**: what talks to the machine and holds what a frame is drawn with (the window, input, assets, audio, graphics, the renderer, shaders, the project file).
+- **Features**: what a game builds with (text, UI, particles, skeletons, tile maps, physics, gameplay, saves, settings, networking, ...).
+- **The scene and the engine**: `scene`, `console`, `engine` and `testing`, which run the rest.
+
+The rules:
+
+- **A module names its own layer or a lower one.** Imports inside a layer are free. Naming a higher layer is an upward dependency and stands only with a line in the notes saying what crosses, why, and what would remove it (`no_module_names_a_higher_layer_without_a_named_exception`); a line no import needs fails too (`every_named_exception_is_still_needed`), and the number of lines is capped in the test (`the_engine_has_no_more_upward_dependencies_than_it_is_known_to`).
+- **Test code may reach anywhere**: a file declared under `cfg(test)`, and an item, field or statement that carries it, is not read.
+- **A new module goes in the lowest layer whose modules are all it names**, on that layer's line in the notes; until it has one, `every_module_of_the_engine_is_in_one_layer` fails and asks for it. The notes' form is checked by `the_notes_layers_and_exceptions_read_as_written`.
+- **When the layering test fails**, move the item the import names down to the importing module's layer (a shared value type to `types`, a registration to its owner's function). Only when that is wrong, add a line to the notes with its reason and raise `MOST_EXCEPTIONS` in the test by one.
+- **Message and asset types are registered by their own module**, in its `register_messages` and `register_assets`; the engine's set-up calls those functions from two lists in a fixed order (`register_engine_messages` and `insert_registry`, `engine/mod.rs`). Keep that order: a resource is an entity, so a registration added in the middle or moved shifts every later entity's id. A new owner goes at the end of its list. `the_engines_world_lists_what_it_holds_in_the_order_it_was_made` (`engine/setup_tests.rs`) writes the world's entities, in the order they were made, to the path in `RYO_WORLD_ORDER`: compare the file before and after a change to the set-up.
 
 ## Workspace
 

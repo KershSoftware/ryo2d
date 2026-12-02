@@ -789,6 +789,23 @@ fn the_notes_layers_and_exceptions_read_as_written() {
   exceptions();
 }
 
+/// The most lines under "Upward dependencies": a new exception takes its line
+/// and a raise of this number, two deliberate edits; removing one takes only
+/// its line
+const MOST_EXCEPTIONS: usize = 23;
+
+#[test]
+fn the_engine_has_no_more_upward_dependencies_than_it_is_known_to() {
+  let listed = exceptions().len();
+  assert!(
+    listed <= MOST_EXCEPTIONS,
+    "{listed} lines under \"## {EXCEPTIONS}\" in {NOTES}, and at most {MOST_EXCEPTIONS} are \
+     allowed: an upward dependency is added deliberately, by its line in the notes and by \
+     raising MOST_EXCEPTIONS in tests/integration/layers.rs. Better, move the item down to \
+     the lower module's layer, and no line is needed (a line removed takes no change here)"
+  );
+}
+
 /// The notes' form, on text given here
 mod notes {
   use super::{exceptions_in, layers_in};

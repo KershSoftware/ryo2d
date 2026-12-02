@@ -529,6 +529,15 @@ Client-server multiplayer with listen-server support, the cargo feature `network
 | `network/` | Networking |
 | `testing/` | `HeadlessEngine`, `UiHarness` and the shared GPU for tests |
 
+## Layers
+
+The 43 modules of `src/core` are in four layers, lowest first: the **foundation** (the ECS, time, schedules, messages, logging, `Color` and `Rect`, the scene scopes), what every other layer is written with; the **platform** (the window, input, assets, audio, graphics, the renderer, shaders, the project file), what talks to the machine and holds what a frame is drawn with; the **features** (text, UI, particles, skeletons, tile maps, physics, gameplay, saves, settings, networking and the rest), what a game builds with; and **the scene and the engine** (`scene`, `console`, `engine`, `testing`), which run them. The module notes (`src/core/AGENTS.md`, "Layers" and "Upward dependencies") hold the lists.
+
+- A module names modules of its own layer or a lower one; imports inside a layer are free (`graphics` and `render` name each other). Test code may reach anywhere.
+- Naming a higher layer is an upward dependency, and stands only with a line in the notes saying what crosses, why, and what would remove it. Three kinds remain: the renderer naming the features it draws, the loaders and project settings beside the platform naming a feature's types, and the drawable components, the `Shader` asset and the world's helpers in `ecs`.
+- Message and asset types are registered by the module that owns them (`register_messages`, `register_assets`), and the engine's set-up calls those functions from two lists in a fixed order: a resource is an entity, so that order fixes every later entity's id (`the_engines_world_lists_what_it_holds_in_the_order_it_was_made`, `engine/setup_tests.rs`, writes the world's entities out to compare).
+- `tests/integration/layers.rs` reads every file of `src/core` that ships and holds it: each module is in one layer (`every_module_of_the_engine_is_in_one_layer`), no upward import is without its line (`no_module_names_a_higher_layer_without_a_named_exception`), no line is without an import (`every_named_exception_is_still_needed`), the lines are no more than the number the test allows (`the_engine_has_no_more_upward_dependencies_than_it_is_known_to`), and the notes read in their form (`the_notes_layers_and_exceptions_read_as_written`). It reads 307 pairs of modules where one names the other (1,525 lines naming another module), and 23 upward dependencies among them (56 of those lines).
+
 ## Key Dependencies
 
 | Crate | Purpose |

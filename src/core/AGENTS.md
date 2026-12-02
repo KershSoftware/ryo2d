@@ -15,7 +15,7 @@ Most subsystems have their own AGENTS.md or a skill in `.claude/skills/` (`physi
 
 The modules of `src/core` are in four layers, lowest first. The foundation is what every other layer is written with, and needs nothing above it; the platform talks to the machine and holds what a frame is drawn with; the features are what a game builds with; the scene and the engine run them. A module may name a module of its own layer or of a lower one. Naming a higher one is an upward dependency, and stands only with a line under Upward dependencies, below.
 
-Imports inside a layer are free: removing every cycle is not a goal (`graphics` and `render` name each other and are one layer). The rule is about the code that ships: test code (a file declared under `cfg(test)`, and an item, field or statement that carries it) may reach anywhere, since a module's tests may build a whole engine. A new module is given a layer here, the lowest whose modules are all it names.
+Imports inside a layer are free: removing every cycle is not a goal (`graphics` and `render` name each other and are one layer). The rule is about the code that ships: test code (a file declared under `cfg(test)`, and an item, field or statement that carries it) may reach anywhere, since a module's tests may build a whole engine. A new module is given a layer here, the lowest whose modules are all it names. Message and asset types are registered by their own module's `register_messages` and `register_assets`, so neither `messages` nor the asset server's set-up names the modules that own them; the engine's set-up calls those functions from two lists in a fixed order (`ecs/AGENTS.md`, Resources Are Entities; `asset/AGENTS.md`).
 
 A test reads this list, one line a layer in the form below (`tests/integration/layers.rs`: `the_notes_layers_and_exceptions_read_as_written`), and fails on a module of `src/core` in no layer or in two (`every_module_of_the_engine_is_in_one_layer`).
 
@@ -26,14 +26,14 @@ A test reads this list, one line a layer in the form below (`tests/integration/l
 
 ## Upward dependencies
 
-Each line is a pair of modules where a lower layer names a higher one in code that ships, and covers every import from the one to the other: what crosses, why it stands, and what would remove it or that it stays. A test reads this list, one line a pair in the form ``- `from` -> `to`: the reason`` (`tests/integration/layers.rs`): an upward dependency with no line fails it (`no_module_names_a_higher_layer_without_a_named_exception`), and so does a line that no import needs any more (`every_named_exception_is_still_needed`), so the list only shrinks.
+Each line is a pair of modules where a lower layer names a higher one in code that ships, and covers every import from the one to the other: what crosses, why it stands, and what would remove it or that it stays. A test reads this list, one line a pair in the form ``- `from` -> `to`: the reason`` (`tests/integration/layers.rs`): an upward dependency with no line fails it (`no_module_names_a_higher_layer_without_a_named_exception`), and so does a line that no import needs any more (`every_named_exception_is_still_needed`), so the list only shrinks. The number of lines is held too: at most the number written in the test (`the_engine_has_no_more_upward_dependencies_than_it_is_known_to`, 23 now), so a new exception is two deliberate edits, its line here and a raise of that number, while removing one takes only its line. When the layering test fails on a new import, move the item it names down to the importing module's layer before reaching for a line here.
 
 The renderer, naming the features it draws:
 
-- `render` -> `ui`: the renderer draws the UI's commands and retained fragments (`UiCommand`, `UiDraw`, `FragmentRun`, `UiId`, prompts, the theme's palette). Stays: a renderer names what it draws.
-- `render` -> `text`: the renderer lays out and draws text, its glyphs and its icons (`TextLayout`, `Fonts`, `GlyphFormat`, `TextIcons`). Stays: a renderer names what it draws.
-- `render` -> `tilemap`: the renderer draws the tile maps' layers, chunks and padded tiles. Stays: a renderer names what it draws.
-- `render` -> `trail`: the renderer's lines take their caps, joins and edges from the trails' `LineCap`, `LineJoin` and `LineEdge`. Stays: a renderer names what it draws.
+- `render` -> `ui`: the renderer draws the UI's commands and retained fragments (`UiCommand`, `UiCommands`, `UiDraw`, `FragmentRun`, `ScrollSlot`, `UiId`), and world text resolves its button prompts with the UI's `resolve_prompts`, `PromptContext` and the theme's accent (`UiTheme`, `Palette`). Stays: a renderer names what it draws.
+- `render` -> `text`: the renderer lays out and draws world text (`Text2d`, `RichText`) and the UI's text, with the text engine, its glyphs and its icons (`TextEngine`, `TextLayout`, `Fonts`, `GlyphRasterizer`, `GlyphFormat`, `TextIcons`). Stays: a renderer names what it draws.
+- `render` -> `tilemap`: the renderer draws the tile maps' layers, chunks and padded tiles (`MapRoot`, `MapLayers`, `TileGrid`, `Tileset`, `CHUNK_SIZE`, the `padded` cache). Stays: a renderer names what it draws.
+- `render` -> `trail`: the renderer draws `Line2D` and `Trail2D` entities with their styles and effects (`TrailStyle`, `TrailEffect`, `TextureMode`), and its debug and UI lines take their caps, joins and edges from the trails' `LineCap`, `LineJoin` and `LineEdge`. Stays: a renderer names what it draws.
 - `render` -> `skeleton`: the renderer draws skeletons' regions and meshes (`Skeleton`, `SkeletonData`, the posed parts). Stays: a renderer names what it draws.
 - `render` -> `lighting`: the frame's draw runs the lighting's own renderer (`LightingRenderer`). Stays: a renderer names what it draws.
 
@@ -43,22 +43,22 @@ Loaders and settings beside the platform, naming a feature's types:
 - `asset` -> `particles`: the loader of `ParticleEffect` (`.particles.ron`) lives in `asset/loaders/` and builds the effect's types. Stays while the loader lives in `asset/loaders/` rather than beside its type.
 - `asset` -> `text`: the loaders of `Font` and `BitmapFont` live in `asset/loaders/`. Stays while the loaders live in `asset/loaders/` rather than beside their types.
 - `asset` -> `ui`: the loaders of `UiFile` and `Theme` live in `asset/loaders/`. Stays while the loaders live in `asset/loaders/` rather than beside their types.
-- `config` -> `diagnostics`: the project file's `[debug]` section is the debug overlays' own `DebugConfig`, read straight into it. Stays: the overlays own their switches and the project file holds them.
-- `config` -> `lighting`: the project file reads its shadow quality as the lighting's `ShadowQuality`. Stays: the setting's values are the lighting's.
+- `config` -> `diagnostics`: the project file's `[debug]` section is read straight into the debug overlays' own `DebugConfig`, which the resolved configuration holds (`project.rs`, `workspace.rs`). Stays: the overlays own their switches and the project file holds them.
+- `config` -> `lighting`: the project file reads its shadow quality as the lighting's `ShadowQuality` (`ShadowQuality::from_config_name`). Stays: the setting's values are the lighting's.
 - `config` -> `particles`: the project file's particle budget defaults to the particles' `DEFAULT_PARTICLE_BUDGET`. Stays: the default is the particles' own.
 - `config` -> `ui`: the project file suggests the key a mistyped one meant with the UI file vocabulary's `edit_distance`. Stays until that small function has a home in a lower layer.
 - `graphics` -> `text`: the glyph atlas and the sprite renderer place the text engine's glyphs in the GPU's atlas pages (`GlyphImage`, `GlyphKey`, `GlyphFormat`, `Fonts`, `FontId`). Stays: the atlas holds what text draws with.
-- `graphics` -> `physics`: a composite tile builds the physics `Collider` that covers it (`CompositeTile::build_with_collider`). Stays while the composite tile lives in `graphics`.
+- `graphics` -> `physics`: a composite tile's builder makes the physics `Collider` that covers the whole tile (`CompositeTileBuilder::build_with_collider`). Stays while the composite tile lives in `graphics`.
 - `windows` -> `text`: the dev windows draw their text with the text engine's CPU rasteriser, `CpuText`. Stays: the windows are drawn without the GPU's text.
 
-The drawable components that still live in `ecs`:
+The drawable components, the `Shader` asset and the world's helpers, which live in `ecs`:
 
 - `ecs` -> `asset`: the drawable components and materials hold their images and shaders by `Handle` and `Assets`, and `Shader` is an `Asset`, which `ecs` registers with its loader (`register_assets` names `AssetServer` and `ShaderLoader`). Stays while the drawable components live in `ecs`, which registers `Shader`.
-- `ecs` -> `graphics`: the drawable components name `Image`, `RenderTarget` and `TileDirection`, and the world's helpers find the `MainCamera`. Stays while the drawable components live in `ecs`.
+- `ecs` -> `graphics`: the drawable components name `Image`, `RenderTarget` and `TileDirection`, and the world's helpers (`world_ext.rs`) keep the `MainCamera` when they despawn the game's entities. Stays while the drawable components and those helpers live in `ecs`.
 - `ecs` -> `render`: a drawable's `Renderable` names the renderer's `BlendMode` and `Filter`. Stays while the drawable components live in `ecs`.
 - `ecs` -> `shaders`: a `Shader` asset compiles and checks itself with the shaders' `custom` module (`CompiledShader`, `ShaderError`, `ShaderKind`). Stays while `Shader` lives in `ecs`.
-- `ecs` -> `particles`: the world's helpers (`world_ext.rs`) find `ParticleEmitter` entities. Stays while those helpers live in `ecs`.
-- `ecs` -> `skeleton`: the world's helpers (`world_ext.rs`) find `Skeleton` entities and skip their sockets (`skip_sockets`). Stays while those helpers live in `ecs`.
+- `ecs` -> `particles`: the world's helpers (`world_ext.rs`) set a `ParticleEmitter`'s `teleported` flag when they skip an entity's interpolation. Stays while those helpers live in `ecs`.
+- `ecs` -> `skeleton`: the world's helpers (`world_ext.rs`) reset a teleported `Skeleton`'s springs and move its sockets with it (`skip_sockets`) when they skip its interpolation. Stays while those helpers live in `ecs`.
 
 ## Time
 
