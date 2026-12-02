@@ -891,8 +891,9 @@ fn every_module_of_the_engine_is_in_one_layer() {
   let mut problems = Vec::new();
   for module in found.iter().filter(|m| !listed.contains_key(*m)) {
     problems.push(format!(
-      "  `{module}` is in no layer: add it to the line of the lowest layer whose modules \
-       are all it names (a module may name its own layer and lower ones)"
+      "  `{module}` is in no layer: add it to the line of the layer its role puts it in \
+       (the layers' descriptions in the same notes say what each is for); what it names \
+       bounds that from below, since it may name its own layer and lower ones only"
     ));
   }
   for module in listed.keys().filter(|m| !found.contains(*m)) {
@@ -949,8 +950,11 @@ fn no_module_names_a_higher_layer_without_a_named_exception() {
     "code that ships names a module of a higher layer, with no line for the pair under \
      \"## {EXCEPTIONS}\" in {NOTES}:\n{}\n\
      A module may name modules of its own layer and lower ones (\"## {LAYERS}\" in the same \
-     notes). Move the item down, or add a line under {EXCEPTIONS} in {NOTES} saying why it \
-     stands and what would remove it: - `from` -> `to`: the reason",
+     notes). Three fixes: move the item named down to the importing module's layer; move the \
+     importing module up, if it sits in too low a layer for what it is for (free when nothing \
+     below its new layer names it); or, when neither is right, add a line under {EXCEPTIONS} \
+     in {NOTES} saying why it stands and what would remove it (- `from` -> `to`: the reason), \
+     and raise EXCEPTION_LINES and UPWARD_IMPORTS in tests/integration/layers.rs to match",
     upward.join("\n")
   );
 }
@@ -1053,7 +1057,7 @@ fn every_file_of_the_engine_is_read_or_is_test_only() {
 }
 
 /// The number of lines under "Upward dependencies"
-const EXCEPTION_LINES: usize = 23;
+const EXCEPTION_LINES: usize = 19;
 
 #[test]
 fn the_list_of_upward_dependencies_has_as_many_lines_as_written_here() {
@@ -1077,7 +1081,7 @@ fn the_list_of_upward_dependencies_has_as_many_lines_as_written_here() {
 /// The upward imports in code that ships: one for each line of `src/core`
 /// that names a module of a higher layer, and one more for each further such
 /// module the line names
-const UPWARD_IMPORTS: usize = 56;
+const UPWARD_IMPORTS: usize = 40;
 
 #[test]
 fn the_engine_names_a_higher_layer_as_often_as_written_here() {
