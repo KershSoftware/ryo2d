@@ -3,7 +3,7 @@
 use glam::{Mat4, Vec2, Vec3};
 
 use crate::core::ecs::{Component, Transform};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 use super::render_layers::RenderLayers;
 

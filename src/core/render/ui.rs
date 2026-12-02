@@ -23,8 +23,8 @@ use crate::core::render::text::{TextDraw, TextPlacement, UI_GLYPH_PX};
 use crate::core::render::{DrawKind, PixelRect};
 use crate::core::text::TextLayout;
 use crate::core::trail::{LineCap, LineJoin};
+use crate::core::types::{Color, Rect};
 use crate::core::ui::immediate::UiCommand;
-use crate::core::ui::{Color, Rect};
 
 /// The UI camera's entity: no entity in the world, only a key for its
 /// uniforms and bind group

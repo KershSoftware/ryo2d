@@ -1,6 +1,7 @@
 //! UI trees shared by the engine's tests and benchmarks
 
-use crate::core::ui::{Align, Anchor, UiNode};
+use crate::core::ecs::Anchor;
+use crate::core::ui::{Align, UiNode};
 
 const TABS: [&str; 3] = ["Audio", "Video", "Controls"];
 const OPTIONS: [&str; 3] = ["Low", "Medium", "High"];

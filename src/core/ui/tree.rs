@@ -2462,9 +2462,9 @@ fn drawable(rect: Rect) -> bool {
 #[cfg(all(test, feature = "default-fonts"))]
 mod tests {
   use super::*;
+  use crate::core::ecs::Anchor;
   use crate::core::graphics::Image;
   use crate::core::trail::LineEdge;
-  use crate::core::ui::Anchor;
   use crate::core::ui::immediate::UiContext;
   use crate::core::ui::test_util::{context, context_scaled, context_with_images, text_engine};
 

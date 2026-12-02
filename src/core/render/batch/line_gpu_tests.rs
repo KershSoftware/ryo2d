@@ -16,7 +16,7 @@ use crate::core::graphics::camera_gpu::{CameraGlobals, pixels_per_unit};
 use crate::core::graphics::{Camera2d, CameraView};
 use crate::core::shaders::compose::LINE_TEST;
 use crate::core::trail::{LineCap, LineEdge, LineJoin};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 const JOINS: [LineJoin; 3] = [LineJoin::Miter, LineJoin::Bevel, LineJoin::Round];
 const CAPS: [LineCap; 3] = [LineCap::Butt, LineCap::Square, LineCap::Round];

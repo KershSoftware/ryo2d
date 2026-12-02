@@ -882,8 +882,9 @@ fn to_taffy(style: &UiStyle, parent: Option<&Flow>, measure: &Measure) -> taffy:
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::core::ecs::Anchor;
   use crate::core::ui::layout::{Align, Edges, Flow, Length, Measure, Tracks, UiStyle};
-  use crate::core::ui::{Anchor, Rect, UiId};
+  use crate::core::ui::{Rect, UiId};
   use glam::Vec2;
 
   /// The spike's text: `chars` 7-unit glyphs, 17 units a line, wrapped to the width offered

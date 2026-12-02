@@ -12,6 +12,7 @@ use crate::core::asset::{Assets, AssetsView, Handle};
 use crate::core::ecs::kernel::World;
 use crate::core::graphics::Image;
 use crate::core::text::TextReveal;
+use crate::core::types::parse_hex;
 use crate::core::ui::nodes::bindings::parse_hole;
 use crate::core::ui::nodes::{BindValue, RowShape};
 use crate::core::ui::{Color, Edges, Length, UiNode};
@@ -671,17 +672,6 @@ impl BuildCx<'_> {
 
 fn is_lowercase(name: &str) -> bool {
   name.chars().next().is_some_and(char::is_lowercase)
-}
-
-/// `#rrggbb` or `#rrggbbaa`, either case
-pub(crate) fn parse_hex(text: &str) -> Option<Color> {
-  let digits = text.strip_prefix('#')?;
-  if !matches!(digits.len(), 6 | 8) || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
-    return None;
-  }
-  let byte = |i: usize| u8::from_str_radix(&digits[i..i + 2], 16).ok();
-  let alpha = if digits.len() == 8 { byte(6)? } else { 255 };
-  Some(Color::new(byte(0)?, byte(2)?, byte(4)?, alpha))
 }
 
 /// The value an argument's wrapper holds: an enum name or `Fill` passed to

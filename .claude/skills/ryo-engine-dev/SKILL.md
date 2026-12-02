@@ -2,7 +2,7 @@
 name: ryo-engine-dev
 description: Working on the Ryo2D engine - the frame's phases, module map, resources, public API, crates, the dev_tools build condition, logging in engine code, profiling scopes and testing (the build without tools included).
 metadata:
-  version: 2.17.0
+  version: 2.18.0
 ---
 
 # Ryo2D Engine Developer
@@ -150,6 +150,7 @@ Engine::frame
 | `text/` | Fonts (`Fonts`), `TextStyle`, rich text and markup, layout (Parley), glyph rasterization (swash, fdsm), effects, reveal, `Text2d` and `CpuText` for the dev windows; GPU-free |
 | `ui/` | `UiContext` and absolute drawing (`immediate/`); ids (`id.rs`), `UiMemory` (records, widget state, focus memory), layout over Taffy (`layout/`, the only Taffy code), the subtree and its resolution (`tree.rs`), containers, widgets (`widgets/`), popups and modals, the pointer and wheel resolve (`interact.rs`), focus and navigation (`nav.rs`), the theme (`theme/`), node trees (`nodes/`) and their cache (`nodes/cache.rs`, the records and the dirty set; `tape.rs`, what a build pushed and its replay; `fragment.rs`, the unchanged subtrees kept and copied), UI files (`file/`), virtual lists (`widgets/list.rs`, `nodes/list.rs`), the `debug:ui` and `debug:ui-rebuilds` overlays (`debug.rs`) |
 | `hash.rs` | The engine's fast hasher (`FastHasher`, `FastMap`, `FastSet`, `fast_hash`) for keys it makes itself: ids, the UI's memory and layout maps, the text caches; never SipHash, never saved |
+| `types.rs` | `Color` and `Rect`, the plain value types the whole engine uses, and `parse_hex` (`#rrggbb` or `#rrggbbaa`); a foundation module, naming nothing else of the engine |
 | `asset/` | The asset registry: `AssetId` and `Handle`, the `Assets<T>` stores, `AssetServer` (keys, loaders, sources, worker threads), the pump (`pump.rs`), the watcher and its debounce (`watch.rs`), the engine's loaders (`loaders/`); `src/core/asset/AGENTS.md` |
 | `audio/` | The audio engine on kira: `AudioEngine` (device or mock backend, the voice table, limits, holds, reloads, the web's unlock), the bus tree and mixer, snapshots and ducks, spatial sound, the music player, the streamed clips' decoder (`stream.rs`), `audio_system`; `src/core/audio/AGENTS.md` |
 | `config/` | The project: `Workspace` and `Ryo.toml` reading (misspelt keys warned), the project-settings table declared once (`project_table.rs`: Ryo.toml, `RYO_EMBED_*`, `src/build.rs`), `resolve_settings`, `ProjectFile` (`ryo2d::project!()`), the save location and the browser store's name, the preference filter; `src/core/config/AGENTS.md` |

@@ -39,9 +39,10 @@ use crate::core::text::{
   TextEffects, TextEngine, TextIcons, TextLayout, TextLayoutState, TextReveal, clean_opacity,
   glyph_id, raster_size_step, reveal_alpha, subpixel_bin,
 };
+use crate::core::types::{Color, Rect};
 use crate::core::ui::immediate::PromptContext;
 use crate::core::ui::widgets::prompt::resolve_prompts;
-use crate::core::ui::{Color, Palette, Rect, UiTheme};
+use crate::core::ui::{Palette, UiTheme};
 
 /// The largest raster or pixel glyph image world text makes, in render
 /// pixels: text seen larger draws this image scaled up. A quarter of a glyph
@@ -1466,7 +1467,7 @@ fn hash_of(value: &impl Hash) -> u64 {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::core::ui::Anchor;
+  use crate::core::ecs::Anchor;
 
   /// An unrotated block at the origin, one target unit and one render
   /// pixel per layout pixel

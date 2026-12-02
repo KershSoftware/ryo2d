@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use glam::Vec2;
 
+use super::Rect;
 use super::fragment::{CaptureLog, Fragment, FragmentStats, Fragments, Role};
 use super::id::{IdScopes, TapeLog, UiId};
 use super::layout::engine::NodeDesc;
@@ -15,7 +16,6 @@ use super::tape::Place;
 #[cfg(debug_assertions)]
 use super::tape::Tape;
 use super::tree::{Keeping, Node, Placing, Subtree};
-use super::types::Rect;
 use super::widgets::drag::DragState;
 #[cfg(not(target_arch = "wasm32"))]
 use super::widgets::state_debug;

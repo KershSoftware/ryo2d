@@ -133,7 +133,7 @@ macro_rules! widget_builders {
 
       /// Where it sits in a stack, or in the UI outside any container
       /// (default the top-left)
-      pub fn anchor(mut self, anchor: $crate::core::ui::Anchor) -> Self {
+      pub fn anchor(mut self, anchor: $crate::core::ecs::Anchor) -> Self {
         self.opts.style.anchor = anchor;
         self
       }

@@ -25,7 +25,7 @@
 //! }
 //! ```
 
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// Global atmosphere settings for volumetric effects.
 ///

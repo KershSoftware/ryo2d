@@ -23,7 +23,7 @@ use crate::core::tilemap::{
   StaggerAxis, StaggerIndex, Tile, TileData, TileFlip, TileFrame, TileGrid, TileMap, TileShape,
   Tileset, TilesetImage, TilesetSource,
 };
-use crate::core::ui::Color;
+use crate::core::types::Color;
 use glam::{IVec2, UVec2, Vec2};
 
 /// Most cells a layer or a map holds (8192 x 8192)

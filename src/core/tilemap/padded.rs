@@ -1516,7 +1516,7 @@ pub(crate) mod tests {
 
   #[test]
   fn a_tileset_s_transparent_colour_pads_transparent() {
-    use crate::core::ui::Color;
+    use crate::core::types::Color;
     // Texel (x, y) of tile `id` is [x, y, id, 255]: with [3, 4, 1] the
     // transparent colour, tile 1's texel (3, 4) pads clear, and nothing else
     let mut images = Assets::new();

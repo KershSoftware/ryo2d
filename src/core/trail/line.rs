@@ -34,7 +34,7 @@ use super::{LineCap, LineEdge, LineJoin, TrailStyle};
 use crate::core::ecs::Component;
 use crate::core::ecs::Vec2;
 use crate::core::render::batch::BlendMode;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// A 2D line or polyline component.
 ///

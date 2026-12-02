@@ -5,13 +5,13 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use crate::core::asset::{AssetServer, Assets};
+use crate::core::ecs::Anchor;
 use crate::core::ecs::kernel::{
   ChildOf, Children, Component, DetectChangesMut, Entity, EntityWorldMut, Messages, QueryState,
   World, WorldId,
 };
 use crate::core::messages::register_message;
 use crate::core::text::TextReveal;
-use crate::core::ui::Anchor;
 use crate::core::ui::UiFile;
 use crate::core::ui::file::document::{TreeSource, version_of};
 use crate::core::ui::theme::warn_once;

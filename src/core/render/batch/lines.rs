@@ -70,7 +70,7 @@ use crate::core::render::{CameraDraw, DrawList, DrawTriangles};
 use crate::core::trail::{
   Line2D, LineCap, LineEdge, LineJoin, TextureMode, Trail2D, TrailEffect, TrailStyle,
 };
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// The line table holds this many lines a frame; the rest draw nothing
 pub(crate) const MAX_LINES: usize = 1 << 20;
@@ -612,7 +612,7 @@ impl LineStream {
       .lines
       .push(LineInfo::of(style, closed, along, first, count as u32));
     self.points.extend(self.filtered.iter().map(|point| {
-      let crate::core::ui::Color { r, g, b, a } = point.color;
+      let crate::core::types::Color { r, g, b, a } = point.color;
       LinePoint {
         pos: point.pos.into(),
         half_width: point.half_width,

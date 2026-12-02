@@ -3,7 +3,7 @@
 //! Each effect is a self-contained visual transformation applied to the
 //! rendered frame. Effects can be stacked and composed.
 
-use super::super::ui::Color;
+use crate::core::types::Color;
 
 /// A post-processing effect that can be applied to the rendered frame.
 ///

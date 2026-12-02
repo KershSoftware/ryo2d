@@ -13,7 +13,7 @@ use crate::core::ecs::{ResMut, Resource};
 use crate::core::graphics::RenderLayers;
 use crate::core::render::batch::{BlendMode, Filter};
 use crate::core::trail::{LineCap, LineEdge, LineJoin};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// What a debug shape is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

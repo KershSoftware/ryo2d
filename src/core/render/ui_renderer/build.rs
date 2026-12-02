@@ -35,8 +35,8 @@ use crate::core::render::ui_retain::{
 };
 use crate::core::render::{DrawGlyph, DrawPayload, PixelRect, UiSpace, reach};
 use crate::core::text::GlyphFormat;
+use crate::core::types::{Color, Rect};
 use crate::core::ui::immediate::{FragmentRun, ScrollSlot, UiCommand, UiCommands, UiDraw, shifted};
-use crate::core::ui::{Color, Rect};
 
 /// A sprite instance whose uv and kind are fixed once its texture is
 /// resident: its uv rect is placed in the texture's slot, its sampler and

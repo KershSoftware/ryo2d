@@ -8,7 +8,7 @@ use super::curve::SkeletonCurve;
 use super::data::{BoneId, SlotId};
 use super::ik::IkValues;
 use crate::core::ecs::Vec2;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// The name of the empty animation an animation state plays to fade a track
 /// out: no animation in a skeleton's data may take it

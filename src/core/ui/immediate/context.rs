@@ -37,6 +37,7 @@ use super::commands::{UiCommand, UiCommands};
 use super::input::UiInput;
 
 use crate::core::asset::{AssetId, Handle};
+use crate::core::ecs::Anchor;
 use crate::core::ecs::kernel::Entity;
 use crate::core::graphics::Image;
 use crate::core::hash::fast_hash;
@@ -62,9 +63,9 @@ use crate::core::ui::theme::{Skin, Theme, UiLook, WidgetKind, WidgetState, warn_
 use crate::core::ui::tree::{
   self, Draw, DrawKind, Leaf, Node, RecordSpec, ResolveCx, Subtree, TextLeaf, align_fraction,
 };
-use crate::core::ui::types::{Anchor, Color, Rect};
 use crate::core::ui::widgets::common::WidgetOpts;
 use crate::core::ui::widgets::prompt::resolve_prompts;
+use crate::core::ui::{Color, Rect};
 
 /// The scroll area a child of `parent` is in: `parent` when it scrolls,
 /// else `parent`'s

@@ -225,8 +225,8 @@ fn the_upload_is_the_ranges_that_changed() {
 fn a_rect_in_a_slot_builds_as_the_same_rect_placed_absolute() {
   use crate::core::render::UiSpace;
   use crate::core::render::ui::{rect_instance, scissor_of};
+  use crate::core::types::{Color, Rect};
   use crate::core::ui::immediate::{ScrollSlot, UiCommand, UiDraw};
-  use crate::core::ui::{Color, Rect};
   use glam::Vec2;
 
   let space = UiSpace {
@@ -390,8 +390,8 @@ mod slots {
   use super::*;
   use crate::core::render::UiSpace;
   use crate::core::render::ui_retain::UiRenderEnv;
+  use crate::core::types::{Color, Rect};
   use crate::core::ui::immediate::{ScrollSlot, UiCommand, UiDraw};
-  use crate::core::ui::{Color, Rect};
 
   fn env_at(px_scale: f32) -> UiRenderEnv {
     UiRenderEnv {

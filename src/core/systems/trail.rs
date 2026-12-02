@@ -22,7 +22,7 @@ mod tests {
   use super::*;
   use crate::core::ecs::{Disabled, DrawLift, Floor, Transform, Vec2};
   use crate::core::systems::test_util::{run, world};
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   #[test]
   fn a_trail_records_its_entity_s_world_position() {

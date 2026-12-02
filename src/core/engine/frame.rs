@@ -1295,7 +1295,7 @@ mod tests {
     let Some((mouse, _)) = gameplay_under(
       |ui, _| {
         ui.button("Go")
-          .at(crate::core::ui::Rect::new(0.0, 0.0, 32.0, 16.0));
+          .at(crate::core::types::Rect::new(0.0, 0.0, 32.0, 16.0));
       },
       WidgetState::default(),
       press_hold_release_at(8.0, 8.0),
@@ -1314,7 +1314,7 @@ mod tests {
     fn counted(ui: &mut crate::core::ui::UiContext, _: &mut WidgetState) {
       if ui
         .button("Go")
-        .at(crate::core::ui::Rect::new(0.0, 0.0, 32.0, 16.0))
+        .at(crate::core::types::Rect::new(0.0, 0.0, 32.0, 16.0))
         .clicked()
       {
         CLICKS.with(|clicks| clicks.set(clicks.get() + 1));
@@ -1343,7 +1343,7 @@ mod tests {
     let Some((mouse, _)) = gameplay_under(
       |ui, state| {
         ui.slider(&mut state.slider, 0.0..=1.0)
-          .at(crate::core::ui::Rect::new(10.0, 20.0, 40.0, 8.0))
+          .at(crate::core::types::Rect::new(10.0, 20.0, 40.0, 8.0))
           .show();
       },
       WidgetState::default(),
@@ -1365,7 +1365,7 @@ mod tests {
     }
     fn field(ui: &mut crate::core::ui::UiContext, state: &mut WidgetState) {
       ui.text_input(&mut state.text)
-        .at(crate::core::ui::Rect::new(0.0, 0.0, 60.0, 16.0))
+        .at(crate::core::types::Rect::new(0.0, 0.0, 60.0, 16.0))
         .show();
       TYPED.with(|typed| typed.replace(state.text.clone()));
     }
@@ -1396,7 +1396,8 @@ mod tests {
   #[test]
   fn an_overlay_s_button_takes_the_click_over_the_scene_below() {
     use crate::core::input::{Input, InputEvent};
-    use crate::core::ui::{Rect, UiContext};
+    use crate::core::types::Rect;
+    use crate::core::ui::UiContext;
     use winit::event::MouseButton;
 
     #[derive(Resource, Default)]
@@ -1835,8 +1836,9 @@ mod tests {
 
   #[test]
   fn a_scene_switched_from_ui_draws_its_ui_the_same_frame() {
+    use crate::core::types::{Color, Rect};
+    use crate::core::ui::UiContext;
     use crate::core::ui::immediate::UiCommand;
-    use crate::core::ui::{Color, Rect, UiContext};
     struct Leaves;
     impl Scene for Leaves {
       fn ui(&mut self, ui: &mut UiContext, _ctx: &mut SceneContext) -> SceneAction {
@@ -1880,8 +1882,9 @@ mod tests {
   #[cfg(dev_tools)]
   #[test]
   fn the_console_draws_above_the_top_scenes_open_lists() {
+    use crate::core::types::Rect;
+    use crate::core::ui::UiContext;
     use crate::core::ui::immediate::UiCommand;
-    use crate::core::ui::{Rect, UiContext};
     /// A menu button with its popup list open
     struct OpenList;
     impl Scene for OpenList {
@@ -1982,7 +1985,7 @@ mod tests {
     let record = e.ui.memory.current(above[0]).copied();
     assert_eq!(
       record.map(|r| r.rect),
-      Some(crate::core::ui::Rect::new(0.0, 0.0, 20.0, 20.0))
+      Some(crate::core::types::Rect::new(0.0, 0.0, 20.0, 20.0))
     );
   }
 
@@ -2354,7 +2357,7 @@ mod tests {
 
     fn ui(&mut self, ui: &mut crate::core::ui::UiContext, _ctx: &mut SceneContext) -> SceneAction {
       ui.button("Ok")
-        .at(crate::core::ui::Rect::new(20.0, 20.0, 80.0, 30.0));
+        .at(crate::core::types::Rect::new(20.0, 20.0, 80.0, 30.0));
       ui.back();
       SceneAction::Continue
     }
@@ -2500,7 +2503,8 @@ mod tests {
   #[test]
   fn a_click_on_the_console_reaches_neither_widgets_nor_gameplay() {
     use crate::core::input::{Input, InputEvent};
-    use crate::core::ui::{Rect, UiContext};
+    use crate::core::types::Rect;
+    use crate::core::ui::UiContext;
     use winit::event::MouseButton;
 
     #[derive(Resource, Default)]
@@ -2871,8 +2875,9 @@ mod tests {
 
   #[test]
   fn the_ui_debug_overlay_outlines_each_widget() {
+    use crate::core::types::Rect;
+    use crate::core::ui::UiContext;
     use crate::core::ui::immediate::{OVERLAY_LAYER, UiCommand};
-    use crate::core::ui::{Rect, UiContext};
     const AT: Rect = Rect::new(20.0, 20.0, 80.0, 30.0);
     struct OneButton;
     impl Scene for OneButton {

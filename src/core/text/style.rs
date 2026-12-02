@@ -5,8 +5,9 @@ use std::hash::{Hash, Hasher};
 use glam::Vec2;
 
 use crate::core::asset::Handle;
+use crate::core::ecs::Anchor;
 use crate::core::text::{Font, FontRole};
-use crate::core::ui::{Anchor, Color};
+use crate::core::types::Color;
 
 /// Which font a style asks for
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

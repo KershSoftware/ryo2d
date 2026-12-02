@@ -8,8 +8,9 @@ use crate::core::graphics::{Image, no_images};
 use crate::core::render::UiSpace;
 use crate::core::text::{GlyphStyle, Icon, PlacedIcon, TextIcons, TextLayout};
 use crate::core::trail::LineEdge;
+use crate::core::types::{Color, Rect};
+use crate::core::ui::UiId;
 use crate::core::ui::immediate::{FragmentRun, ScrollSlot, UiCommand, UiCommands};
-use crate::core::ui::{Color, Rect, UiId};
 
 fn env() -> UiRenderEnv {
   UiRenderEnv {

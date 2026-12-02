@@ -67,15 +67,16 @@ pub(crate) mod test_util;
 pub mod theme;
 pub(crate) mod tree;
 pub mod tween;
-mod types;
 pub(crate) mod widgets;
+
+// The engine's plain value types, for this module's children to name as `super::Color`
+use crate::core::types::{Color, Rect};
 
 // Re-export core types at module root for convenience
 pub use containers::Container;
 pub use id::UiId;
 pub use layout::{Align, Edges, Justify, Length};
 pub use response::{Response, Sense};
-pub use types::{Anchor, Color, Rect};
 pub use widgets::{
   Button, Checkbox, ChoiceList, Custom, Dropdown, ImageWidget, List, ListResponse, Modal, Painter,
   Progress, Prompt, Radio, Rebind, Scroll, Slider, Slot, Tabs, TextInput, Toggle,

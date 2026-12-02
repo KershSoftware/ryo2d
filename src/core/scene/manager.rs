@@ -970,7 +970,7 @@ mod tests {
     fn ui(&mut self, ui: &mut UiContext, _ctx: &mut SceneContext) -> SceneAction {
       let id = ui
         .dropdown(&mut self.selected, &["one", "two"])
-        .at(crate::core::ui::Rect::new(0.0, 0.0, 80.0, 20.0))
+        .at(crate::core::types::Rect::new(0.0, 0.0, 80.0, 20.0))
         .show()
         .id;
       if let Ok(mut trigger) = self.trigger.lock() {
@@ -1060,8 +1060,8 @@ mod tests {
     }
     fn ui(&mut self, ui: &mut UiContext, _ctx: &mut SceneContext) -> SceneAction {
       ui.draw_rect(
-        crate::core::ui::Rect::new(0.0, 0.0, 300.0, 300.0),
-        crate::core::ui::Color::RED,
+        crate::core::types::Rect::new(0.0, 0.0, 300.0, 300.0),
+        crate::core::types::Color::RED,
       );
       SceneAction::Continue
     }
@@ -1147,7 +1147,7 @@ mod tests {
     fn ui(&mut self, ui: &mut UiContext, _ctx: &mut SceneContext) -> SceneAction {
       let response = ui
         .button("Same")
-        .at(crate::core::ui::Rect::new(0.0, 0.0, 40.0, 20.0))
+        .at(crate::core::types::Rect::new(0.0, 0.0, 40.0, 20.0))
         .show();
       let touched = response.hovered() || response.clicked();
       self.0.lock().unwrap().push((response.id, touched));

@@ -6,7 +6,8 @@ use super::{
   colors, console_style,
 };
 use crate::core::text::TextStyle;
-use crate::core::ui::{Color, Rect, UiContext};
+use crate::core::types::{Color, Rect};
+use crate::core::ui::UiContext;
 use glam::Vec2;
 
 /// The input line's prompt

@@ -94,7 +94,7 @@ fn combine(parts: &[u64]) -> u64 {
 mod tests {
   use super::*;
   use crate::core::text::{RichText, TextLayoutOptions, TextStyle};
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   #[test]
   fn colours_change_the_cache_key_but_not_the_seed() {

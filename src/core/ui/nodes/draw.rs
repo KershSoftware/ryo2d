@@ -28,6 +28,7 @@ use std::sync::Arc;
 
 use glam::Vec2;
 
+use crate::core::ecs::Anchor;
 use crate::core::ecs::kernel::{
   Children, DetectChangesMut, Entity, EntityWorldMut, Has, Mut, ReleaseStateQueryData,
   SingleEntityQueryData, World,
@@ -37,7 +38,7 @@ use crate::core::text::{RichText, TextReveal, TextStyle};
 use crate::core::ui::env::UiEnv;
 use crate::core::ui::tape::{Read, Tape};
 use crate::core::ui::theme::warn_once;
-use crate::core::ui::{Anchor, Container, Rect, Response, Scroll, Theme, UiContext, UiId};
+use crate::core::ui::{Container, Rect, Response, Scroll, Theme, UiContext, UiId};
 
 use super::bindings::{self, UiBind};
 use super::cache::{LiveKinds, NodeRecord, Taken, UiCache};
@@ -1859,12 +1860,13 @@ fn draw_text(
 mod tests {
   use std::sync::{Arc, Mutex};
 
+  use crate::core::ecs::Anchor;
   use crate::core::ecs::kernel::{ChildOf, Children, Entity, On, World};
   use crate::core::testing::UiHarness;
   use crate::core::ui::nav::nav_targets;
   use crate::core::ui::nodes::*;
   use crate::core::ui::test_util::warnings_containing as warnings;
-  use crate::core::ui::{Align, Anchor, Rect, UiContext};
+  use crate::core::ui::{Align, Rect, UiContext};
 
   fn kids(world: &World, of: Entity) -> Vec<Entity> {
     world
@@ -2788,12 +2790,13 @@ mod drag {
 
 #[cfg(all(test, feature = "default-fonts"))]
 mod dialogs {
+  use crate::core::ecs::Anchor;
   use crate::core::ecs::kernel::{Children, Entity, World};
   use crate::core::input::Direction;
+  use crate::core::ui::Rect;
   use crate::core::ui::nav::nav_targets;
   use crate::core::ui::nodes::*;
   use crate::core::ui::test_util::UiDriver;
-  use crate::core::ui::{Anchor, Rect};
 
   fn kids(world: &World, of: Entity) -> Vec<Entity> {
     world

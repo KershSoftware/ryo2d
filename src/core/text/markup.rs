@@ -9,7 +9,7 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::core::text::rich::{PauseMark, PromptMark, RichText, TextSpan};
 use crate::core::text::style::TextFont;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Token<'a> {
@@ -351,7 +351,7 @@ fn warn_once(source: &str, problem: &str) {
 mod tests {
   use super::*;
   use crate::core::text::TextSpan;
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   #[test]
   fn plain_text_passes_through() {

@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use glam::Vec2;
 
+use crate::core::ecs::Anchor;
 use crate::core::render::batch::Filter;
 use crate::core::ui::id::key_hash;
 use crate::core::ui::immediate::UiContext;
@@ -19,7 +20,7 @@ use crate::core::ui::response::Response;
 use crate::core::ui::theme::WidgetState;
 use crate::core::ui::tree::{DrawKind, Node, RecordSpec, clean_edges};
 use crate::core::ui::widgets::drag::{DragOpts, drag_builders};
-use crate::core::ui::{Anchor, Rect, UiId};
+use crate::core::ui::{Rect, UiId};
 
 /// A scroll offset that was not finite was warned about
 static BAD_OFFSET_WARNED: AtomicBool = AtomicBool::new(false);

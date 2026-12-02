@@ -19,7 +19,7 @@ use crate::core::asset::Handle;
 use crate::core::ecs::{Component, Query, Res};
 use crate::core::render::batch::{BlendMode, Filter};
 use crate::core::time::Time;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// Controls how a parallax layer tiles horizontally.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

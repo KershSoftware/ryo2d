@@ -20,8 +20,8 @@ use crate::core::render::{
 use crate::core::shaders::compose::UI;
 use crate::core::text::{FontId, GlyphFormat, GlyphImage, GlyphKey};
 use crate::core::trail::LineEdge;
+use crate::core::types::{Color, Rect};
 use crate::core::ui::immediate::{ScrollSlot, UiCommand, UiDraw};
-use crate::core::ui::{Color, Rect};
 
 #[test]
 fn the_ui_module_validates_under_webgpu_rules() {
@@ -1489,8 +1489,8 @@ mod building {
     Fonts, GlyphRasterizer, Icon, PlacedIcon, TextEffects, TextEngine, TextIcons, TextLayout,
   };
   use crate::core::trail::LineEdge;
+  use crate::core::types::{Color, Rect};
   use crate::core::ui::immediate::{ScrollSlot, UiCommand, UiCommands, intersect};
-  use crate::core::ui::{Color, Rect};
 
   /// What the text emitters write into, shared by the build and what it is
   /// checked against (one glyph atlas, so a glyph has one slot)
@@ -4305,8 +4305,9 @@ mod upload {
   use crate::core::render::batch::Batch2D;
   use crate::core::scene::{Scene, SceneAction, SceneContext};
   use crate::core::testing::HeadlessEngine;
+  use crate::core::types::{Color, Rect};
+  use crate::core::ui::UiNode;
   use crate::core::ui::immediate::UiContext;
-  use crate::core::ui::{Color, Rect, UiNode};
 
   /// What `buffer` holds over its first `len` instances
   fn read_back(
@@ -4664,8 +4665,8 @@ mod groups_held {
   use crate::core::engine::EngineBuilder;
   use crate::core::scene::{Scene, SceneAction, SceneContext};
   use crate::core::testing::HeadlessEngine;
+  use crate::core::types::{Color, Rect};
   use crate::core::ui::immediate::UiContext;
-  use crate::core::ui::{Color, Rect};
 
   /// What the UI draws in a frame
   #[derive(Clone, Copy)]

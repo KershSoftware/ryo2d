@@ -22,7 +22,7 @@
 //!     .with_effect(SpriteEffect::color_shift(Color::RED, 0.3));
 //! ```
 
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// Visual effects that can be applied to individual sprites during rendering.
 ///

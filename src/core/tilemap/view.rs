@@ -16,7 +16,7 @@ use crate::core::ecs::{Disabled, DrawLift, Entity, Floor, Resource, World};
 use crate::core::hash::FastSet;
 use crate::core::navigation::{CellState, FloorNavigation, GridCoord, NavigationGrid, StairLink};
 use crate::core::physics::{CellRect, TileColliders};
-use crate::core::ui::Rect;
+use crate::core::types::Rect;
 
 /// A spawned tile layer's grid and where its pixels are in the world
 /// ([`MapsView::grid`]): the cell under a world point, a cell's centre and

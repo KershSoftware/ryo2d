@@ -36,7 +36,7 @@ use crate::core::graphics::{Camera2d, CameraView};
 use crate::core::hash::{FastMap, FastSet};
 use crate::core::messages::register_message;
 use crate::core::render::tiles::{moved, parallax};
-use crate::core::ui::Rect;
+use crate::core::types::Rect;
 
 /// The most chunks a streamed map has asked for and not landed yet: out on
 /// the worker, or back and waiting to land

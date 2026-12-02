@@ -11,7 +11,7 @@ use super::{GridShape, MapGrid, StaggerAxis, StaggerIndex};
 use crate::core::physics::{CellRect, HexCells};
 use crate::core::tilemap::grid::{CHUNK_SIZE, TileGrid};
 use crate::core::tilemap::test_util::FIXTURES;
-use crate::core::ui::Rect;
+use crate::core::types::Rect;
 
 use StaggerAxis::{X, Y};
 use StaggerIndex::{Even, Odd};

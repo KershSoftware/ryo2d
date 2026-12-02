@@ -19,7 +19,7 @@ use crate::core::tilemap::{
 };
 use crate::core::time::Time;
 use crate::core::trail::Trail2D;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// Tiles of `steps`
 const PLAIN: Tile = tile(0);

@@ -336,15 +336,16 @@ pub mod prelude {
 
   // UI
   pub use crate::core::render::UiResolution;
+  pub use crate::core::types::{Color, Rect};
   pub use crate::core::ui::{
-    Align, Anchor, BindValue, Color, Edges, FocusRing, Justify, Length, ListResponse, LookPatch,
-    Looks, Metrics, NodesView, Painter, Palette, Rect, Response, Sense, Sizes, Skin, TextLook,
-    TextRole, TextRoles, Theme, ThemeError, ThemeFont, ThemeSound, ThemeSoundSource, TweenColor,
-    TweenFloat, TweenRect, TweenVec2, UiArg, UiArgs, UiChecked, UiConsumed, UiContext, UiDisabled,
-    UiEvent, UiEventKind, UiFile, UiFileError, UiFileIssue, UiHidden, UiId, UiImage, UiIndex,
-    UiInput, UiInteraction, UiLabel, UiListBind, UiListRow, UiLook, UiName, UiNode, UiNodeKind,
-    UiOptions, UiReloaded, UiRoot, UiSlot, UiSounds, UiText, UiTextValue, UiTheme, UiTooltip,
-    UiTween, UiTweenLoop, UiValue, Variant, WidgetKind, WidgetLooks, WidgetState,
+    Align, BindValue, Edges, FocusRing, Justify, Length, ListResponse, LookPatch, Looks, Metrics,
+    NodesView, Painter, Palette, Response, Sense, Sizes, Skin, TextLook, TextRole, TextRoles,
+    Theme, ThemeError, ThemeFont, ThemeSound, ThemeSoundSource, TweenColor, TweenFloat, TweenRect,
+    TweenVec2, UiArg, UiArgs, UiChecked, UiConsumed, UiContext, UiDisabled, UiEvent, UiEventKind,
+    UiFile, UiFileError, UiFileIssue, UiHidden, UiId, UiImage, UiIndex, UiInput, UiInteraction,
+    UiLabel, UiListBind, UiListRow, UiLook, UiName, UiNode, UiNodeKind, UiOptions, UiReloaded,
+    UiRoot, UiSlot, UiSounds, UiText, UiTextValue, UiTheme, UiTooltip, UiTween, UiTweenLoop,
+    UiValue, Variant, WidgetKind, WidgetLooks, WidgetState,
   };
 
   /// The builder each of `UiContext`'s widget methods returns, for a helper's signature

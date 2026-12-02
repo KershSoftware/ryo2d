@@ -189,7 +189,7 @@ mod tests {
     GridShape, LayerKind, MapGrid, MapLayer, PropertyValue, Tile, TileFlip, TilesetImage,
     TilesetSource,
   };
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tilemap/ldtk");
 

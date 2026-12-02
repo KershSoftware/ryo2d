@@ -19,7 +19,7 @@ Imports inside a layer are free: removing every cycle is not a goal (`graphics` 
 
 A test reads this list, one line a layer in the form below (`tests/integration/layers.rs`: `the_notes_layers_and_exceptions_read_as_written`), and fails on a module of `src/core` in no layer or in two (`every_module_of_the_engine_is_in_one_layer`).
 
-- **foundation**: `hash`, `logging`, `profiler`, `error`, `time`, `schedule`, `state_machine`, `ecs`, `messages`
+- **foundation**: `hash`, `logging`, `profiler`, `error`, `time`, `schedule`, `state_machine`, `ecs`, `messages`, `types`
 - **platform**: `clipboard`, `config`, `window`, `windows`, `cursor`, `input`, `input_script`, `asset`, `audio`, `graphics`, `render`, `shaders`, `capture`
 - **features**: `text`, `ui`, `trail`, `lighting`, `particles`, `skeleton`, `tilemap`, `physics`, `navigation`, `gameplay`, `systems`, `saves`, `settings`, `diagnostics`, `network`
 - **scene and engine**: `scene`, `console`, `engine`, `testing`
@@ -30,7 +30,7 @@ Each line is a pair of modules where a lower layer names a higher one in code th
 
 The renderer, naming the features it draws:
 
-- `render` -> `ui`: the renderer draws the UI's commands and retained fragments (`UiCommand`, `UiDraw`, `FragmentRun`, prompts, the theme's palette) and takes its colours and rectangles as the UI's `Color` and `Rect`. Stays: a renderer names what it draws (the lines for `Color` and `Rect` go once they are foundation types).
+- `render` -> `ui`: the renderer draws the UI's commands and retained fragments (`UiCommand`, `UiDraw`, `FragmentRun`, `UiId`, prompts, the theme's palette). Stays: a renderer names what it draws.
 - `render` -> `text`: the renderer lays out and draws text, its glyphs and its icons (`TextLayout`, `Fonts`, `GlyphFormat`, `TextIcons`). Stays: a renderer names what it draws.
 - `render` -> `tilemap`: the renderer draws the tile maps' layers, chunks and padded tiles. Stays: a renderer names what it draws.
 - `render` -> `trail`: the renderer's lines take their caps, joins and edges from the trails' `LineCap`, `LineJoin` and `LineEdge`. Stays: a renderer names what it draws.
@@ -42,7 +42,7 @@ Loaders and settings beside the platform, naming a feature's types:
 - `asset` -> `skeleton`: the loader of `SkeletonData` (`.skeleton.ron`) lives in `asset/loaders/` and builds the skeleton's types, and the asset types are registered in one list here. Stays while the loader lives in `asset/loaders/` rather than beside its type.
 - `asset` -> `particles`: the loader of `ParticleEffect` (`.particles.ron`) lives in `asset/loaders/` and builds the effect's types, and the asset types are registered in one list here. Stays while the loader lives in `asset/loaders/` rather than beside its type.
 - `asset` -> `text`: the loaders of `Font` and `BitmapFont` live in `asset/loaders/`, and the asset types are registered in one list here. Stays while the loaders live in `asset/loaders/` rather than beside their types.
-- `asset` -> `ui`: the loaders of `UiFile` and `Theme` live in `asset/loaders/`; the particle and skeleton loaders read colours as the UI's `Color` (until it is a foundation type), and the particle loader parses them with the UI file's `parse_hex`; and the asset types are registered in one list here. Stays while the loaders live in `asset/loaders/` rather than beside their types.
+- `asset` -> `ui`: the loaders of `UiFile` and `Theme` live in `asset/loaders/`, and the asset types are registered in one list here. Stays while the loaders live in `asset/loaders/` rather than beside their types.
 - `config` -> `diagnostics`: the project file's `[debug]` section is the debug overlays' own `DebugConfig`, read straight into it. Stays: the overlays own their switches and the project file holds them.
 - `config` -> `lighting`: the project file reads its shadow quality as the lighting's `ShadowQuality`. Stays: the setting's values are the lighting's.
 - `config` -> `particles`: the project file's particle budget defaults to the particles' `DEFAULT_PARTICLE_BUDGET`. Stays: the default is the particles' own.
@@ -62,9 +62,6 @@ The drawable components that still live in `ecs`:
 
 What goes as types move to the module that owns them:
 
-- `ecs` -> `ui`: tweens, interpolation, sprite effects, materials and `Renderable` colour things with the UI's `Color` (and `Lerp` covers `Rect`). Until `Color` and `Rect` are foundation types.
-- `graphics` -> `ui`: the camera's clear colour, parallax and the sprite renderer use the UI's `Color`. Until `Color` is a foundation type.
-- `shaders` -> `ui`: shader effects and the shader manager take the UI's `Color`. Until `Color` is a foundation type.
 - `error` -> `graphics`: `EngineError` has a variant for the GPU's `GpuError`. Until `EngineError` is the engine's and `error` keeps only `ErrorReport`.
 - `error` -> `config`: `EngineError` has a variant for the project file's `ProjectError`. Until `EngineError` is the engine's and `error` keeps only `ErrorReport`.
 - `asset` -> `tilemap`: the tile maps' four asset types and four loaders are registered in one list here (`insert_registry`). Until each module registers its own asset types and loaders.

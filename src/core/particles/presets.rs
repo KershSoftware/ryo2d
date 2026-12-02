@@ -9,7 +9,7 @@ use super::value::{Curve, Gradient};
 use crate::core::asset::Handle;
 use crate::core::ecs::SpriteEffect;
 use crate::core::graphics::Image;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 const UP: f32 = -FRAC_PI_2;
 const DOWN: f32 = FRAC_PI_2;

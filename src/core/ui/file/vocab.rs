@@ -3,10 +3,11 @@
 //! A kind is a `UiNode` constructor in CamelCase and an option a `UiNode`
 //! method of the same name, so a file is a spelling of the builder API.
 
+use crate::core::ecs::Anchor;
 use crate::core::render::batch::Filter;
 use crate::core::text::TextAlign;
 use crate::core::ui::nodes::{RowShape, TextRole};
-use crate::core::ui::{Align, Anchor, Justify, Rect, UiNode};
+use crate::core::ui::{Align, Justify, Rect, UiNode};
 
 use super::build::BuildCx;
 use super::reader::Value;

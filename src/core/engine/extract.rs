@@ -1159,7 +1159,7 @@ fn planned_occluder<'w>(
 mod tests {
   use super::*;
   use crate::core::ecs::Transform;
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   /// An interpolated entity that moved from x = 0 to x = 10 in the last step.
   fn moved(world: &mut World, part: impl crate::core::ecs::Bundle) {

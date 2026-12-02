@@ -11,7 +11,7 @@ use glam::{Affine2, Mat2, Vec2, Vec4};
 use super::constraint::{SkeletonConstraint, SpringConstraintValues, TransformConstraintMix};
 use super::data::{BoneData, BoneInherit, SkeletonData, SlotId};
 use super::ik::IkValues;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// A bone's local transform, relative to its parent: what the setup pose and
 /// animations set. Angles are radians, y down and positive rotation

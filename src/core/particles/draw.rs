@@ -320,7 +320,7 @@ mod tests {
   use crate::core::particles::effect::ParticleEffect;
   use crate::core::particles::pool::NewParticle;
   use crate::core::particles::value::{Curve, Gradient};
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   /// The default effect as `change` leaves it, compiled
   fn compiled(change: impl FnOnce(ParticleEffect) -> ParticleEffect) -> Compiled {

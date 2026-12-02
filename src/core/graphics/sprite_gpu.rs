@@ -29,7 +29,7 @@ use crate::core::render::{DrawKind, DrawList, SpriteLook, SpriteShading};
 use crate::core::shaders::cache::{Compiled, ShaderCache, Wanted};
 use crate::core::shaders::custom::{CompiledShader, ShaderError, ShaderKind};
 use crate::core::text::{GlyphImage, GlyphKey};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// Per-instance data for GPU sprite rendering
 ///

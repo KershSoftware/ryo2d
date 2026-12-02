@@ -8,7 +8,8 @@ use crate::core::graphics::camera_mut::main_view;
 use crate::core::physics::Physics;
 use crate::core::render::DebugDraw;
 use crate::core::text::{FontRole, TextStyle};
-use crate::core::ui::{Color, Rect, UiContext};
+use crate::core::types::{Color, Rect};
+use crate::core::ui::UiContext;
 
 /// Debug overlay display mode.
 ///

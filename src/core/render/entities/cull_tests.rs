@@ -21,7 +21,7 @@ use crate::core::skeleton::{
   SkeletonDataBuilder, SkeletonInfluence, SkeletonMixBlend, SkeletonRegion, SkeletonTimeline,
   SlotId, SlotSetup, WeightedVertices,
 };
-use crate::core::ui::Color;
+use crate::core::types::Color;
 use crate::testing::asset_world;
 
 const BODY: usize = 0;

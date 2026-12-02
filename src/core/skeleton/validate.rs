@@ -3499,7 +3499,7 @@ mod tests {
     );
     let color = || SkeletonTimeline::Color {
       slot: SlotId(1),
-      frames: vec![(0.0, crate::core::ui::Color::WHITE, SkeletonCurve::Linear)],
+      frames: vec![(0.0, crate::core::types::Color::WHITE, SkeletonCurve::Linear)],
     };
     fails(
       rig().animation(wave(vec![color(), color()])),
@@ -3592,7 +3592,7 @@ mod tests {
       },
       SkeletonTimeline::Color {
         slot: SlotId(1),
-        frames: vec![(0.0, crate::core::ui::Color::WHITE, SkeletonCurve::Linear)],
+        frames: vec![(0.0, crate::core::types::Color::WHITE, SkeletonCurve::Linear)],
       },
     ];
     let data = flagged().animation(wave(beside)).build();

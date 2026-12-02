@@ -22,7 +22,7 @@ use crate::core::asset::Handle;
 use crate::core::ecs::Component;
 use crate::core::graphics::Image;
 use crate::core::render::batch::{BlendMode, Filter};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 use std::collections::VecDeque;
 
 /// How a texture is mapped along a trail

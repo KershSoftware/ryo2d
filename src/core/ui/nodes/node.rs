@@ -7,13 +7,14 @@ use std::sync::Arc;
 use glam::Vec2;
 
 use crate::core::asset::Handle;
+use crate::core::ecs::Anchor;
 use crate::core::ecs::kernel::{Bundle, Component, Entity, EntityWorldMut};
 use crate::core::graphics::Image;
 use crate::core::render::batch::Filter;
 use crate::core::text::{TextAlign, TextReveal, TextStyle};
 use crate::core::ui::file::document::TreeSource;
 use crate::core::ui::widgets::modal::MESSAGE_WIDTH as CONFIRM_MESSAGE_WIDTH;
-use crate::core::ui::{Align, Anchor, Color, Edges, Justify, Length, Rect};
+use crate::core::ui::{Align, Color, Edges, Justify, Length, Rect};
 
 use super::bindings::BindValue;
 use super::components::UiSlot;

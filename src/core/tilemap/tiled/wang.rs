@@ -6,7 +6,7 @@ use super::raw::RawTransformations;
 use super::raw::RawWangSet;
 use crate::core::asset::AssetError;
 use crate::core::tilemap::{TileTransformations, WangColor, WangKind, WangSet, WangTile};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// The tileset's transformations from what its file says
 pub(super) fn transformations(raw: &RawTransformations) -> TileTransformations {

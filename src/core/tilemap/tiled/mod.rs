@@ -29,7 +29,7 @@ mod tests {
     GridShape, ImageLayer, LayerInfo, LayerKind, PropertyValue, StaggerAxis, StaggerIndex, Tile,
     TileFlip, TileMap, Tileset, TilesetImage, TilesetSource,
   };
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tilemap/tiled");
 

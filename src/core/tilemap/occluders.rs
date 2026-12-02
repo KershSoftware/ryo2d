@@ -2098,7 +2098,7 @@ mod tests {
   /// Whether `point` is in a shadow `occluders` (each at its position) cast
   /// from a light of `radius` at `from`
   fn shadowed_by(radius: f32, point: Vec2, from: Vec2, occluders: &[Found]) -> bool {
-    let light = Light2D::point(crate::core::ui::Color::WHITE, radius).with_shadows();
+    let light = Light2D::point(crate::core::types::Color::WHITE, radius).with_shadows();
     let placed: Vec<(GlobalTransform, &LightOccluder2D, Floor)> = occluders
       .iter()
       .map(|f| {
@@ -2493,7 +2493,7 @@ mod tests {
   ) -> Option<Vec<f32>> {
     use crate::core::engine::EngineBuilder;
     use crate::core::testing::HeadlessEngine;
-    use crate::core::ui::Color;
+    use crate::core::types::Color;
     let setup = move |ctx: &mut crate::core::scene::SceneContext| {
       let light = Light2D::point(Color::WHITE, 300.0).with_intensity(0.5);
       let light = match softness {
@@ -2596,7 +2596,7 @@ mod tests {
   fn self_shadow_frame(self_shadow: bool, pixels: &[(u32, u32)]) -> Option<Vec<f32>> {
     use crate::core::engine::EngineBuilder;
     use crate::core::testing::HeadlessEngine;
-    use crate::core::ui::Color;
+    use crate::core::types::Color;
     let setup = move |ctx: &mut crate::core::scene::SceneContext| {
       let light = Light2D::point(Color::WHITE, 300.0)
         .with_intensity(0.5)

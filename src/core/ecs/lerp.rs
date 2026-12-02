@@ -6,7 +6,7 @@
 
 use glam::Vec2;
 
-use crate::core::ui::{Color, Rect};
+use crate::core::types::{Color, Rect};
 
 /// Trait for types that can be linearly interpolated.
 ///

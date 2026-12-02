@@ -690,7 +690,7 @@ pub(crate) fn source_key(kind: ShaderKind, source: &str) -> u64 {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   fn sprite_src(params: &str, body: &str) -> String {
     format!("{params}\nfn sprite(in: SpriteIn, params: Params) -> vec4<f32> {{\n{body}\n}}\n")

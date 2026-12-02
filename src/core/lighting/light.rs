@@ -30,7 +30,7 @@
 
 use super::VolumetricSettings;
 use crate::core::ecs::Component;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// A 2D light source component.
 ///

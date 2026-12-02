@@ -3,10 +3,10 @@
 //! The manager tracks active effects, handles timed effects (like flashes),
 //! and provides a clean API for enabling/disabling effects.
 
-use super::super::ui::Color;
 use super::effects::{EffectStage, PostProcessEffect};
 use crate::core::asset::Handle;
 use crate::core::ecs::{ParamValue, Resource, Shader, ShaderParams};
+use crate::core::types::Color;
 use std::time::Duration;
 
 /// Why a custom effect could not be registered

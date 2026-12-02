@@ -15,7 +15,7 @@ use crate::core::particles::testing::{
   self, Seen, count, drawn, particle_warnings, particles, snapshot, step, steps,
 };
 use crate::core::particles::value::{Curve, Gradient};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 const DT: f32 = 1.0 / 60.0;
 

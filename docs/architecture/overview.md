@@ -512,6 +512,7 @@ Client-server multiplayer with listen-server support, the cargo feature `network
 | `gameplay/` | Movement input and presets, knockback, trigger behaviours |
 | `navigation/` | Grids, A* pathfinding, agents, steering |
 | `state_machine/` | Generic state machines and stacks |
+| `types.rs` | `Color` and `Rect`, the plain value types the whole engine uses |
 | `asset/` | The asset registry (handles, stores, the server, loaders, worker threads, the pump, hot reload) |
 | `audio/` | The audio engine: the device or mock backend, the bus tree and mix, voices and limits, spatial sound, music, the streamed clips' decoder |
 | `text/` | Fonts, text styles, rich text and markup, layout, glyph rasterization, effects and reveal, world text (`Text2d`), `CpuText` for the dev windows |

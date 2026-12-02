@@ -24,7 +24,7 @@ use crate::core::text::layout::{GlyphStyle, LineInfo, PlacedGlyph, PlacedIcon, T
 use crate::core::text::rich::{Icon, RichText};
 use crate::core::text::style::{TextAlign, TextFont, TextLayoutOptions, TextOverflow, TextStyle};
 use crate::core::text::{BitmapFace, FaceSource, Font, FontId, FontRender, FontRole, Fonts};
-use crate::core::ui::Rect;
+use crate::core::types::Rect;
 
 /// Cached layouts unused for this many frames are dropped
 const CACHE_FRAMES: u64 = 120;
@@ -1992,7 +1992,7 @@ mod tests {
   use crate::core::text::{
     BitmapFont, Font, FontRole, Fonts, TextSpan, fonts_follow_assets, insert_fonts,
   };
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   const INTER: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
   const MONO: &[u8] = include_bytes!("../../assets/fonts/JetBrainsMono-Regular.ttf");
@@ -2103,7 +2103,7 @@ mod tests {
     let text = RichText::from("Anchored");
     let style = TextStyle::default();
     let top_left = TextLayoutOptions::default();
-    let centre = TextLayoutOptions::default().anchor(crate::core::ui::Anchor::Center);
+    let centre = TextLayoutOptions::default().anchor(crate::core::ecs::Anchor::Center);
     let a = engine.layout(&text, &style, &top_left, 1.0).unwrap();
     let b = engine.layout(&text, &style, &centre, 1.0).unwrap();
     assert!(Arc::ptr_eq(&a, &b), "the anchor only places the block");

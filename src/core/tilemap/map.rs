@@ -15,7 +15,7 @@ use crate::core::ecs::Component;
 use crate::core::graphics::Image;
 use crate::core::physics::CellRect;
 use crate::core::render::batch::{BlendMode, Filter};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// Where a tileset of a map comes from
 #[derive(Clone, Debug)]

@@ -9,7 +9,7 @@ use super::data::{
   BoneId, BoneInherit, SkeletonData, SkeletonEventData, SkeletonRegion, SlotBlend, SlotId,
 };
 use super::validate::{self, MAX_BONES, MAX_SLOTS, SkeletonError};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// A bone's setup pose, for [`SkeletonDataBuilder::bone`]. The default is
 /// at the parent's origin, unrotated, at unit scale, with no length

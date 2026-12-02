@@ -45,7 +45,7 @@ use crate::core::asset::{Assets, Handle};
 use crate::core::ecs::Vec2;
 use crate::core::graphics::{Image, RenderTarget, TileDirection};
 use crate::core::render::batch::{BlendMode, Filter};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 use std::sync::OnceLock;
 
 /// Configuration for a drop shadow effect on a sprite.

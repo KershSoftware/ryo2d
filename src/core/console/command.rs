@@ -9,7 +9,7 @@ use std::str::FromStr;
 #[cfg(dev_tools)]
 use crate::core::ecs::World;
 use crate::core::scene::SceneAction;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// A console command's name and help: a one-line description, and
 /// optionally a usage line and longer help text (`help <name>` shows both).

@@ -5,10 +5,11 @@ use std::sync::Arc;
 use glam::Vec2;
 
 use crate::core::asset::Handle;
+use crate::core::ecs::Anchor;
 use crate::core::ecs::kernel::{Component, Entity, Resource};
 use crate::core::graphics::Image;
 use crate::core::ui::file::document::TreeSource;
-use crate::core::ui::{Anchor, Rect, UiId};
+use crate::core::ui::{Rect, UiId};
 
 use super::cache::UiCache;
 use super::events::UiEvent;

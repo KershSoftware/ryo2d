@@ -15,7 +15,7 @@ use crate::core::particles::testing::{
 };
 use crate::core::particles::value::Gradient;
 use crate::core::physics::Collider;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 const DT: f32 = 1.0 / 60.0;
 const RADIUS: f32 = 2.0;

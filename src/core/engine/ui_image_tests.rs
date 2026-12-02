@@ -9,8 +9,9 @@ use super::*;
 use crate::core::asset::{Assets, DiskSource, Handle};
 use crate::core::graphics::{Image, WgpuRenderer};
 use crate::core::scene::{Scene, SceneAction, SceneContext};
+use crate::core::types::Rect;
 use crate::core::ui::immediate::UiCommand;
-use crate::core::ui::{Rect, UiArgs, UiContext, UiNode};
+use crate::core::ui::{UiArgs, UiContext, UiNode};
 use glam::Vec2;
 
 /// An engine over `scene` with a GPU (`None` without one), its assets read

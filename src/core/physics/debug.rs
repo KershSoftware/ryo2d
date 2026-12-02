@@ -10,7 +10,7 @@ use super::convert::from_rapier;
 use super::world::Physics;
 use crate::core::diagnostics::colors;
 use crate::core::render::DebugDraw;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// Alpha for sleeping bodies and disabled colliders.
 const DIMMED: u8 = 0x60;

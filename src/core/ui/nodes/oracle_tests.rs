@@ -358,7 +358,7 @@ fn form() -> UiNode {
   UiNode::column()
     .focus_scope()
     .gap(4.0)
-    .anchor(crate::core::ui::Anchor::TopLeft)
+    .anchor(crate::core::ecs::Anchor::TopLeft)
     .child(UiNode::text("Name"))
     .child(
       UiNode::text_input("")
@@ -411,7 +411,7 @@ fn a_text_field_looks_the_same_cached() {
       h.spawn_ui(form());
       h.spawn_ui(
         UiNode::column()
-          .anchor(crate::core::ui::Anchor::BottomRight)
+          .anchor(crate::core::ecs::Anchor::BottomRight)
           .child(UiNode::text_input("").name("loose")),
       );
     },
@@ -538,7 +538,7 @@ fn controls() -> UiNode {
   UiNode::column()
     .focus_scope()
     .gap(4.0)
-    .anchor(crate::core::ui::Anchor::BottomLeft)
+    .anchor(crate::core::ecs::Anchor::BottomLeft)
     .child(UiNode::prompt("jump"))
     .child(UiNode::rebind("jump").name("rebind"))
     .child(UiNode::text("Press [prompt=jump] to jump").markup())
@@ -647,7 +647,7 @@ fn inventory(h: &mut UiHarness) -> UiNode {
   UiNode::grid(4)
     .focus_scope()
     .gap(6.0)
-    .anchor(crate::core::ui::Anchor::Center)
+    .anchor(crate::core::ecs::Anchor::Center)
     .children((0..8).map(slot))
 }
 
@@ -764,7 +764,7 @@ impl XorShift {
 /// A HUD over the settings tree: a score caption and a bar bound by name
 fn hud() -> UiNode {
   UiNode::column()
-    .anchor(crate::core::ui::Anchor::TopLeft)
+    .anchor(crate::core::ecs::Anchor::TopLeft)
     .name("hud")
     .child(UiNode::text("Score {score}").bound())
     .child(UiNode::progress(0.5).bind("hp"))
@@ -832,7 +832,7 @@ fn three_thousand_frames_of_random_input_look_the_same_cached() {
 fn menu() -> UiNode {
   UiNode::column()
     .gap(4.0)
-    .anchor(crate::core::ui::Anchor::TopLeft)
+    .anchor(crate::core::ecs::Anchor::TopLeft)
     .child(UiNode::text("Menu").name("title"))
     .child(UiNode::button("Play").name("play"))
     .child(
@@ -1070,7 +1070,7 @@ fn a_rerun_pass_with_an_embedded_tree_looks_the_same_cached() {
     |h| {
       h.spawn_ui(
         UiNode::column()
-          .anchor(crate::core::ui::Anchor::TopLeft)
+          .anchor(crate::core::ecs::Anchor::TopLeft)
           .child(UiNode::button("Go").name("go"))
           .child(
             UiNode::column()
@@ -1144,7 +1144,7 @@ fn readers() -> UiNode {
   UiNode::column()
     .focus_scope()
     .gap(4.0)
-    .anchor(crate::core::ui::Anchor::TopLeft)
+    .anchor(crate::core::ecs::Anchor::TopLeft)
     .child(
       UiNode::row()
         .name("top row")
@@ -1249,7 +1249,7 @@ fn dialogue() -> UiNode {
   UiNode::column()
     .focus_scope()
     .gap(6.0)
-    .anchor(crate::core::ui::Anchor::BottomLeft)
+    .anchor(crate::core::ecs::Anchor::BottomLeft)
     .child(
       UiNode::text("Hello traveller. What brings you to [b]Ryo[/b]?")
         .markup()
@@ -1477,7 +1477,7 @@ const KITCHEN: [&str; 24] = [
 /// holding a popup's anchor; slots to drag between; a typewriter over a
 /// choice list; a list of 100 rows
 fn kitchen(h: &mut UiHarness) -> UiNode {
-  use crate::core::ui::Anchor;
+  use crate::core::ecs::Anchor;
   let picture = icon(h, 90, 90, 200);
   let icons = [icon(h, 200, 90, 90), icon(h, 90, 200, 90)];
   let left = UiNode::column()
@@ -1856,7 +1856,7 @@ fn shelf(count: usize, caption: &'static str) -> UiNode {
   UiNode::scroll()
     .height(260.0)
     .width(420.0)
-    .anchor(crate::core::ui::Anchor::TopLeft)
+    .anchor(crate::core::ecs::Anchor::TopLeft)
     .name("outer")
     .child(UiNode::text("Shelf"))
     .child(
@@ -1965,7 +1965,7 @@ fn shelves() -> UiNode {
   };
   UiNode::column()
     .focus_scope()
-    .anchor(crate::core::ui::Anchor::TopLeft)
+    .anchor(crate::core::ecs::Anchor::TopLeft)
     .child(
       UiNode::list(20, 110.0)
         .height(330.0)
@@ -2151,7 +2151,7 @@ fn a_kept_fragments_reads_go_up_to_the_parent_built_around_it() {
     |h| {
       h.spawn_ui(
         UiNode::column()
-          .anchor(crate::core::ui::Anchor::TopLeft)
+          .anchor(crate::core::ecs::Anchor::TopLeft)
           .child(UiNode::text("{n}").bound().name("grows"))
           .child(
             UiNode::row()
@@ -2209,7 +2209,7 @@ fn a_skin_replaced_in_place_at_another_size_redraws_its_kept_fragment() {
       h.set_theme(Theme::pixel());
       h.spawn_ui(
         UiNode::column()
-          .anchor(crate::core::ui::Anchor::TopLeft)
+          .anchor(crate::core::ecs::Anchor::TopLeft)
           .gap(4.0)
           .child(UiNode::button("Hovered").name("hovered"))
           .child(
@@ -2251,7 +2251,7 @@ fn embedded_hud() -> UiNode {
   UiNode::column()
     .embedded()
     .gap(4.0)
-    .anchor(crate::core::ui::Anchor::TopLeft)
+    .anchor(crate::core::ecs::Anchor::TopLeft)
     .name("hud")
     .child(UiNode::text("Hp 10").name("hp"))
     .child(
@@ -2300,7 +2300,7 @@ fn a_sibling_inserted_before_a_fragment() {
 fn moving_row() -> UiNode {
   UiNode::column()
     .gap(4.0)
-    .anchor(crate::core::ui::Anchor::Center)
+    .anchor(crate::core::ecs::Anchor::Center)
     .child(UiNode::button("Hovered").name("hovered"))
     .child(UiNode::text("{t}").bound().name("above"))
     .child(UiNode::column().height(0.0).name("nudge"))
@@ -2386,7 +2386,7 @@ fn a_stack_offset_moves_a_fragment() {
         UiNode::stack()
           .width(300.0)
           .height(200.0)
-          .anchor(crate::core::ui::Anchor::TopLeft)
+          .anchor(crate::core::ecs::Anchor::TopLeft)
           .child(
             UiNode::column()
               .name("moved")
@@ -2596,7 +2596,7 @@ fn a_resize_measures_text_inside_a_kept_fragment() {
           .gap(6.0)
           .width(crate::core::ui::Length::Fill)
           .max_width(400.0)
-          .anchor(crate::core::ui::Anchor::TopLeft)
+          .anchor(crate::core::ecs::Anchor::TopLeft)
           .child(UiNode::button("{w}").bound().name("hovered"))
           .child(
             UiNode::column()
@@ -2718,7 +2718,7 @@ pub(super) fn strip_list() -> UiNode {
     .name("strip")
     .children((0..12).map(card));
   UiNode::scroll()
-    .anchor(crate::core::ui::Anchor::TopLeft)
+    .anchor(crate::core::ecs::Anchor::TopLeft)
     .width(360.0)
     .height(240.0)
     .padding(6.0)
@@ -2825,7 +2825,7 @@ fn a_popup_opened_next_to_a_fragment() {
     |h| {
       h.spawn_ui(
         UiNode::column()
-          .anchor(crate::core::ui::Anchor::TopLeft)
+          .anchor(crate::core::ecs::Anchor::TopLeft)
           .gap(4.0)
           .child(UiNode::button("Hovered").name("hovered"))
           .child(
@@ -2888,7 +2888,7 @@ fn an_embedded_tree_in_closure_ui() {
     ui.grid(2)
       .id("grid")
       .gap(4.0)
-      .anchor(crate::core::ui::Anchor::TopLeft)
+      .anchor(crate::core::ecs::Anchor::TopLeft)
       .show(|ui| {
         ui.text(if (4..8).contains(&frame) {
           "A much longer cell"

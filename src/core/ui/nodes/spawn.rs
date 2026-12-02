@@ -5,8 +5,8 @@ use std::fmt;
 
 use glam::Vec2;
 
+use crate::core::ecs::Anchor;
 use crate::core::ecs::kernel::{ChildOf, Children, Entity, World};
-use crate::core::ui::Anchor;
 use crate::core::ui::theme::warn_once;
 
 use super::bindings::{self, Pattern, UiBind, UiPattern};
@@ -591,10 +591,11 @@ pub(crate) fn despawn_scene_roots(world: &mut World, scene: u64) {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::core::ecs::Anchor;
   use crate::core::ecs::kernel::{ChildOf, Children, Component};
   use crate::core::testing::UiHarness;
+  use crate::core::ui::UiNode;
   use crate::core::ui::test_util::warnings_containing as warnings;
-  use crate::core::ui::{Anchor, UiNode};
 
   #[derive(Component, Debug, PartialEq)]
   struct SlotIndex(usize);

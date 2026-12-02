@@ -1,6 +1,6 @@
-//! Basic UI types: Color, Rect, Anchor
+//! Plain value types the whole engine uses: `Color` and `Rect`
 //!
-//! These are the foundational types used throughout the UI system.
+//! A foundation module: it names nothing else of the engine.
 
 use serde::{Deserialize, Serialize};
 
@@ -193,8 +193,16 @@ impl Rect {
   }
 }
 
-// Anchor lives beside Transform; the UI re-exports it.
-pub use crate::core::ecs::transform::Anchor;
+/// `#rrggbb` or `#rrggbbaa`, either case
+pub(crate) fn parse_hex(text: &str) -> Option<Color> {
+  let digits = text.strip_prefix('#')?;
+  if !matches!(digits.len(), 6 | 8) || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+    return None;
+  }
+  let byte = |i: usize| u8::from_str_radix(&digits[i..i + 2], 16).ok();
+  let alpha = if digits.len() == 8 { byte(6)? } else { 255 };
+  Some(Color::new(byte(0)?, byte(2)?, byte(4)?, alpha))
+}
 
 // ============================================================================
 // Tests
@@ -272,17 +280,5 @@ mod tests {
     assert_eq!(expanded.y, 5.0);
     assert_eq!(expanded.width, 110.0);
     assert_eq!(expanded.height, 60.0);
-  }
-
-  #[test]
-  fn anchor_positions() {
-    let (x, y) = Anchor::TopLeft.calculate_position(10.0, 10.0, 100.0, 50.0, 800.0, 600.0);
-    assert_eq!((x, y), (10.0, 10.0));
-
-    let (x, y) = Anchor::BottomRight.calculate_position(-10.0, -10.0, 100.0, 50.0, 800.0, 600.0);
-    assert_eq!((x, y), (690.0, 540.0));
-
-    let (x, y) = Anchor::Center.calculate_position(0.0, 0.0, 100.0, 50.0, 800.0, 600.0);
-    assert_eq!((x, y), (350.0, 275.0));
   }
 }

@@ -14,7 +14,8 @@ use super::response::Response;
 use super::theme::{UiLook, WidgetKind, WidgetState};
 use super::tree::{DrawKind, RecordSpec};
 use super::widgets::drag::{DragOpts, drag_builders};
-use super::{Anchor, Color, Rect, UiId};
+use super::{Color, Rect, UiId};
+use crate::core::ecs::Anchor;
 use crate::core::render::batch::Filter;
 
 /// A container being set up: `.show(|ui| ..)` lays its contents out
@@ -453,10 +454,11 @@ impl<'u, 'a> Container<'u, 'a> {
 #[cfg(all(test, feature = "default-fonts"))]
 mod tests {
   use super::*;
+  use crate::core::ecs::Anchor;
   use crate::core::text::TextStyle;
+  use crate::core::ui::Color;
   use crate::core::ui::immediate::{UiCommand, UiCommands};
   use crate::core::ui::test_util::{UiDriver, context, text_engine};
-  use crate::core::ui::{Anchor, Color};
 
   fn texts(commands: &UiCommands) -> Vec<(u32, Vec2)> {
     commands

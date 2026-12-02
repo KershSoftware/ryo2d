@@ -9,6 +9,7 @@ use std::panic::Location;
 
 use glam::Vec2;
 
+use crate::core::ecs::Anchor;
 #[cfg(test)]
 use crate::core::ui::id::IdScopes;
 use crate::core::ui::id::key_hash;
@@ -19,7 +20,7 @@ use crate::core::ui::response::Response;
 use crate::core::ui::theme::warn_once;
 use crate::core::ui::tree::Node;
 use crate::core::ui::widgets::scroll::{Scroll, ScrollState};
-use crate::core::ui::{Anchor, Rect, UiId};
+use crate::core::ui::{Rect, UiId};
 
 /// Rows built past each edge of the view unless `.overscan` says otherwise
 const OVERSCAN: usize = 2;

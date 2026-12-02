@@ -9,7 +9,7 @@ use crate::core::ecs::{
 use crate::core::messages::{TweenCompleted, TweenStarted};
 use crate::core::text::Text2d;
 use crate::core::time::Time;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// A tweened entity with a `Transform`: its tween (`T`), where it is, and
 /// what the alpha and tint targets write
@@ -244,7 +244,7 @@ mod tests {
   use crate::core::graphics::Image;
   use crate::core::messages::{TweenCompleted, TweenStarted};
   use crate::core::systems::test_util::{clear_messages, messages, run, set_hz, world};
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   fn all(world: &mut World) {
     run(

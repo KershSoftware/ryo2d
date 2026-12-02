@@ -11,7 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::rng::ParticleRng;
 use crate::core::ecs::{Ease, Lerp};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 const TABLE_SIZE: usize = 64;
 

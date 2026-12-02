@@ -217,7 +217,7 @@ impl Engine {
 
   /// Where the open console is, which takes the pointer from the UI
   #[cfg(dev_tools)]
-  fn console_rect(&self) -> Option<crate::core::ui::Rect> {
+  fn console_rect(&self) -> Option<crate::core::types::Rect> {
     self
       .world
       .get_resource::<Console>()
@@ -227,7 +227,7 @@ impl Engine {
 
   /// No console: a build without tools
   #[cfg(not(dev_tools))]
-  fn console_rect(&self) -> Option<crate::core::ui::Rect> {
+  fn console_rect(&self) -> Option<crate::core::types::Rect> {
     None
   }
 

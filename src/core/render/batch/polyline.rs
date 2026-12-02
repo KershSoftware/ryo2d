@@ -184,7 +184,7 @@ use super::lines::{
   SEGMENT_TRIANGLES, along_half, cap_reach, filter_points, piece_list, piece_triangles,
 };
 use crate::core::trail::{LineCap, LineJoin};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// One vertex as the reference builds it (the GPU's `PieceVertex`), every
 /// number an f32.

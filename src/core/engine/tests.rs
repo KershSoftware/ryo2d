@@ -2856,7 +2856,7 @@ mod console {
   // --- The console's window: typing, completion and the log ---
 
   use crate::core::input::{Input, InputEvent};
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   /// A headless engine with no GPU (the console's input and its mirror
   /// need none), built in the caller's log scope

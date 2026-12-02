@@ -9,7 +9,7 @@ use glam::Vec2;
 use crate::core::asset::Handle;
 use crate::core::graphics::Image;
 use crate::core::text::style::{Outline, TextFont, hash_outline};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// Overrides for one run of text; unset fields keep the base style
 #[derive(Debug, Clone, Default, PartialEq)]

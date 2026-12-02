@@ -17,7 +17,7 @@ use crate::core::diagnostics::colors;
 use crate::core::ecs::{DrawLift, GlobalTransform, PreviousGlobalTransform, World, YSort};
 use crate::core::graphics::RenderLayers;
 use crate::core::render::DebugDraw;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// A joint's radius, a point's cross from end to end and the length of the
 /// line that shows which way a point faces, in the main camera's pixels

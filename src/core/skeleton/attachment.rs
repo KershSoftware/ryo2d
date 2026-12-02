@@ -3,7 +3,7 @@
 
 use super::data::{BoneId, SkeletonRegion};
 use crate::core::ecs::{Affine2, Vec2};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// Something a skin puts in a slot. Its offsets are in its bone's space
 #[derive(Debug, Clone, PartialEq)]

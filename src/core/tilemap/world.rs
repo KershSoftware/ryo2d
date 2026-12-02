@@ -9,7 +9,7 @@ use crate::core::asset::{
   Asset, AssetPath, AssetServer, Assets, Handle, LoadState, UntypedAssetId,
 };
 use crate::core::ecs::{Allow, Component, Disabled, Entity, Transform, World};
-use crate::core::ui::Rect;
+use crate::core::types::Rect;
 
 /// A Tiled world file's levels: each map with its place in the world, its
 /// neighbours worked out from the edges it shares with others (an edge in
@@ -366,7 +366,7 @@ mod tests {
   use crate::core::tilemap::{
     GridShape, LdtkProject, MapRoot, MapsView, NeighbourDirection, StaggerAxis, StaggerIndex,
   };
-  use crate::core::ui::Rect;
+  use crate::core::types::Rect;
 
   fn load_world(
     world: &mut crate::core::ecs::World,

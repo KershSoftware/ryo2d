@@ -22,9 +22,10 @@ use crate::core::input::{GamepadButton, InputEvent, PadId, PadTrigger, Rumble, S
 use crate::core::particles::StepState;
 use crate::core::render::UiRenderStats;
 use crate::core::saves::MemorySaves;
+use crate::core::types::Rect;
 use crate::core::ui::nav::nav_targets;
 use crate::core::ui::widgets::scroll::drawn_bars;
-use crate::core::ui::{Rect, UiEvent, UiId};
+use crate::core::ui::{UiEvent, UiId};
 
 /// Largest supported render target side, in pixels.
 const MAX_DIMENSION: u32 = 8192;

@@ -3,7 +3,7 @@
 use crate::core::graphics::CameraClear;
 use crate::core::graphics::renderer::DEFAULT_BACKGROUND_COLOR;
 use crate::core::render::{FrameInfo, PassScope, RenderContext, RenderPass, pass_ids};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// Clears each camera's image as its [`CameraClear`] says: to the
 /// background colour, to a colour, or (for a camera that does not clear) to

@@ -550,4 +550,16 @@ mod tests {
     assert_eq!(Anchor::TopLeft.to_pivot(), (0.0, 0.0));
     assert_eq!(Anchor::BottomRight.to_pivot(), (1.0, 1.0));
   }
+
+  #[test]
+  fn anchor_positions() {
+    let (x, y) = Anchor::TopLeft.calculate_position(10.0, 10.0, 100.0, 50.0, 800.0, 600.0);
+    assert_eq!((x, y), (10.0, 10.0));
+
+    let (x, y) = Anchor::BottomRight.calculate_position(-10.0, -10.0, 100.0, 50.0, 800.0, 600.0);
+    assert_eq!((x, y), (690.0, 540.0));
+
+    let (x, y) = Anchor::Center.calculate_position(0.0, 0.0, 100.0, 50.0, 800.0, 600.0);
+    assert_eq!((x, y), (350.0, 275.0));
+  }
 }

@@ -20,7 +20,7 @@ use crate::core::skeleton::{
   SkeletonTimeline, SlotBlend, SlotId, SlotSetup, SpringConstraintSetup, SpringConstraintValues,
   TransformConstraintMix, TransformConstraintOffset, TransformConstraintSetup, WeightedVertices,
 };
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// Loads [`SkeletonData`] from `.skeleton.ron` files, whose format the type's
 /// page describes under "The file". Every registry has it
@@ -1280,7 +1280,7 @@ mod tests {
     SlotBlend, SlotId, SlotSetup, SpringConstraintSetup, SpringConstraintValues,
     TransformConstraintMix, TransformConstraintOffset, TransformConstraintSetup, WeightedVertices,
   };
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   const PATH: &str = "rigs/hero.skeleton.ron";
   const IMAGE: &str = "rigs/hero.png";

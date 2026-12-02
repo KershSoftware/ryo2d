@@ -20,7 +20,8 @@ use crate::core::skeleton::{
 };
 use crate::core::text::TextStyle;
 use crate::core::time::Time;
-use crate::core::ui::{Color, Rect, UiContext};
+use crate::core::types::{Color, Rect};
+use crate::core::ui::UiContext;
 
 /// The moments a row has unless [`SheetOptions::moments`] says otherwise
 pub const DEFAULT_MOMENTS: u32 = 8;

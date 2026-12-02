@@ -55,7 +55,7 @@ use super::kernel::Component;
 use super::sprite_effects::SpriteEffect;
 use crate::core::asset::{Asset, Assets, Handle};
 use crate::core::shaders::custom::{self, CompiledShader, ShaderError, ShaderKind};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 use std::sync::{Arc, OnceLock};
 
 /// WGSL source for a sprite shader or a post-process effect: the game's own

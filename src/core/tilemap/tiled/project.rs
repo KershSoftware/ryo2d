@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use super::raw::RawProperty;
 use crate::core::asset::{AssetError, AssetPath, LoadContext};
 use crate::core::tilemap::{Properties, PropertyValue};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// Where a project is looked for when none is configured: the asset root
 pub(crate) const DEFAULT_PROJECT: &str = "project.tiled-project";

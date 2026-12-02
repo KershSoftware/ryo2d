@@ -1,7 +1,7 @@
 //! Typed properties, as Tiled and LDtk attach them to maps, layers, tiles
 //! and objects.
 
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// One property's value
 #[derive(Clone, Debug, PartialEq)]
@@ -117,7 +117,7 @@ impl Properties {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   #[test]
   fn properties_read_typed_and_keep_order() {

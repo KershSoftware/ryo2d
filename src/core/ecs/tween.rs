@@ -26,7 +26,7 @@
 
 use super::kernel::Component;
 use super::transform::Transform;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 use std::sync::Arc;

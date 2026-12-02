@@ -57,7 +57,7 @@ pub(crate) fn update_god_rays<'a>(
 mod tests {
   use super::*;
   use crate::core::graphics::{Camera2d, Viewport};
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   #[test]
   fn a_light_lands_where_a_half_window_camera_shows_it() {

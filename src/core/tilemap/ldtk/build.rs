@@ -25,7 +25,7 @@ use crate::core::tilemap::{
   Properties, PropertyValue, Tile, TileData, TileFlip, TileGrid, TileMap, Tileset, TilesetImage,
   TilesetSource,
 };
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// The gap LDtk leaves between levels of a linear layout (`World.reorganizeWorld`)
 const LINEAR_SPACING: u32 = 48;

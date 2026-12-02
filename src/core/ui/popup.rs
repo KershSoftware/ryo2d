@@ -12,7 +12,8 @@ use glam::Vec2;
 use super::immediate::{PAGE_LAYER, POPUP_LAYER, UiContext};
 use super::tape::{Op, Read};
 use super::tree::Subtree;
-use super::{Anchor, Rect, UiId};
+use super::{Rect, UiId};
+use crate::core::ecs::Anchor;
 use crate::core::ui::theme::warn_once;
 
 /// Room between a popup and its anchor

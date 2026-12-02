@@ -20,7 +20,7 @@ use crate::core::graphics::{Camera2d, CameraView};
 use crate::core::render::SCENE_FORMAT;
 use crate::core::shaders::compose::LINE_TEST;
 use crate::core::trail::{LineCap, LineEdge, LineJoin};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 const RESOLUTION: (u32, u32) = (1920, 1080);
 const WIDTHS: [f32; 6] = [0.5, 1.0, 2.0, 3.0, 6.0, 10.0];

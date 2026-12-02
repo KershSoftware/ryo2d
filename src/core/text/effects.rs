@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use glam::Vec2;
 
 use crate::core::ecs::Resource;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// What an effect sees for one glyph
 #[derive(Debug, Clone, PartialEq)]

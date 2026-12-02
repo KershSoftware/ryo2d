@@ -5,6 +5,7 @@ pub mod ecs;
 pub mod error;
 pub(crate) mod hash;
 pub mod messages;
+pub mod types;
 
 // Core systems
 pub mod asset;

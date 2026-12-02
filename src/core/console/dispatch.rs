@@ -145,7 +145,7 @@ fn apply(world: &mut World, action: SceneAction) -> SceneApplied {
   applied
 }
 
-fn print(world: &mut World, text: String, color: crate::core::ui::Color) {
+fn print(world: &mut World, text: String, color: crate::core::types::Color) {
   if let Some(mut console) = world.get_resource_mut::<Console>() {
     console.print_colored(text, color);
   }

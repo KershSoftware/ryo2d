@@ -17,8 +17,7 @@ use crate::core::particles::{
   NoiseForce, ParticleAlign, ParticleEffect, Space, SubEmitter, ValueRange,
 };
 use crate::core::render::batch::{BlendMode, Filter};
-use crate::core::ui::Color;
-use crate::core::ui::file::build::parse_hex;
+use crate::core::types::{Color, parse_hex};
 
 /// Loads [`ParticleEffect`]s from `.particles.ron` files, whose format the
 /// type's page describes under "The file". Every registry has it
@@ -236,7 +235,7 @@ mod defaults {
   use super::{ColorFile, ColorsFile};
   use crate::core::ecs::Ease;
   use crate::core::particles::{CurveKey, ValueRange};
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   pub(super) fn rate() -> f32 {
     10.0
@@ -535,7 +534,7 @@ mod tests {
     FrameMode, Gradient, NoiseForce, ParticleAlign, ParticleEffect, Space, SubEmitter, ValueRange,
   };
   use crate::core::render::batch::{BlendMode, Filter};
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   const PNG: &str = "fx/spark.png";
   const PATH: &str = "fx/test.particles.ron";

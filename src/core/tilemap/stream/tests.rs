@@ -28,7 +28,7 @@ use crate::core::tilemap::{
   StaggerAxis, StaggerIndex, Tile, TileData, TileFlip, TileGrid, TileLayerData, TileMap, TileShape,
   Tileset, TilesetImage, TilesetSource,
 };
-use crate::core::ui::Rect;
+use crate::core::types::Rect;
 
 /// A cell's side in pixels, and a chunk's
 const CELL: f32 = 16.0;

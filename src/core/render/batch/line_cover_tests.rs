@@ -20,7 +20,7 @@ use crate::core::graphics::{Camera2d, CameraView};
 use crate::core::render::UI_FORMAT;
 use crate::core::shaders::compose::LINE;
 use crate::core::trail::{LineCap, LineEdge, LineJoin};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 const JOINS: [LineJoin; 3] = [LineJoin::Miter, LineJoin::Bevel, LineJoin::Round];
 const CAPS: [LineCap; 3] = [LineCap::Butt, LineCap::Square, LineCap::Round];

@@ -16,7 +16,7 @@ use crate::core::ecs::interpolate::render_global;
 use crate::core::ecs::{GlobalTransform, PreviousGlobalTransform, YSort};
 use crate::core::graphics::Image;
 use crate::core::render::scratch::recycle;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// Below this, a bone's x axis has no direction to turn by
 const FLAT: f32 = 1e-6;

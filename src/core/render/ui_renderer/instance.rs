@@ -8,7 +8,7 @@ use glam::Vec2;
 use crate::core::graphics::SpriteInstance;
 use crate::core::render::PixelRect;
 use crate::core::render::batch::PieceKind;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// What an instance draws, and which fragment body draws it (`ui.wgsl`'s
 /// `KIND_` constants)

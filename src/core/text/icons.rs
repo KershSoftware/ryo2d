@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use crate::core::asset::Handle;
 use crate::core::ecs::Resource;
 use crate::core::graphics::Image;
-use crate::core::ui::Rect;
+use crate::core::types::Rect;
 
 /// A named icon: an image, or a region of one (pixels on the image)
 #[derive(Debug, Clone, PartialEq)]

@@ -8,7 +8,7 @@ use glam::Vec2;
 use crate::core::text::FontId;
 use crate::core::text::rich::Icon;
 use crate::core::text::style::{Glow, Outline, Shadow};
-use crate::core::ui::{Color, Rect};
+use crate::core::types::{Color, Rect};
 
 /// The look of one run, resolved from the base style and its span
 #[derive(Debug, Clone, PartialEq)]

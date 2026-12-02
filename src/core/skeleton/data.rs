@@ -12,7 +12,7 @@ use super::constraint::{SkeletonConstraint, SkeletonConstraintId};
 use super::skin::SkeletonSkin;
 use crate::core::asset::{Asset, AssetId, Handle};
 use crate::core::graphics::Image;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// A bone's index in [`SkeletonData::bones`]. A skeleton has at most 255
 /// bones, so an index fits a `u8`

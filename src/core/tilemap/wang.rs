@@ -1457,7 +1457,7 @@ mod tests {
     let colors = (1..=3)
       .map(|i| WangColor {
         name: format!("c{i}"),
-        color: crate::core::ui::Color::WHITE,
+        color: crate::core::types::Color::WHITE,
         tile: None,
         probability: 1.0,
         properties: Default::default(),

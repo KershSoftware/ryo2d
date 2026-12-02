@@ -58,9 +58,9 @@ use super::input::Input;
 #[cfg(dev_tools)]
 use super::text::{FontRole, TextStyle};
 #[cfg(dev_tools)]
-use super::ui::widgets::text_edit::TextEdit;
+use crate::core::types::{Color, Rect};
 #[cfg(dev_tools)]
-use super::ui::{Color, Rect};
+use super::ui::widgets::text_edit::TextEdit;
 #[cfg(dev_tools)]
 use winit::event::MouseButton;
 #[cfg(dev_tools)]

@@ -16,7 +16,7 @@ use super::constraint::{
 use super::data::{BoneData, BoneId, SkeletonData, SlotId};
 use super::ik::IkValues;
 use super::pose::{BonePose, ConstraintValues, Pose, setup_order, srgb};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// How an animation's values combine with the pose under it
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -743,7 +743,7 @@ mod tests {
     BoneSetup, IkSetup, SkeletonCurve, SkeletonEventData, SkeletonTimeline, SlotId, SlotSetup,
     SpringConstraintSetup, TransformConstraintSetup,
   };
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   /// A root bone at (1, 2), turned 0.1, scaled (2, 1), sheared (0.2, 0.3),
   /// and three slots on it: "back" showing "hand", "middle" and "front"

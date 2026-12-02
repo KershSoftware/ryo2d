@@ -4,7 +4,7 @@
 use super::command::{CommandSpec, ConsoleCommand};
 use crate::core::ecs::World;
 use crate::core::scene::{Scene, SceneContext};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// A scene's way into the console, from `ctx.console()`. Its commands run
 /// with the scene that registered them and leave with it.

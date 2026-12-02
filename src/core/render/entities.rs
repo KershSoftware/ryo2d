@@ -67,7 +67,7 @@ use crate::core::skeleton::{
   Bounds, Carrier, Drawn, MeshPart, Part, Parts, RegionQuad, Skeleton, SkeletonData, SkeletonStore,
   SlotBlend,
 };
-use crate::core::ui::Color;
+use crate::core::types::Color;
 use glam::Affine2;
 
 /// Side of the one white ellipse texture every blob and contact shadow is

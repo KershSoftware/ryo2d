@@ -63,7 +63,7 @@ use crate::core::tilemap::{
   MapObject, MapRoot, StaggerAxis, TileFlip, TileGrid, TileLayerData, Tileset, layer_z, map_asset,
   y_sort_z,
 };
-use crate::core::ui::{Color, Rect};
+use crate::core::types::{Color, Rect};
 
 /// What a layer paints every tile with
 #[derive(Clone, Copy, Debug)]

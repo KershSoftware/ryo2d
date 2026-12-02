@@ -8,7 +8,7 @@ use super::property::Properties;
 use crate::core::asset::{Asset, Handle};
 use crate::core::graphics::Image;
 use crate::core::hash::FastMap;
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// A rectangle of texels in an image: `min` inclusive, `max` exclusive
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]

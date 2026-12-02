@@ -18,7 +18,7 @@
 //! ctx.lighting().set_ambient(AmbientLight::moonlit());
 //! ```
 
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// Global ambient light settings.
 ///

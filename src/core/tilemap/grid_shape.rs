@@ -17,7 +17,7 @@ use glam::{Affine2, DVec2, I64Vec2, IVec2, UVec2, Vec2};
 use super::grid::CHUNK_SIZE;
 pub use crate::core::physics::tiles::hex::{StaggerAxis, StaggerIndex};
 use crate::core::physics::{CellRect, HexCells};
-use crate::core::ui::Rect;
+use crate::core::types::Rect;
 
 /// How a map lays its cells out: Tiled's `orientation` and its parameters
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

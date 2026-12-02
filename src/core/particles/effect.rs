@@ -9,7 +9,7 @@ use crate::core::asset::{Asset, Handle};
 use crate::core::ecs::SpriteEffect;
 use crate::core::graphics::Image;
 use crate::core::render::batch::{BlendMode, Filter};
-use crate::core::ui::Color;
+use crate::core::types::Color;
 
 /// Where in the emitter's space particles are born.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]

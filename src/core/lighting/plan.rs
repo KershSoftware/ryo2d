@@ -601,7 +601,7 @@ mod tests {
   use crate::core::ecs::kernel::QueryState;
   use crate::core::ecs::{Transform, World};
   use crate::core::lighting::{Light2D, insert_occluder_index, update_occluder_index};
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   #[test]
   fn a_soft_edge_s_widest_reach_stays_inside_the_spot_margin() {

@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use glam::Vec2;
 
+use crate::core::ecs::Anchor;
 use crate::core::ecs::{Component, Entity, Message, MessageWriter, Query, Res, Transform};
 use crate::core::render::batch::BlendMode;
 use crate::core::text::RevealClock;
 use crate::core::text::{RichText, TextLayout, TextLayoutOptions, TextStyle};
 use crate::core::time::Time;
-use crate::core::ui::Anchor;
 
 /// Text drawn in the world, sorted with sprites by `z_order`. Sizes and
 /// wrap widths are world units; the entity's transform moves, turns and

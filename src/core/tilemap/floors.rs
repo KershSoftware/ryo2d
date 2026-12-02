@@ -901,7 +901,7 @@ mod tests {
       use crate::core::schedule::{FixedSet, Phase};
       use crate::core::systems::record_trail_points;
       use crate::core::trail::Trail2D;
-      use crate::core::ui::Color;
+      use crate::core::types::Color;
       let mut maps = MapWorld::new();
       // The step's propagation and trails, as the engine places them
       maps.schedules().add_systems(

@@ -98,7 +98,7 @@ pub(crate) fn light_item(light: &FrameLight, slot: Option<u32>) -> Option<DrawLi
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::core::ui::Color;
+  use crate::core::types::Color;
 
   #[test]
   fn a_light_is_a_quad_of_its_reach_with_its_decoded_colour() {

@@ -59,7 +59,8 @@ mod tests {
   };
   use crate::core::ecs::kernel::World;
   use crate::core::graphics::Image;
-  use crate::core::ui::{Color, Theme};
+  use crate::core::types::Color;
+  use crate::core::ui::Theme;
 
   /// A 2 x 2 PNG
   fn png() -> Vec<u8> {
