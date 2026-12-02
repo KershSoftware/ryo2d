@@ -11,6 +11,78 @@ Most subsystems have their own AGENTS.md or a skill in `.claude/skills/` (`physi
 - **Assets via handles** - loaded through the asset registry (`ctx.assets()`: the `AssetServer` and each type's `Assets<T>`; `asset/AGENTS.md`) and kept alive by `Handle<T>`s; an asset is freed once its last handle drops
 - **Minimal public surface** - the engine's modules are private; a game reaches only what the roots in `lib.rs` export (The public surface, below)
 
+## Layers
+
+The modules of `src/core` are in four layers, lowest first. The foundation is what every other layer is written with, and needs nothing above it; the platform talks to the machine and holds what a frame is drawn with; the features are what a game builds with; the scene and the engine run them. A module may name a module of its own layer or of a lower one. Naming a higher one is an upward dependency, and stands only with a line under Upward dependencies, below.
+
+Imports inside a layer are free: removing every cycle is not a goal (`graphics` and `render` name each other and are one layer). The rule is about the code that ships: test code (a file declared under `cfg(test)`, and an item, field or statement that carries it) may reach anywhere, since a module's tests may build a whole engine. A new module is given a layer here, the lowest whose modules are all it names.
+
+A test reads this list, one line a layer in the form below (`tests/integration/layers.rs`: `the_notes_layers_and_exceptions_read_as_written`), and fails on a module of `src/core` in no layer or in two (`every_module_of_the_engine_is_in_one_layer`).
+
+- **foundation**: `hash`, `logging`, `profiler`, `error`, `time`, `schedule`, `state_machine`, `ecs`, `messages`
+- **platform**: `clipboard`, `config`, `window`, `windows`, `cursor`, `input`, `input_script`, `asset`, `audio`, `graphics`, `render`, `shaders`, `capture`
+- **features**: `text`, `ui`, `trail`, `lighting`, `particles`, `skeleton`, `tilemap`, `physics`, `navigation`, `gameplay`, `systems`, `saves`, `settings`, `diagnostics`, `network`
+- **scene and engine**: `scene`, `console`, `engine`, `testing`
+
+## Upward dependencies
+
+Each line is a pair of modules where a lower layer names a higher one in code that ships, and covers every import from the one to the other: what crosses, why it stands, and what would remove it or that it stays. A test reads this list, one line a pair in the form ``- `from` -> `to`: the reason`` (`tests/integration/layers.rs`): an upward dependency with no line fails it (`no_module_names_a_higher_layer_without_a_named_exception`), and so does a line that no import needs any more (`every_named_exception_is_still_needed`), so the list only shrinks.
+
+The renderer, naming the features it draws:
+
+- `render` -> `ui`: the renderer draws the UI's commands and retained fragments (`UiCommand`, `UiDraw`, `FragmentRun`, prompts, the theme's palette) and takes its colours and rectangles as the UI's `Color` and `Rect`. Stays: a renderer names what it draws (the lines for `Color` and `Rect` go once they are foundation types).
+- `render` -> `text`: the renderer lays out and draws text, its glyphs and its icons (`TextLayout`, `Fonts`, `GlyphFormat`, `TextIcons`). Stays: a renderer names what it draws.
+- `render` -> `tilemap`: the renderer draws the tile maps' layers, chunks and padded tiles. Stays: a renderer names what it draws.
+- `render` -> `trail`: the renderer's lines take their caps, joins and edges from the trails' `LineCap`, `LineJoin` and `LineEdge`. Stays: a renderer names what it draws.
+- `render` -> `skeleton`: the renderer draws skeletons' regions and meshes (`Skeleton`, `SkeletonData`, the posed parts). Stays: a renderer names what it draws.
+- `render` -> `lighting`: the frame's draw runs the lighting's own renderer (`LightingRenderer`). Stays: a renderer names what it draws.
+
+Loaders and settings beside the platform, naming a feature's types:
+
+- `asset` -> `skeleton`: the loader of `SkeletonData` (`.skeleton.ron`) lives in `asset/loaders/` and builds the skeleton's types, and the asset types are registered in one list here. Stays while the loader lives in `asset/loaders/` rather than beside its type.
+- `asset` -> `particles`: the loader of `ParticleEffect` (`.particles.ron`) lives in `asset/loaders/` and builds the effect's types, and the asset types are registered in one list here. Stays while the loader lives in `asset/loaders/` rather than beside its type.
+- `asset` -> `text`: the loaders of `Font` and `BitmapFont` live in `asset/loaders/`, and the asset types are registered in one list here. Stays while the loaders live in `asset/loaders/` rather than beside their types.
+- `asset` -> `ui`: the loaders of `UiFile` and `Theme` live in `asset/loaders/`; the particle and skeleton loaders read colours as the UI's `Color` (until it is a foundation type), and the particle loader parses them with the UI file's `parse_hex`; and the asset types are registered in one list here. Stays while the loaders live in `asset/loaders/` rather than beside their types.
+- `config` -> `diagnostics`: the project file's `[debug]` section is the debug overlays' own `DebugConfig`, read straight into it. Stays: the overlays own their switches and the project file holds them.
+- `config` -> `lighting`: the project file reads its shadow quality as the lighting's `ShadowQuality`. Stays: the setting's values are the lighting's.
+- `config` -> `particles`: the project file's particle budget defaults to the particles' `DEFAULT_PARTICLE_BUDGET`. Stays: the default is the particles' own.
+- `config` -> `ui`: the project file suggests the key a mistyped one meant with the UI file vocabulary's `edit_distance`. Stays until that small function has a home in a lower layer.
+- `graphics` -> `text`: the glyph atlas and the sprite renderer place the text engine's glyphs in the GPU's atlas pages (`GlyphImage`, `GlyphKey`, `GlyphFormat`, `Fonts`, `FontId`). Stays: the atlas holds what text draws with.
+- `graphics` -> `physics`: a composite tile builds the physics `Collider` that covers it (`CompositeTile::build_with_collider`). Stays while the composite tile lives in `graphics`.
+- `windows` -> `text`: the dev windows draw their text with the text engine's CPU rasteriser, `CpuText`. Stays: the windows are drawn without the GPU's text.
+
+The drawable components that still live in `ecs`:
+
+- `ecs` -> `asset`: the drawable components and materials hold their images and shaders by `Handle` and `Assets`, and `Shader` is an `Asset`. Stays while the drawable components live in `ecs`.
+- `ecs` -> `graphics`: the drawable components name `Image`, `RenderTarget` and `TileDirection`, and the world's helpers find the `MainCamera`. Stays while the drawable components live in `ecs`.
+- `ecs` -> `render`: a drawable's `Renderable` names the renderer's `BlendMode` and `Filter`. Stays while the drawable components live in `ecs`.
+- `ecs` -> `shaders`: a `Shader` asset compiles and checks itself with the shaders' `custom` module (`CompiledShader`, `ShaderError`, `ShaderKind`). Stays while `Shader` lives in `ecs`.
+- `ecs` -> `particles`: the world's helpers (`world_ext.rs`) find `ParticleEmitter` entities. Stays while those helpers live in `ecs`.
+- `ecs` -> `skeleton`: the world's helpers (`world_ext.rs`) find `Skeleton` entities and skip their sockets (`skip_sockets`). Stays while those helpers live in `ecs`.
+
+What goes as types move to the module that owns them:
+
+- `ecs` -> `ui`: tweens, interpolation, sprite effects, materials and `Renderable` colour things with the UI's `Color` (and `Lerp` covers `Rect`). Until `Color` and `Rect` are foundation types.
+- `graphics` -> `ui`: the camera's clear colour, parallax and the sprite renderer use the UI's `Color`. Until `Color` is a foundation type.
+- `shaders` -> `ui`: shader effects and the shader manager take the UI's `Color`. Until `Color` is a foundation type.
+- `error` -> `graphics`: `EngineError` has a variant for the GPU's `GpuError`. Until `EngineError` is the engine's and `error` keeps only `ErrorReport`.
+- `error` -> `config`: `EngineError` has a variant for the project file's `ProjectError`. Until `EngineError` is the engine's and `error` keeps only `ErrorReport`.
+- `asset` -> `tilemap`: the tile maps' four asset types and four loaders are registered in one list here (`insert_registry`). Until each module registers its own asset types and loaders.
+- `messages` -> `physics`: the engine's messages are registered in one list here (`register_engine_messages`), the collision, trigger, contact and joint messages among them. Until each module registers its own messages.
+- `messages` -> `particles`: the engine's messages are registered in one list here, `ParticleCollision` and `EmitterFinished` among them. Until each module registers its own messages.
+- `messages` -> `skeleton`: the engine's messages are registered in one list here, `SkeletonEvent` and `SkeletonTrackEvent` among them. Until each module registers its own messages.
+- `messages` -> `gameplay`: the engine's messages are registered in one list here, `MovementEvent`, `PickedUp`, `Killed` and `CheckpointReached` among them. Until each module registers its own messages.
+- `messages` -> `text`: the engine's messages are registered in one list here, `TextRevealed` among them. Until each module registers its own messages.
+- `messages` -> `ui`: the engine's messages are registered in one list here, `UiEvent`, `UiReloaded` and `UiListBind` among them. Until each module registers its own messages.
+- `messages` -> `tilemap`: the engine's messages are registered in one list here, `MapEvent`, `FloorChanged` and `ChunkEvent` among them. Until each module registers its own messages.
+- `messages` -> `saves`: the engine's messages are registered in one list here, `SaveFinished` among them. Until each module registers its own messages.
+- `messages` -> `settings`: the engine's messages are registered in one list here, `SettingsSaveFailed` among them. Until each module registers its own messages.
+- `messages` -> `input`: the engine's messages are registered in one list here, `PlayerJoined` and `PlayerPadLost` among them. Until each module registers its own messages.
+- `audio` -> `scene`: the audio registers what it clears when a scene ends with the scene's `SceneScope` and `register_scene_scope`. Until scene scopes are registered through a foundation module.
+- `particles` -> `scene`: the particles register what they clear when a scene ends with the scene's `SceneScope` and `register_scene_scope`. Until scene scopes are registered through a foundation module.
+- `skeleton` -> `scene`: skeletons register what they clear when a scene ends with the scene's `SceneScope` and `register_scene_scope`. Until scene scopes are registered through a foundation module.
+- `physics` -> `scene`: the physics step reads the scene's `PhysicsPaused`. Until `PhysicsPaused` is physics', where its one reader is.
+
 ## Time
 
 `Time` (`time.rs`) is a resource and `ctx.time` in scene callbacks, with three clocks:

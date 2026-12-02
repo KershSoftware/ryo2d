@@ -87,3 +87,6 @@ mod source;
 
 #[path = "integration/surface.rs"]
 mod surface;
+
+#[path = "integration/layers.rs"]
+mod layers;
