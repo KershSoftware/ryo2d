@@ -13,8 +13,7 @@ use crate::core::config::DisplayMode;
 #[cfg(dev_tools)]
 use crate::core::console::Console;
 use crate::core::diagnostics::FrameCost;
-use crate::core::ecs::kernel::CheckChangeTicks;
-use crate::core::ecs::kernel::Messages;
+use crate::core::ecs::kernel::{CheckChangeTicks, Messages};
 use crate::core::ecs::{On, Res, ResMut, Resource, World};
 use crate::core::error::EngineError;
 use crate::core::input::{Input, InputEvent, PlayerEvent, PlayerJoined, PlayerPadLost};

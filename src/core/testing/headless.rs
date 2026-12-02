@@ -178,6 +178,12 @@ impl HeadlessEngine {
   }
 
   /// Run one frame: exactly one fixed update, then render.
+  ///
+  /// # Errors
+  ///
+  /// [`HeadlessError::Gpu`] or [`HeadlessError::Engine`] when the frame, or
+  /// the engine's set-up, failed: the engine has then ended, and every later
+  /// step is `Ok(StepOutcome::Quit)`.
   pub fn step(&mut self) -> Result<StepOutcome, HeadlessError> {
     let dt = self.engine.fixed_timestep();
     self.frame_of(dt)

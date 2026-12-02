@@ -28,7 +28,8 @@ pub enum HeadlessError {
   #[error("no frame presented yet")]
   NoFrame,
 
-  /// Rendering a frame failed
+  /// Rendering a frame failed. After a step returns it the engine has
+  /// ended, and every later step is `Ok(StepOutcome::Quit)`
   #[error(transparent)]
   Gpu(#[from] GpuError),
 
@@ -40,7 +41,9 @@ pub enum HeadlessError {
   #[error(transparent)]
   Project(#[from] ProjectError),
 
-  /// The run failed: a frame found one of the engine's resources missing
+  /// The run failed: a frame found one of the engine's resources missing.
+  /// After a step returns it the engine has ended, and every later step is
+  /// `Ok(StepOutcome::Quit)`
   #[error(transparent)]
   Engine(#[from] EngineError),
 }

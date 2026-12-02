@@ -4,6 +4,21 @@
 //! [`Engine::run`] opens a window (`window.rs`) and runs one frame
 //! (`frame.rs`) per redraw. Each frame ends by drawing the world
 //! (`extract.rs`).
+//!
+//! The files:
+//! - `mod.rs`: `Engine`, the parts with no file of their own, building
+//!   the engine and the run
+//! - `builder.rs`: `EngineBuilder` and the resolution of a build
+//! - `config.rs`: `EngineConfig`, what a build resolved
+//! - `frozen.rs`: `Frozen`, which keeps the config from being changed
+//! - `gpu.rs`: `GpuState`, what the engine draws with
+//! - `frame.rs`: one frame's stages, in order, and the resource check
+//! - `ui_pass.rs`: the UI pass, its part and its functions
+//! - `extract.rs`: drawing a frame, its part and its stages
+//! - `window.rs`: the window loop and the window's, the cursor's and the
+//!   developer windows' parts
+//! - `rumble.rs`: the pads' motors
+//! - `slow_frame.rs`: slow-frame warnings
 
 mod builder;
 mod config;
@@ -223,10 +238,11 @@ struct ScriptedRun {
   input: InputScript,
   /// Built headless (`HeadlessEngine`, `RYO_HEADLESS`): no wall-clock overlays
   headless: bool,
-  // Headless runs (`RYO_HEADLESS`), and the wall time each of their steps
-  // takes at least (`RYO_HEADLESS_HZ`)
+  /// A headless run (`RYO_HEADLESS`): no window, frames drawn offscreen
   offscreen: bool,
+  /// The headless run's `RYO_*` values were invalid: it is refused
   refused: bool,
+  /// The wall time each headless step takes at least (`RYO_HEADLESS_HZ`)
   pace: Option<std::time::Duration>,
 }
 
@@ -264,6 +280,12 @@ struct RunState {
 }
 
 /// The main engine struct
+///
+/// Four fields no one concern owns (`config`, `debug`, `world`,
+/// `schedules`) and eleven parts, one for each concern (`dev_windows` only
+/// natively with the developer tools). A part is a plain struct the engine
+/// owns, never a resource. Fields drop in the order declared, which is the
+/// engine's old one: each part sits where its first field did.
 pub struct Engine {
   /// What the build resolved
   config: Frozen<EngineConfig>,

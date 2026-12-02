@@ -60,14 +60,13 @@ pub(super) struct DrawState {
   pub(super) glyph_raster: crate::core::text::GlyphRasterizer,
   /// The text warnings already given
   pub(super) text_warned: std::collections::HashSet<u64>,
-  // Each camera's uniform buffer, kept across frames
+  /// Each camera's uniform buffer, kept across frames
   pub(super) camera_uniforms: crate::core::graphics::camera_gpu::CameraUniforms,
-  // The frame's cameras in render order (reused across frames), the
-  // texture cameras left out for want of their target, and those already
-  // warned about
+  /// The frame's cameras in render order (reused across frames)
   pub(super) camera_draws: Vec<crate::core::render::CameraDraw>,
-  // Extraction's buffers, emptied and refilled each frame (borrowed items
-  // are recycled into the frame's lifetime)
+  /// Each camera's globals: like `lights`, `parallax` and `poly_points`,
+  /// one of extraction's buffers, emptied and refilled each frame (borrowed
+  /// items are recycled into the frame's lifetime)
   pub(super) camera_globals: Vec<(Entity, CameraGlobals)>,
   pub(super) lights: Vec<FrameLight>,
   /// The lights' query, made the first frame
@@ -76,7 +75,9 @@ pub(super) struct DrawState {
   pub(super) occluder_query: Option<QueryState<OccluderItem>>,
   pub(super) parallax: Vec<crate::core::graphics::SpriteInstance>,
   pub(super) poly_points: Vec<crate::core::render::batch::PolyPoint>,
+  /// The texture cameras left out of the frame for want of their target
   pub(super) targetless_cameras: Vec<Entity>,
+  /// The targetless cameras already warned about
   pub(super) warned_targetless: std::collections::HashSet<Entity>,
   pub(super) list: crate::core::render::DrawList,
   pub(super) batch_collector: crate::core::graphics::BatchCollector,
@@ -106,6 +107,9 @@ impl Engine {
     outcome
   }
 
+  /// Names the draw's stages in order, each a function over the parts it
+  /// needs; a new step joins the stage its work belongs to or is a stage of
+  /// its own
   fn draw_frame(&mut self) -> PresentOutcome {
     let render_start = Instant::now();
     // A font a system added after the UI pass is known before any text is
@@ -345,8 +349,8 @@ fn collect_lights(
 }
 
 /// The render targets' textures, the cameras in render order and each
-/// one's uniforms; gives whether the frame is lit and whether it is pixel
-/// art
+/// one's camera globals (their uniforms are synced in `prepare_batches`);
+/// gives whether the frame is lit and whether it is pixel art
 fn plan_cameras(
   gpu: &mut GpuState,
   draw: &mut DrawState,
@@ -366,7 +370,7 @@ fn plan_cameras(
     ..
   } = clocks;
   // The render targets' textures, then the cameras in render order and
-  // each one's uniforms: its matrix, image size, clocks and pixel
+  // each one's camera globals: its matrix, image size, clocks and pixel
   // snapping (sprite effects and custom sprite shaders animate on game
   // time)
   let targets = world.get_resource::<RenderTargets>();

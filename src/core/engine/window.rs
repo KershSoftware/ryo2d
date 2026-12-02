@@ -34,7 +34,9 @@ use crate::core::window::{WindowInfo, WindowRequest};
 
 /// The window, and what the window loop keeps about it
 pub(super) struct WindowState {
-  /// There once the GPU is ready
+  /// The game window, there once it is made: natively with the GPU, on
+  /// the web in `resumed`, before the GPU arrives (`gpu_arrived` finishes
+  /// the set-up with it)
   pub(super) handle: Option<Arc<Window>>,
   /// The game window has the focus
   pub(super) focused: bool,
@@ -46,14 +48,14 @@ pub(super) struct WindowState {
   pub(super) occluded: bool,
   /// The surface is to be configured again before the next draw
   pub(super) needs_reconfigure: bool,
-  // Delivers the web's asynchronous GPU setup and save store to the event loop
+  /// Delivers the web's asynchronous GPU setup and save store to the event loop
   #[cfg(target_arch = "wasm32")]
   pub(super) proxy: Option<EventLoopProxy<EngineEvent>>,
   /// The first scene waits for both
   #[cfg(target_arch = "wasm32")]
   pub(super) startup: WebStartup,
   pub(super) last_size: (u32, u32),
-  // The window has a zero side: frames run but nothing is drawn
+  /// The window has a zero side: frames run but nothing is drawn
   pub(super) minimized: bool,
   /// Run the frame's logic but do not draw it (an unfocused window with
   /// background rendering off)

@@ -54,7 +54,7 @@ pub(crate) struct UiPassLog {
 
 /// The UI pass's state, and what the draw reads after it. Kept on the engine
 /// and out of the world on purpose: a resource is an entity, so one would
-/// shift the game's entity ids. Engine-owned, not a resource.
+/// shift the game's entity ids.
 pub(super) struct UiPassState {
   /// Text layout, synced with `Fonts`
   pub(super) text: TextEngine,
