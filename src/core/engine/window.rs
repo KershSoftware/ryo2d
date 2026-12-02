@@ -12,7 +12,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowAttributes, WindowId};
 
 use super::frame::should_pace_frames;
-use super::{Engine, EngineEvent, FrameOutcome, SceneHost};
+use super::{Engine, EngineEvent, FrameOutcome, GpuState, SceneHost};
 use crate::core::audio::AudioEngine;
 use crate::core::config::DisplayMode;
 use crate::core::cursor::{CursorRequest, CursorShape};
@@ -177,7 +177,7 @@ impl Engine {
   /// The dev windows the run opens at start: the profiler for `ryo2d dev
   /// --profiler`, the logger for `[debug] logger_window`
   fn open_dev_windows_at_start(&mut self, event_loop: &ActiveEventLoop) {
-    let Some(renderer) = &self.renderer else {
+    let Some(GpuState { renderer, .. }) = &self.gpu else {
       return;
     };
     let (Some(instance), Some(adapter)) = (renderer.instance(), renderer.adapter()) else {
@@ -212,7 +212,7 @@ impl Engine {
     #[cfg(feature = "profiler")]
     let profiler = std::mem::take(&mut self.pending_open_profiler);
     let logger = std::mem::take(&mut self.pending_open_logger);
-    let Some(renderer) = &self.renderer else {
+    let Some(GpuState { renderer, .. }) = &self.gpu else {
       return;
     };
     let (Some(instance), Some(adapter)) = (renderer.instance(), renderer.adapter()) else {
@@ -421,7 +421,7 @@ impl Engine {
     let Some(vsync) = self.pending_vsync.take() else {
       return;
     };
-    if let Some(renderer) = &mut self.renderer {
+    if let Some(GpuState { renderer, .. }) = &mut self.gpu {
       renderer.set_vsync(vsync);
     }
     self.world.resource_mut::<WindowInfo>().set_vsync(vsync);
@@ -1004,13 +1004,13 @@ impl ApplicationHandler<EngineEvent> for Engine {
         event_loop.exit();
       }
       // Nothing to draw until the GPU is ready (the web sets it up late)
-      WindowEvent::RedrawRequested if self.renderer.is_some() => {
+      WindowEvent::RedrawRequested if self.gpu.is_some() => {
         self.dev_windows_frame_start();
         crate::core::profiler::new_frame();
 
         if self.surface_needs_reconfigure {
           self.surface_needs_reconfigure = false;
-          if let (Some(window), Some(renderer)) = (&self.window, &mut self.renderer) {
+          if let (Some(window), Some(GpuState { renderer, .. })) = (&self.window, &mut self.gpu) {
             let size = window.inner_size();
             if size.width > 0 && size.height > 0 {
               renderer.resize(size.width, size.height);
@@ -1036,8 +1036,7 @@ impl ApplicationHandler<EngineEvent> for Engine {
 
         self.after_frame(frame_start);
         let presentation_blocks = self
-          .renderer
-          .as_ref()
+          .renderer()
           .is_some_and(WgpuRenderer::presentation_blocks);
         if should_pace_frames(presentation_blocks, presented) {
           self.pace_frame();

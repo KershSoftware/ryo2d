@@ -630,7 +630,7 @@ impl HeadlessEngine {
     &self,
     page: crate::core::graphics::GlyphPage,
   ) -> Option<u64> {
-    self.engine.sprite_gpu.as_ref()?.glyph_page_generation(page)
+    self.engine.sprites()?.glyph_page_generation(page)
   }
 
   /// Every rumble request made, oldest first (the newest 4096 at least),
@@ -662,22 +662,14 @@ impl HeadlessEngine {
   /// render targets' (tests that watch an image's texture go with it)
   #[doc(hidden)]
   pub fn texture_count(&self) -> usize {
-    self
-      .engine
-      .sprite_gpu
-      .as_ref()
-      .map_or(0, |gpu| gpu.texture_count())
+    self.engine.sprites().map_or(0, |gpu| gpu.texture_count())
   }
 
   /// How many times an image's pixels have been written to the GPU (tests
   /// that watch what is uploaded again)
   #[doc(hidden)]
   pub fn image_uploads(&self) -> u64 {
-    self
-      .engine
-      .sprite_gpu
-      .as_ref()
-      .map_or(0, |gpu| gpu.image_uploads())
+    self.engine.sprites().map_or(0, |gpu| gpu.image_uploads())
   }
 
   /// Whether image `id`'s new version is being written into a new texture
@@ -690,8 +682,7 @@ impl HeadlessEngine {
   ) -> bool {
     self
       .engine
-      .sprite_gpu
-      .as_ref()
+      .sprites()
       .is_some_and(|gpu| gpu.upload_pending(id))
   }
 
@@ -699,18 +690,14 @@ impl HeadlessEngine {
   /// (tests that watch a dropped one go)
   #[cfg(test)]
   pub(crate) fn spread_uploads(&self) -> usize {
-    self
-      .engine
-      .sprite_gpu
-      .as_ref()
-      .map_or(0, |gpu| gpu.spread_uploads())
+    self.engine.sprites().map_or(0, |gpu| gpu.spread_uploads())
   }
 
   /// Write at most `bytes` of image pixels a frame into textures being
   /// replaced (tests that spread a small image over many frames)
   #[cfg(test)]
   pub(crate) fn set_upload_budget(&mut self, bytes: u64) {
-    if let Some(gpu) = self.engine.sprite_gpu.as_mut() {
+    if let Some(gpu) = self.engine.sprites_mut() {
       gpu.set_upload_budget(bytes);
     }
   }
@@ -719,7 +706,7 @@ impl HeadlessEngine {
   /// does (tests of that fallback)
   #[cfg(test)]
   pub(crate) fn refuse_atlas_pages(&mut self) {
-    if let Some(gpu) = self.engine.sprite_gpu.as_mut() {
+    if let Some(gpu) = self.engine.sprites_mut() {
       gpu.refuse_atlas_pages();
     }
   }
@@ -778,11 +765,7 @@ impl HeadlessEngine {
   /// freed font's glyphs go)
   #[doc(hidden)]
   pub fn glyph_count(&self, font: crate::core::text::FontId) -> usize {
-    self
-      .engine
-      .sprite_gpu
-      .as_ref()
-      .map_or(0, |gpu| gpu.glyphs_of(font))
+    self.engine.sprites().map_or(0, |gpu| gpu.glyphs_of(font))
   }
 
   /// How many glyph pages (and their textures) there are, of every format
@@ -791,8 +774,7 @@ impl HeadlessEngine {
   pub fn glyph_page_count(&self) -> usize {
     self
       .engine
-      .sprite_gpu
-      .as_ref()
+      .sprites()
       .map_or(0, |gpu| gpu.glyph_page_count())
   }
 
@@ -800,11 +782,7 @@ impl HeadlessEngine {
   /// standalone texture (tests that watch an image's room freed)
   #[doc(hidden)]
   pub fn atlas_rects(&self) -> usize {
-    self
-      .engine
-      .sprite_gpu
-      .as_ref()
-      .map_or(0, |gpu| gpu.atlas_rects())
+    self.engine.sprites().map_or(0, |gpu| gpu.atlas_rects())
   }
 
   /// How many GPU resources the shadow atlas has made since the engine
@@ -814,8 +792,7 @@ impl HeadlessEngine {
   pub fn shadow_atlas_builds(&self) -> u64 {
     self
       .engine
-      .lighting
-      .as_ref()
+      .lighting()
       .map_or(0, |lighting| lighting.shadow_atlas_builds())
   }
 
@@ -825,8 +802,7 @@ impl HeadlessEngine {
   pub fn tile_chunks(&self) -> Vec<(Entity, IVec2)> {
     let mut chunks: Vec<(Entity, IVec2)> = self
       .engine
-      .batch
-      .as_ref()
+      .batch()
       .map(|batch| batch.chunks().built_chunks().collect())
       .unwrap_or_default();
     chunks.sort_by_key(|&(layer, chunk)| (layer, chunk.y, chunk.x));
@@ -841,8 +817,7 @@ impl HeadlessEngine {
   pub fn spilling_tile_chunks(&self) -> Vec<(Entity, IVec2)> {
     let mut chunks: Vec<(Entity, IVec2)> = self
       .engine
-      .batch
-      .as_ref()
+      .batch()
       .map(|batch| batch.chunks().spilling_chunks().collect())
       .unwrap_or_default();
     chunks.sort_by_key(|&(layer, chunk)| (layer, chunk.y, chunk.x));
@@ -1018,7 +993,7 @@ impl HeadlessEngine {
   /// with the world passes); `None` stops it
   #[doc(hidden)]
   pub fn stamp_line_corners(&mut self, stamps: Option<(wgpu::QuerySet, u32)>) {
-    if let Some(batch) = self.engine.batch.as_mut() {
+    if let Some(batch) = self.engine.batch_mut() {
       batch.stamp_corners(stamps);
     }
   }
@@ -1030,8 +1005,7 @@ impl HeadlessEngine {
   pub fn line_corners_built(&self) -> bool {
     self
       .engine
-      .batch
-      .as_ref()
+      .batch()
       .is_some_and(|batch| batch.builds_corners())
   }
 

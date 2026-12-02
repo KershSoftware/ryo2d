@@ -909,7 +909,7 @@ fn a_mesh_no_camera_sees_is_not_pushed_or_uploaded() {
   // Only the mesh on the screen is an item, and its triangles start the
   // stream: the far one's were taken back
   assert_eq!(mesh_ranges(&engine), [(0, 6)]);
-  let gpu = engine.engine.sprite_gpu.as_ref().unwrap();
+  let gpu = engine.engine.sprites().unwrap();
   let uploaded = |x: f32| {
     images
       .iter()

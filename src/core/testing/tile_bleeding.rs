@@ -214,7 +214,7 @@ fn seams(
 
 /// `seams` over the engine's world as it is
 fn swept(engine: &mut HeadlessEngine, own: usize, sweep: &Sweep) -> Vec<String> {
-  let gpu = engine.engine.sprite_gpu.as_ref().expect("renderer");
+  let gpu = engine.engine.sprites().expect("renderer");
   assert_eq!(
     gpu.standalone_entity_count(),
     own,

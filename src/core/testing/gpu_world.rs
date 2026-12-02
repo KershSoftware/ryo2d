@@ -95,7 +95,7 @@ fn varying_shadows_do_not_grow_the_texture_cache() {
   let Some(mut engine) = engine(builder) else {
     return;
   };
-  let count = |engine: &HeadlessEngine| engine.engine.sprite_gpu.as_ref().unwrap().texture_count();
+  let count = |engine: &HeadlessEngine| engine.engine.sprites().unwrap().texture_count();
   engine.step().unwrap();
   let first = count(&engine);
   engine.step_frames(200).unwrap();
@@ -131,7 +131,7 @@ fn off_screen_entities_are_not_uploaded() {
       .map(|(at, renderable)| (at.translation.x, renderable.image.clone()))
       .collect()
   };
-  let gpu = engine.engine.sprite_gpu.as_ref().unwrap();
+  let gpu = engine.engine.sprites().unwrap();
   let uploaded = |x: f32| {
     images
       .iter()
@@ -167,7 +167,7 @@ fn large_standalone_entity_textures_are_bounded() {
     }
     engine.step().unwrap();
   }
-  let gpu = engine.engine.sprite_gpu.as_ref().unwrap();
+  let gpu = engine.engine.sprites().unwrap();
   assert!(
     gpu.standalone_entity_count() <= 64,
     "standalone entity textures: {}",
@@ -686,7 +686,7 @@ fn the_batch_grows_past_its_first_capacity() {
   };
   engine.step_frames(2).unwrap();
   let frame = engine.frame().unwrap();
-  let batch = engine.engine.batch.as_ref().unwrap();
+  let batch = engine.engine.batch().unwrap();
   assert_eq!(batch.capacity(), 2048);
   // The last sprite drawn (column 49, row 39) shows
   assert_eq!(frame.get_pixel(98, 78).0, [200, 40, 40, 255]);
@@ -959,7 +959,7 @@ fn the_map(engine: &mut HeadlessEngine) -> Entity {
 }
 
 fn chunks(engine: &HeadlessEngine) -> &crate::core::render::batch::ChunkStore {
-  engine.engine.batch.as_ref().unwrap().chunks()
+  engine.engine.batch().unwrap().chunks()
 }
 
 /// A pixel-art engine `size` px square over `setup`, read back exactly
@@ -1146,8 +1146,7 @@ fn a_view_past_the_chunk_arena_s_cap_draws_what_fits_and_warns_once() {
   };
   engine
     .engine
-    .batch
-    .as_mut()
+    .batch_mut()
     .unwrap()
     .chunks_mut()
     .set_cap(2500);
@@ -1159,7 +1158,7 @@ fn a_view_past_the_chunk_arena_s_cap_draws_what_fits_and_warns_once() {
   assert_eq!(store.chunk_count(), 2, "the chunks that fit are built");
   assert!(store.instances_in_use() <= 2500, "within the cap");
   assert_eq!(store.full_warnings(), 1, "warned once");
-  let batch = engine.engine.batch.as_ref().unwrap();
+  let batch = engine.engine.batch().unwrap();
   assert!(
     batch.chunk_buffer_capacity() <= 2500,
     "the GPU buffer stays within the cap: {}",
@@ -1250,7 +1249,7 @@ fn a_despawned_map_frees_its_chunks() {
   };
   engine.step_frames(2).unwrap();
   assert!(chunks(&engine).instances_in_use() > 0);
-  assert!(engine.engine.batch.as_ref().unwrap().has_chunk_buffer());
+  assert!(engine.engine.batch().unwrap().has_chunk_buffer());
   assert_eq!(
     crate::core::render::tiles::TileDrawer::padded_count(engine.world()),
     2
@@ -1261,7 +1260,7 @@ fn a_despawned_map_frees_its_chunks() {
   assert_eq!(chunks(&engine).chunk_count(), 0);
   assert_eq!(chunks(&engine).instances_in_use(), 0);
   assert!(
-    !engine.engine.batch.as_ref().unwrap().has_chunk_buffer(),
+    !engine.engine.batch().unwrap().has_chunk_buffer(),
     "the arena's buffer goes"
   );
   // The padded tilesets are kept a while, as a map of them may come back
@@ -1308,7 +1307,7 @@ fn a_large_tileset_draws_from_its_own_texture() {
   assert_eq!(frame.get_pixel(8, 8).0, colour(0));
   assert_eq!(frame.get_pixel(24, 8).0, colour(57));
   assert_eq!(frame.get_pixel(40, 24).0, colour(99));
-  let gpu = engine.engine.sprite_gpu.as_ref().unwrap();
+  let gpu = engine.engine.sprites().unwrap();
   assert_eq!(gpu.standalone_entity_count(), 1, "a texture of its own");
 }
 
@@ -1414,7 +1413,7 @@ fn two_cameras_each_draw_their_own_view_of_a_map() {
     .map(|(entity, camera)| (camera.order, entity))
     .collect();
   cameras.sort();
-  let batch = engine.engine.batch.as_ref().unwrap();
+  let batch = engine.engine.batch().unwrap();
   let chunk_draws = |camera: Entity| {
     batch
       .draws(camera, true)

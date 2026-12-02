@@ -150,7 +150,7 @@ impl Engine {
     if !self.engine_resources_present() {
       return FrameOutcome::Failed;
     }
-    if let Some(error) = self.renderer.as_ref().and_then(|r| r.take_fault()) {
+    if let Some(error) = self.renderer().and_then(|r| r.take_fault()) {
       return FrameOutcome::Fatal(error);
     }
     let frame_start = Instant::now();
@@ -757,7 +757,7 @@ impl Engine {
   /// Screen units per logical window pixel (1 without a renderer, where
   /// the pointer is not mapped either)
   fn logical_to_screen(&self) -> f32 {
-    self.renderer.as_ref().map_or(1.0, |renderer| {
+    self.renderer().map_or(1.0, |renderer| {
       let scale = renderer.mapping().scale();
       if scale.is_finite() && scale > 0.0 {
         self.world.resource::<WindowInfo>().scale_factor() as f32 / scale
@@ -977,7 +977,7 @@ impl Engine {
   /// Record one UI pass into the frame's UI commands (replacing any earlier
   /// pass's) and apply what it consumed; `None` before the GPU is up.
   fn draw_ui(&mut self) -> Option<SceneAction> {
-    self.renderer.as_ref()?;
+    self.renderer()?;
     let started = Instant::now();
     self.ui_commands.clear();
     // Fonts added since the pump (a scene's `on_enter`) are laid out with

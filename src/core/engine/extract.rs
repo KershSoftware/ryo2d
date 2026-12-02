@@ -3,7 +3,7 @@
 
 use web_time::Instant;
 
-use super::{Engine, PresentOutcome, SceneHost};
+use super::{Engine, GpuState, PresentOutcome, SceneHost};
 use crate::core::asset::{Asset, AssetEvent, AssetId};
 use crate::core::diagnostics::{DebugStats, OverlayFlags, overlay_shapes};
 use crate::core::ecs::interpolate::render_global;
@@ -44,18 +44,6 @@ use crate::core::trail::{Line2D, Trail2D};
 use crate::profile_scope;
 
 impl Engine {
-  /// The scene transition's fade colour and opacity.
-  fn transition_overlay(&self) -> ([u8; 3], f32) {
-    let Some(host) = self.world.get_non_send::<SceneHost>() else {
-      return ([0; 3], 0.0);
-    };
-    let [r, g, b, _] = host
-      .scenes
-      .transition_overlay_color()
-      .unwrap_or([0, 0, 0, 255]);
-    ([r, g, b], host.scenes.transition_overlay_alpha())
-  }
-
   /// Render and present one frame: the single present path for window and
   /// headless runs.
   pub(super) fn present_frame(&mut self) -> PresentOutcome {
@@ -71,20 +59,21 @@ impl Engine {
     // A font a system added after the UI pass is known before any text is
     // laid out or its faces synced, with or without a GPU
     crate::core::text::fonts_follow_assets(&mut self.world);
-    // Taken out for the frame so they can be used beside `self.world`
     // A minimised window draws nothing until it comes back
     if self.minimized {
       return PresentOutcome::Skipped;
     }
-    let (Some(mut rend), Some(mut gpu), Some(mut batch), Some(mut ui_renderer)) = (
-      self.renderer.take(),
-      self.sprite_gpu.take(),
-      self.batch.take(),
-      self.ui_renderer.take(),
-    ) else {
+    // Borrowed for the frame, beside `self.world` and the draw's fields
+    let Some(GpuState {
+      renderer: rend,
+      sprites: gpu,
+      batch,
+      ui: ui_renderer,
+      lighting,
+    }) = self.gpu.as_mut()
+    else {
       return PresentOutcome::Skipped;
     };
-    let mut lighting = self.lighting.take();
 
     let camera = main_view(&mut self.world);
     // Images freed since the last frame lose their textures at once, and
@@ -114,7 +103,7 @@ impl Engine {
     rend.sync_shaders(&self.freed_shaders, shaders);
     // New versions of shaders already drawn, made off the main thread, take
     // over before anything draws
-    batch.sync_shaders(rend.device(), &mut gpu);
+    batch.sync_shaders(rend.device(), gpu);
     // Faces freed or changed since the last frame lose their glyphs, before
     // any text is drawn
     if let Some(fonts) = self.world.get_resource::<Fonts>() {
@@ -137,7 +126,7 @@ impl Engine {
       if let Some(mut host) = self.world.remove_non_send::<SceneHost>() {
         let mut gpu_ctx = GpuRenderContext::new(
           &mut self.batch_collector,
-          &mut gpu,
+          gpu,
           &camera,
           rend.screen_size(),
           &self.world,
@@ -158,27 +147,25 @@ impl Engine {
         .light_query
         .get_or_insert_with(|| self.world.query::<LightItem>());
       lights_to_draw(&self.world, light_query, alpha, &mut lights);
-      if let Some(lighting) = lighting.as_mut() {
-        let mut settings = self.world.resource_mut::<LightingSettings>();
-        lighting.set_enabled(
-          settings
-            .bypass_change_detection()
-            .resolve(!lights.is_empty()),
-        );
-        let settings = self.world.resource::<LightingSettings>();
-        lighting.set_ambient(*settings.ambient());
-        lighting.set_atmosphere(settings.atmosphere().clone());
-        let mut effects = self.world.resource_mut::<EffectsManager>();
-        // Where each light draws, lifted on a floor
-        let lights_at = lights.iter().map(|l| (l.position + l.lift, &l.light));
-        crate::core::lighting::update_god_rays(
-          &mut effects,
-          lights_at,
-          &camera,
-          rend.screen_size(),
-          lighting.atmosphere(),
-        );
-      }
+      let mut settings = self.world.resource_mut::<LightingSettings>();
+      lighting.set_enabled(
+        settings
+          .bypass_change_detection()
+          .resolve(!lights.is_empty()),
+      );
+      let settings = self.world.resource::<LightingSettings>();
+      lighting.set_ambient(*settings.ambient());
+      lighting.set_atmosphere(settings.atmosphere().clone());
+      let mut effects = self.world.resource_mut::<EffectsManager>();
+      // Where each light draws, lifted on a floor
+      let lights_at = lights.iter().map(|l| (l.position + l.lift, &l.light));
+      crate::core::lighting::update_god_rays(
+        &mut effects,
+        lights_at,
+        &camera,
+        rend.screen_size(),
+        lighting.atmosphere(),
+      );
 
       // The render targets' textures, then the cameras in render order and
       // each one's uniforms: its matrix, image size, clocks and pixel
@@ -188,9 +175,7 @@ impl Engine {
       if let Some(targets) = targets {
         gpu.sync_targets(rend.device(), targets);
       }
-      let lit = lighting
-        .as_ref()
-        .is_some_and(|lighting| lighting.is_enabled());
+      let lit = lighting.is_enabled();
       let mut cameras = self
         .world
         .query::<(Entity, &Camera2d, &CameraView, Option<&RenderLayers>)>();
@@ -209,9 +194,7 @@ impl Engine {
           );
         }
       }
-      if let Some(lighting) = lighting.as_mut() {
-        lighting.sync_cameras(rend.device(), &self.camera_draws);
-      }
+      lighting.sync_cameras(rend.device(), &self.camera_draws);
       let pixel_art = matches!(self.config.presentation, Presentation::PixelArt { .. });
       // Their uniforms are synced once the UI camera is known (below)
       self.camera_globals.clear();
@@ -232,7 +215,7 @@ impl Engine {
       self.batch_collector.push_to(
         &mut self.draw_list,
         DrawKind::Sprite,
-        &mut gpu,
+        gpu,
         images_of(&self.world),
       );
       // The engine's particles: one run per emitter the cameras see
@@ -242,7 +225,7 @@ impl Engine {
         let drawn = self.particle_drawer.collect(
           &mut self.world,
           &mut self.draw_list,
-          &mut gpu,
+          gpu,
           alpha,
           &self.camera_draws,
         );
@@ -296,7 +279,7 @@ impl Engine {
       self.tile_drawer.collect(
         &mut self.world,
         &tile_frame,
-        &mut gpu,
+        gpu,
         batch.chunks_mut(),
         &mut self.draw_list,
       );
@@ -305,7 +288,7 @@ impl Engine {
         &mut self.world,
         &self.camera_draws,
         alpha,
-        &mut gpu,
+        gpu,
         rend.device(),
         rend.queue(),
         &mut self.draw_list,
@@ -328,7 +311,7 @@ impl Engine {
           });
         let mut text_targets = TextTargets {
           raster: &mut self.glyph_raster,
-          sprites: &mut gpu,
+          sprites: gpu,
           device: rend.device(),
           queue: rend.queue(),
           list: &mut self.draw_list,
@@ -359,28 +342,25 @@ impl Engine {
       // light, reading its slot of the atlas, for the lit cameras whose
       // layers and view reach it
       if lit {
-        let mut slots: &[Option<u32>] = &[];
-        if let Some(lighting) = lighting.as_mut() {
-          // Kept, so a frame makes no query state: the planner reads only
-          // the occluders the index finds, one by one, through it
-          let query = self
-            .occluder_query
-            .get_or_insert_with(|| self.world.query::<OccluderItem>());
-          let world = &self.world;
-          let quality = world
-            .get_resource::<Settings>()
-            .map_or_else(ShadowQuality::default, Settings::shadow_quality);
-          // Lights past the cap draw unshadowed (warned once a run)
-          lighting.plan_shadows(
-            rend.device(),
-            quality,
-            &lights,
-            &self.camera_draws,
-            world.get_resource::<OccluderIndex>(),
-            |entity| Some(planned_occluder(query.get(world, entity).ok()?, alpha)),
-          );
-          slots = lighting.shadow_slots();
-        }
+        // Kept, so a frame makes no query state: the planner reads only
+        // the occluders the index finds, one by one, through it
+        let query = self
+          .occluder_query
+          .get_or_insert_with(|| self.world.query::<OccluderItem>());
+        let world = &self.world;
+        let quality = world
+          .get_resource::<Settings>()
+          .map_or_else(ShadowQuality::default, Settings::shadow_quality);
+        // Lights past the cap draw unshadowed (warned once a run)
+        lighting.plan_shadows(
+          rend.device(),
+          quality,
+          &lights,
+          &self.camera_draws,
+          world.get_resource::<OccluderIndex>(),
+          |entity| Some(planned_occluder(query.get(world, entity).ok()?, alpha)),
+        );
+        let slots = lighting.shadow_slots();
         for (i, light) in lights.iter().enumerate() {
           let slot = slots.get(i).copied().flatten();
           if let Some(item) = crate::core::lighting::light_item(light, slot) {
@@ -526,7 +506,7 @@ impl Engine {
           .keep(&self.ui_commands, stamps, env, rend.ui_image_epoch());
       let mut text_targets = TextTargets {
         raster: &mut self.glyph_raster,
-        sprites: &mut gpu,
+        sprites: gpu,
         device: rend.device(),
         queue: rend.queue(),
         list: &mut self.draw_list,
@@ -609,7 +589,7 @@ impl Engine {
         rend.queue(),
         &self.draw_list,
         &self.camera_draws,
-        &mut gpu,
+        gpu,
         ui_textures,
       );
       self.batch_prepare_time = prepare_start.elapsed();
@@ -617,7 +597,7 @@ impl Engine {
         Some(camera) if ui_pass => Some(ui_renderer.finish(
           rend.device(),
           rend.queue(),
-          &gpu,
+          gpu,
           self.config.presentation,
           camera,
         )),
@@ -648,15 +628,15 @@ impl Engine {
 
     profile_scope!("gpu:present");
     let present_start = Instant::now();
-    let overlay = self.transition_overlay();
+    let overlay = transition_overlay(&self.world);
     let result = self
       .world
       .resource_scope(|world, mut pipeline: Mut<RenderPipeline>| {
         let world: &World = world;
-        let lighting = lighting.as_mut().filter(|l| l.is_enabled());
+        let lighting = Some(&mut *lighting).filter(|l| l.is_enabled());
         let scene = FrameScene {
-          sprites: &gpu,
-          batch: Some(&batch),
+          sprites: gpu,
+          batch: Some(batch),
           draw_list: &self.draw_list,
           lighting: lighting.map(|renderer| LightingFrame { renderer }),
           effects: world.resource::<EffectsManager>(),
@@ -706,16 +686,10 @@ impl Engine {
     };
 
     self.smoothed_stats.update(&self.debug_stats);
-    self.renderer = Some(rend);
-    self.sprite_gpu = Some(gpu);
-    self.batch = Some(batch);
-    self.ui_renderer = Some(ui_renderer);
-    self.lighting = lighting;
     self.lights = lights;
     // The wait for the window's next image is vsync's pacing, not work
     let wait = self
-      .renderer
-      .as_ref()
+      .renderer()
       .map_or(std::time::Duration::ZERO, |renderer| {
         renderer.acquire_wait()
       });
@@ -727,6 +701,18 @@ impl Engine {
     }
     outcome
   }
+}
+
+/// The scene transition's fade colour and opacity.
+fn transition_overlay(world: &World) -> ([u8; 3], f32) {
+  let Some(host) = world.get_non_send::<SceneHost>() else {
+    return ([0; 3], 0.0);
+  };
+  let [r, g, b, _] = host
+    .scenes
+    .transition_overlay_color()
+    .unwrap_or([0, 0, 0, 255]);
+  ([r, g, b], host.scenes.transition_overlay_alpha())
 }
 
 /// The ids of the `T`s freed since `cursor` last read the world's events,

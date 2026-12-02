@@ -10,6 +10,7 @@ mod config;
 mod extract;
 mod frame;
 mod frozen;
+mod gpu;
 mod rumble;
 mod slow_frame;
 mod window;
@@ -22,6 +23,7 @@ use builder::ResolvedBuild;
 use builder::{apply_settings_file, read_settings_file};
 pub use config::EngineConfig;
 use frozen::Frozen;
+use gpu::GpuState;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use web_time::Instant;
@@ -172,16 +174,10 @@ pub struct Engine {
   /// The live debug switches, begun as the build's
   debug: DebugConfig,
   window: Option<Arc<Window>>,
-  renderer: Option<WgpuRenderer>,
+  /// The renderers the passes draw with, there once the GPU is ready
+  gpu: Option<GpuState>,
   world: World,
   schedules: EngineSchedules,
-  // GPU renderers the passes draw with (engine-owned, not resources)
-  pub(crate) sprite_gpu: Option<SpriteGpuRenderer>,
-  pub(crate) batch: Option<Batch2D>,
-  /// The UI's own renderer (beside the batch, which it shares the UI
-  /// camera's bind group with)
-  ui_renderer: Option<UiRenderer>,
-  pub(crate) lighting: Option<LightingRenderer>,
   entity_drawer: EntityDrawer,
   pub(crate) tile_drawer: crate::core::render::tiles::TileDrawer,
   /// The engine's particles, one run per emitter (its query kept)
@@ -845,13 +841,9 @@ impl Engine {
       config: Frozen::new(config),
       debug,
       window: None,
-      renderer: None,
+      gpu: None,
       world,
       schedules,
-      sprite_gpu: None,
-      batch: None,
-      ui_renderer: None,
-      lighting: None,
       entity_drawer: EntityDrawer::default(),
       tile_drawer: Default::default(),
       particle_drawer: Default::default(),
@@ -1396,7 +1388,7 @@ impl Engine {
   /// (the UI image among them), the lighting projection and the camera's
   /// viewport (position, zoom and shake are kept).
   fn apply_mapping(&mut self, mapping: ScreenMapping) {
-    let Some(renderer) = &mut self.renderer else {
+    let Some(GpuState { renderer, .. }) = &mut self.gpu else {
       return;
     };
     let space = UiSpace::of(
@@ -1412,7 +1404,7 @@ impl Engine {
   /// Recompute the UI space for the current mapping (after a UI-scale
   /// change; the UI image keeps its size)
   pub(super) fn refresh_ui_space(&mut self) {
-    if let Some(renderer) = &self.renderer {
+    if let Some(renderer) = self.renderer() {
       let mapping = renderer.mapping();
       let space = UiSpace::of(
         &mapping,
@@ -1441,7 +1433,7 @@ impl Engine {
   /// The pointer moved to `(x, y)` physical window pixels: queue it in screen
   /// space (over the bars too, outside `0..screen_size`).
   pub(crate) fn cursor_moved(&mut self, x: f64, y: f64) {
-    let position = match &self.renderer {
+    let position = match self.renderer() {
       Some(renderer) => renderer
         .mapping()
         .window_to_screen(glam::Vec2::new(x as f32, y as f32)),
@@ -1527,12 +1519,10 @@ impl Engine {
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn shader_pipeline_count(&self) -> usize {
     let sprites = self
-      .batch
-      .as_ref()
+      .batch()
       .map_or(0, |batch| batch.custom_pipeline_count());
     let effects = self
-      .renderer
-      .as_ref()
+      .renderer()
       .map_or(0, |renderer| renderer.custom_effect_pipeline_count());
     sprites + effects
   }
@@ -1547,12 +1537,10 @@ impl Engine {
   ) -> bool {
     let shaders = crate::core::ecs::shaders_of(&self.world);
     let sprites = self
-      .sprite_gpu
-      .as_ref()
+      .sprites()
       .is_some_and(|gpu| gpu.custom_shader_pending(id, shaders));
     let effects = self
-      .renderer
-      .as_ref()
+      .renderer()
       .is_some_and(|renderer| renderer.custom_effect_pending(id, shaders));
     sprites || effects
   }
@@ -1564,10 +1552,10 @@ impl Engine {
     &self,
   ) -> Vec<std::sync::Arc<crate::core::shaders::compile::CompileGate>> {
     let mut gates = Vec::new();
-    if let Some(batch) = self.batch.as_ref() {
+    if let Some(batch) = self.batch() {
       gates.push(batch.compile_gate());
     }
-    if let Some(renderer) = self.renderer.as_ref() {
+    if let Some(renderer) = self.renderer() {
       gates.extend(renderer.compile_gates());
     }
     gates
@@ -1577,13 +1565,9 @@ impl Engine {
   /// (tests)
   #[cfg(test)]
   pub(crate) fn shader_compiles(&self) -> (usize, usize) {
-    let (sprites, out) = self
-      .batch
-      .as_ref()
-      .map_or((0, false), |batch| batch.compiles());
+    let (sprites, out) = self.batch().map_or((0, false), |batch| batch.compiles());
     let (effects, effects_out) = self
-      .renderer
-      .as_ref()
+      .renderer()
       .map_or((0, 0), |renderer| renderer.effect_compiles());
     (sprites + effects, usize::from(out) + effects_out)
   }
@@ -1645,11 +1629,11 @@ impl Engine {
   pub(crate) fn run_particle_systems(&mut self, step: &mut StepState, unscaled: &mut StepState) {
     run_particle_step(&mut self.world, step);
     run_unscaled_step(&mut self.world, unscaled);
-    if let Some(gpu) = self.sprite_gpu.as_mut() {
+    if let Some(gpu) = self.gpu.as_mut() {
       self.particle_drawer.collect(
         &mut self.world,
         &mut self.draw_list,
-        gpu,
+        &mut gpu.sprites,
         0.0,
         &self.camera_draws,
       );
@@ -1679,7 +1663,7 @@ impl Engine {
 
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn read_frame(&self) -> crate::core::capture::CaptureResult<image::RgbaImage> {
-    match &self.renderer {
+    match self.renderer() {
       Some(renderer) => renderer.read_scene(),
       None => Err(crate::core::capture::CaptureError::readback(
         "renderer not initialized",
@@ -1690,7 +1674,7 @@ impl Engine {
   /// The presented window, bars included (offscreen renderers only).
   #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn read_window(&self) -> crate::core::capture::CaptureResult<image::RgbaImage> {
-    match &self.renderer {
+    match self.renderer() {
       Some(renderer) => renderer.read_frame(),
       None => Err(crate::core::capture::CaptureError::readback(
         "renderer not initialized",
@@ -1728,11 +1712,13 @@ impl Engine {
       cache.lock().set_texture_limit(side);
     }
 
-    self.renderer = Some(renderer);
-    self.sprite_gpu = Some(sprite_gpu);
-    self.batch = Some(batch);
-    self.ui_renderer = Some(ui_renderer);
-    self.lighting = Some(lighting);
+    self.gpu = Some(GpuState {
+      renderer,
+      sprites: sprite_gpu,
+      batch,
+      ui: ui_renderer,
+      lighting,
+    });
     // The mapping is built from the config's presentation and the given
     // scale factor at the renderer's size, whatever the renderer was built
     // with
@@ -1763,9 +1749,9 @@ impl Engine {
   /// Advance the capture schedule after a frame reached the screen.
   fn on_frame_presented(&mut self) {
     let result = self
-      .renderer
+      .gpu
       .as_mut()
-      .and_then(WgpuRenderer::take_capture_result);
+      .and_then(|gpu| gpu.renderer.take_capture_result());
     let reports = self.capture.on_presented(result);
     self.report_captures(reports);
   }
@@ -1815,7 +1801,7 @@ impl Engine {
   /// The UI renderer, between frames (tests)
   #[cfg(test)]
   pub(crate) fn ui_renderer(&self) -> Option<&UiRenderer> {
-    self.ui_renderer.as_ref()
+    self.gpu.as_ref().map(|gpu| &gpu.ui)
   }
 
   /// The last frame's draw list, in draw order
@@ -1824,24 +1810,18 @@ impl Engine {
     &self.draw_list
   }
 
-  /// The lighting renderer, once the renderers exist (tests)
-  #[cfg(test)]
+  /// The lighting renderer, once the GPU is ready
+  #[cfg(not(target_arch = "wasm32"))]
   pub(crate) fn lighting(&self) -> Option<&LightingRenderer> {
-    self.lighting.as_ref()
+    self.gpu.as_ref().map(|gpu| &gpu.lighting)
   }
 
   /// Per-camera GPU state: the uniform buffers, the camera images and the
   /// cameras' light targets.
   #[cfg(test)]
   pub(crate) fn camera_gpu_entries(&self) -> usize {
-    let images = self
-      .renderer
-      .as_ref()
-      .map_or(0, WgpuRenderer::camera_image_count);
-    let lights = self
-      .lighting
-      .as_ref()
-      .map_or(0, LightingRenderer::camera_count);
+    let images = self.renderer().map_or(0, WgpuRenderer::camera_image_count);
+    let lights = self.lighting().map_or(0, LightingRenderer::camera_count);
     self.camera_uniforms.len() + images + lights
   }
 }

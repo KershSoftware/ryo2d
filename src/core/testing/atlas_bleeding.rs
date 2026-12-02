@@ -67,7 +67,7 @@ fn draw(scene: Bleed) -> Option<image::RgbaImage> {
 
   // Bleeding needs the two sprites on one atlas page
   let [scene_red, scene_blue] = ids.lock().unwrap().expect("added on enter");
-  let gpu = engine.engine.sprite_gpu.as_ref().expect("renderer");
+  let gpu = engine.engine.sprites().expect("renderer");
   let red = gpu.lookup_image(scene_red).expect("red resident");
   let blue = gpu.lookup_image(scene_blue).expect("blue resident");
   assert_eq!(red.page, blue.page, "sprites must share an atlas page");

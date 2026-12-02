@@ -1684,7 +1684,7 @@ fn a_scale_factor_change_reaches_the_window_info_the_input_and_the_mapping_toget
   assert_eq!(mapping.scale(), 2.0);
   assert_eq!(mapping.screen_size(), before / 2.0);
   assert_eq!(
-    engine.renderer.as_ref().map(|renderer| renderer.mapping()),
+    engine.renderer().map(|renderer| renderer.mapping()),
     Some(mapping)
   );
   assert_eq!(
@@ -4167,4 +4167,25 @@ fn a_builder_s_systems_and_a_scene_s_run_in_a_stated_order_in_the_game_sets() {
       "builder update"
     ]
   );
+}
+
+#[test]
+fn a_frame_before_the_gpu_is_ready_presents_nothing_and_a_later_one_draws() {
+  let mut engine = EngineBuilder::new()
+    .resolution(16, 16)
+    .start_scene(EmptyScene)
+    .build_headless();
+  for _ in 0..2 {
+    let outcome = engine.frame(Some(std::time::Duration::from_micros(16_667)));
+    assert!(matches!(outcome, FrameOutcome::Skipped), "{outcome:?}");
+  }
+  let Ok((device, queue)) = crate::core::testing::shared_gpu() else {
+    return;
+  };
+  engine.init_gpu(
+    crate::core::graphics::WgpuRenderer::new_offscreen(device, queue, 16, 16),
+    1.0,
+  );
+  let outcome = engine.frame(Some(std::time::Duration::from_micros(16_667)));
+  assert!(matches!(outcome, FrameOutcome::Presented), "{outcome:?}");
 }
