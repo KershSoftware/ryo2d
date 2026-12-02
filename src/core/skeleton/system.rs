@@ -549,7 +549,8 @@ mod tests {
   };
   use crate::core::messages::register_message;
   use crate::core::skeleton::{
-    Animation, BoneId, BoneSetup, Curve, EventData, EventValues, Timeline,
+    BoneId, BoneSetup, SkeletonClip, SkeletonCurve, SkeletonEventData, SkeletonEventValues,
+    SkeletonTimeline,
   };
   use crate::testing::{asset_world, asset_world_over, capture_log};
 
@@ -603,23 +604,26 @@ mod tests {
       x: 10.0,
       ..BoneSetup::default()
     };
-    let turn = Animation {
+    let turn = SkeletonClip {
       name: Arc::from("turn"),
       duration: 1.0,
       timelines: vec![
-        Timeline::Rotate {
+        SkeletonTimeline::Rotate {
           bone: BoneId(0),
-          frames: vec![(0.0, 0.0, Curve::Linear), (1.0, 1.0, Curve::Linear)],
+          frames: vec![
+            (0.0, 0.0, SkeletonCurve::Linear),
+            (1.0, 1.0, SkeletonCurve::Linear),
+          ],
         },
-        Timeline::Event {
-          frames: vec![(0.0, 0, EventValues::default())],
+        SkeletonTimeline::Event {
+          frames: vec![(0.0, 0, SkeletonEventValues::default())],
         },
       ],
     };
     let data = SkeletonData::builder()
       .bone("root", None, BoneSetup::default())
       .bone("hand", Some("root"), hand)
-      .event(EventData::new("beat"))
+      .event(SkeletonEventData::new("beat"))
       .animation(turn)
       .build()
       .expect("a valid skeleton");
@@ -699,7 +703,7 @@ mod tests {
 
   #[test]
   fn a_flipped_skeleton_s_bones_jump_with_its_sockets() {
-    use crate::core::skeleton::{BoneOverride, Space};
+    use crate::core::skeleton::{BoneOverride, BoneSpace};
     let (mut world, mut step, _) = world();
     let data = rig(&mut world);
     // An interpolated, turning skeleton drawn by a renderable, its hand
@@ -708,7 +712,7 @@ mod tests {
     world.entity_mut(body).insert(Renderable::skeleton());
     let aimed = BoneOverride {
       rotation: Some(0.5),
-      space: Space::World,
+      space: BoneSpace::World,
       ..BoneOverride::default()
     };
     let mut skeleton = world.get_mut::<Skeleton>(body).expect("the skeleton");
@@ -814,7 +818,7 @@ mod tests {
 
   #[test]
   fn a_constrained_skeleton_on_a_socket_has_the_pose_a_step_gives_it_where_it_lands() {
-    use crate::core::skeleton::{BoneOverride, IkSetup, Space};
+    use crate::core::skeleton::{BoneOverride, BoneSpace, IkSetup};
     let (mut world, mut step, _) = world();
     let horse_data = rig(&mut world);
     // The rider: a limb of parts 40 and 30 under hips at its origin, a hand
@@ -846,7 +850,7 @@ mod tests {
     let rider_data = world.resource_mut::<Assets<SkeletonData>>().add(rider_data);
     let goal = BoneOverride {
       translation: Some(Vec2::new(90.0, 60.0)),
-      space: Space::World,
+      space: BoneSpace::World,
       ..BoneOverride::default()
     };
     let held = || {
@@ -1684,9 +1688,9 @@ mod tests {
       length: 40.0,
       ..BoneSetup::default()
     };
-    let swing = crate::core::skeleton::SpringSetup {
+    let swing = crate::core::skeleton::SpringConstraintSetup {
       rotate: 1.0,
-      ..crate::core::skeleton::SpringSetup::default()
+      ..crate::core::skeleton::SpringConstraintSetup::default()
     };
     SkeletonData::builder()
       .bone("root", None, BoneSetup::default())
@@ -1841,7 +1845,7 @@ mod tests {
 
   #[test]
   fn the_knee_follows_until_the_skeleton_resets() {
-    use crate::core::skeleton::{BoneOverride, Space};
+    use crate::core::skeleton::{BoneOverride, BoneSpace};
     let (mut world, mut step, _) = world();
     let mut frame = appearing();
     let data = world
@@ -1853,7 +1857,7 @@ mod tests {
     let aim_at = |world: &mut World, distance: f32| {
       let aim = BoneOverride {
         translation: Some(Vec2::new(0.6, 0.8) * distance),
-        space: Space::World,
+        space: BoneSpace::World,
         ..BoneOverride::default()
       };
       world
@@ -1965,10 +1969,10 @@ mod tests {
   }
 
   fn aim_leg(world: &mut World, body: Entity, distance: f32) {
-    use crate::core::skeleton::{BoneOverride, Space};
+    use crate::core::skeleton::{BoneOverride, BoneSpace};
     let aim = BoneOverride {
       translation: Some(Vec2::new(0.6, 0.8) * distance),
-      space: Space::World,
+      space: BoneSpace::World,
       ..BoneOverride::default()
     };
     world
@@ -2085,21 +2089,21 @@ mod tests {
 
   #[test]
   fn a_knee_is_kept_through_steps_at_a_mix_of_0() {
-    use crate::core::skeleton::{ConstraintOverride, IkOverride};
+    use crate::core::skeleton::{IkConstraintOverride, SkeletonConstraintOverride};
     let (mut world, mut step, _) = world();
     let (body, _) = dipping_leg(&mut world);
     let knee = |world: &World| bone(world, body, "shin").translation;
     let followed = leg_onto_the_far_branch(&mut world, &mut step, body);
     // Turned off for a few steps, the leg hangs as animated; the knee
     // kept is neither used nor forgotten
-    let off = IkOverride {
+    let off = IkConstraintOverride {
       mix: Some(0.0),
-      ..IkOverride::default()
+      ..IkConstraintOverride::default()
     };
     world
       .get_mut::<Skeleton>(body)
       .expect("a skeleton")
-      .override_constraint("leg", ConstraintOverride::Ik(off));
+      .override_constraint("leg", SkeletonConstraintOverride::Ik(off));
     for _ in 0..3 {
       carried(&mut world, &mut step, body, 0.0);
     }
@@ -2160,11 +2164,11 @@ mod tests {
     // from rest
     crate::core::skeleton::hold_scenes(&mut world, std::iter::empty());
     carried(&mut world, &mut step, body, 0.0);
-    let setup = crate::core::skeleton::SpringSetup {
+    let setup = crate::core::skeleton::SpringConstraintSetup {
       rotate: 1.0,
-      ..crate::core::skeleton::SpringSetup::default()
+      ..crate::core::skeleton::SpringConstraintSetup::default()
     };
-    let values = crate::core::skeleton::SpringValues::of(&setup);
+    let values = crate::core::skeleton::SpringConstraintValues::of(&setup);
     let mut expected = before.tip;
     crate::core::skeleton::spring::advance(&mut expected, Vec2::ZERO, 1.0 / 60.0, &setup, &values);
     let after = motion(&world, body);

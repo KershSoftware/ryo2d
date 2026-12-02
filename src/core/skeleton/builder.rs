@@ -2,10 +2,12 @@
 
 use std::sync::Arc;
 
-use super::animation::Animation;
-use super::attachment::Attachment;
-use super::constraint::{IkSetup, SpringSetup, TransformSetup};
-use super::data::{BoneId, EventData, Inherit, Region, SkeletonData, SlotBlend, SlotId};
+use super::animation::SkeletonClip;
+use super::attachment::SkeletonAttachment;
+use super::constraint::{IkSetup, SpringConstraintSetup, TransformConstraintSetup};
+use super::data::{
+  BoneId, BoneInherit, SkeletonData, SkeletonEventData, SkeletonRegion, SlotBlend, SlotId,
+};
 use super::validate::{self, MAX_BONES, MAX_SLOTS, SkeletonError};
 use crate::core::ui::Color;
 
@@ -24,7 +26,7 @@ pub struct BoneSetup {
   pub shear_x: f32,
   /// Radians
   pub shear_y: f32,
-  pub inherit: Inherit,
+  pub inherit: BoneInherit,
 }
 
 impl Default for BoneSetup {
@@ -38,7 +40,7 @@ impl Default for BoneSetup {
       scale_y: 1.0,
       shear_x: 0.0,
       shear_y: 0.0,
-      inherit: Inherit::Normal,
+      inherit: BoneInherit::Normal,
     }
   }
 }
@@ -81,15 +83,15 @@ pub(super) struct PendingAttachment {
   pub skin: Arc<str>,
   pub slot: Arc<str>,
   pub name: Arc<str>,
-  pub attachment: Attachment,
+  pub attachment: SkeletonAttachment,
 }
 
 /// A constraint's settings, by kind, while its bones are still names
 #[derive(Debug, Clone)]
 pub(super) enum PendingKind {
   Ik(IkSetup),
-  Transform(TransformSetup),
-  Spring(SpringSetup),
+  Transform(TransformConstraintSetup),
+  Spring(SpringConstraintSetup),
 }
 
 #[derive(Debug, Clone)]
@@ -112,12 +114,12 @@ pub(super) struct PendingConstraint {
 pub struct SkeletonDataBuilder {
   pub(super) bones: Vec<PendingBone>,
   pub(super) slots: Vec<PendingSlot>,
-  pub(super) regions: Vec<Region>,
+  pub(super) regions: Vec<SkeletonRegion>,
   pub(super) skins: Vec<Arc<str>>,
   pub(super) attachments: Vec<PendingAttachment>,
   pub(super) constraints: Vec<PendingConstraint>,
-  pub(super) animations: Vec<Animation>,
-  pub(super) events: Vec<EventData>,
+  pub(super) animations: Vec<SkeletonClip>,
+  pub(super) events: Vec<SkeletonEventData>,
   pub(super) mixes: Vec<(Arc<str>, Arc<str>, f32)>,
   pub(super) default_mix: f32,
 }
@@ -150,7 +152,7 @@ impl SkeletonDataBuilder {
 
   /// Adds an image region; region attachments index regions in the order
   /// added
-  pub fn region(mut self, region: Region) -> Self {
+  pub fn region(mut self, region: SkeletonRegion) -> Self {
     self.regions.push(region);
     self
   }
@@ -168,7 +170,7 @@ impl SkeletonDataBuilder {
     skin: &str,
     slot: &str,
     name: impl Into<Arc<str>>,
-    attachment: Attachment,
+    attachment: SkeletonAttachment,
   ) -> Self {
     self.attachments.push(PendingAttachment {
       skin: Arc::from(skin),
@@ -205,7 +207,7 @@ impl SkeletonDataBuilder {
     name: impl Into<Arc<str>>,
     bones: &[&str],
     target: &str,
-    setup: TransformSetup,
+    setup: TransformConstraintSetup,
   ) -> Self {
     self.constraints.push(PendingConstraint {
       name: name.into(),
@@ -219,7 +221,12 @@ impl SkeletonDataBuilder {
   /// Adds a spring constraint giving `bone` secondary motion. Constraints
   /// apply in the order added, so a strand's springs go parent first;
   /// names resolve at [`build`](Self::build)
-  pub fn spring(mut self, name: impl Into<Arc<str>>, bone: &str, setup: SpringSetup) -> Self {
+  pub fn spring(
+    mut self,
+    name: impl Into<Arc<str>>,
+    bone: &str,
+    setup: SpringConstraintSetup,
+  ) -> Self {
     self.constraints.push(PendingConstraint {
       name: name.into(),
       bones: vec![Arc::from(bone)],
@@ -229,13 +236,13 @@ impl SkeletonDataBuilder {
     self
   }
 
-  pub fn animation(mut self, animation: Animation) -> Self {
+  pub fn animation(mut self, animation: SkeletonClip) -> Self {
     self.animations.push(animation);
     self
   }
 
   /// Adds an event; event keys index events in the order added
-  pub fn event(mut self, event: EventData) -> Self {
+  pub fn event(mut self, event: SkeletonEventData) -> Self {
     self.events.push(event);
     self
   }

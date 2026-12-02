@@ -3,7 +3,7 @@
 
 use glam::Vec2;
 
-use super::effect::{Align, DrawOrder, Flipbook, FrameMode};
+use super::effect::{DrawOrder, Flipbook, FrameMode, ParticleAlign};
 use super::emitter::ParticleEmitter;
 use super::pool::{EmitterPool, Pool};
 use super::space::LocalFrame;
@@ -275,7 +275,7 @@ pub(crate) fn instance_for(
   // Facing its travel (in its frame, for a `Local` particle), stretched
   // with its speed; at rest it keeps its own rotation
   let (rotation, length) = match effect.align {
-    Align::Velocity { stretch } => {
+    ParticleAlign::Velocity { stretch } => {
       let velocity = Vec2::new(pool.vx[i], pool.vy[i]);
       let speed = velocity.length();
       if speed > 1e-6 {
@@ -289,7 +289,7 @@ pub(crate) fn instance_for(
         (rotation, size)
       }
     }
-    Align::None => (rotation, size),
+    ParticleAlign::None => (rotation, size),
   };
   let mut instance = SpriteInstance::new().with_transform(x, y, rotation, length, size);
   if let Some(book) = &effect.frames {
@@ -549,7 +549,7 @@ mod tests {
 
   #[test]
   fn aligned_particles_point_along_their_velocity_and_stretch_with_speed() {
-    let fx = compiled(|fx| fx.with_align(Align::Velocity { stretch: 0.1 }));
+    let fx = compiled(|fx| fx.with_align(ParticleAlign::Velocity { stretch: 0.1 }));
     let mut pool = Pool::default();
     pool.push(&NewParticle {
       rotation: 1.0,

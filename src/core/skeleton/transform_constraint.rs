@@ -12,7 +12,7 @@ use std::f32::consts::FRAC_PI_2;
 use glam::{Affine2, Mat2, Vec2};
 
 use super::apply::shortest;
-use super::constraint::{TransformMix, TransformOffset};
+use super::constraint::{TransformConstraintMix, TransformConstraintOffset};
 use super::pose::BonePose;
 
 /// Below this an axis counts as having no length: its direction, and the
@@ -85,8 +85,8 @@ impl Axes {
 pub(crate) fn in_the_world(
   bone: &mut Affine2,
   target: &Affine2,
-  mix: &TransformMix,
-  offset: &TransformOffset,
+  mix: &TransformConstraintMix,
+  offset: &TransformConstraintOffset,
   relative: bool,
 ) {
   let finite = bone.is_finite() && target.is_finite() && mix_finite(mix) && offset_finite(offset);
@@ -189,8 +189,8 @@ fn scaled(length: f32, goal: f32, mix: f32, relative: bool) -> f32 {
 pub(crate) fn in_its_own_values(
   bone: &mut BonePose,
   target: &BonePose,
-  mix: &TransformMix,
-  offset: &TransformOffset,
+  mix: &TransformConstraintMix,
+  offset: &TransformConstraintOffset,
   relative: bool,
 ) {
   let finite = pose_finite(bone) && pose_finite(target) && mix_finite(mix) && offset_finite(offset);
@@ -243,8 +243,8 @@ pub(crate) fn in_its_own_values(
   }
 }
 
-fn mix_finite(mix: &TransformMix) -> bool {
-  let TransformMix {
+fn mix_finite(mix: &TransformConstraintMix) -> bool {
+  let TransformConstraintMix {
     rotate,
     x,
     y,
@@ -257,8 +257,8 @@ fn mix_finite(mix: &TransformMix) -> bool {
     .all(|value| value.is_finite())
 }
 
-fn offset_finite(offset: &TransformOffset) -> bool {
-  let TransformOffset {
+fn offset_finite(offset: &TransformConstraintOffset) -> bool {
+  let TransformConstraintOffset {
     rotation,
     x,
     y,
@@ -324,7 +324,7 @@ mod tests {
     placed(50.0, -30.0, 1.2, 1.5, 0.5, -0.2)
   }
 
-  const OFFSET: TransformOffset = TransformOffset {
+  const OFFSET: TransformConstraintOffset = TransformConstraintOffset {
     rotation: 0.25,
     x: 4.0,
     y: -2.0,
@@ -347,14 +347,14 @@ mod tests {
   const NAMES: [&str; 6] = ["x", "y", "rotation", "scale x", "scale y", "shear y"];
 
   /// Property `property`'s mix alone at `mix`
-  fn only(property: usize, mix: f32) -> TransformMix {
+  fn only(property: usize, mix: f32) -> TransformConstraintMix {
     let mut mixes = [0.0; 6];
     mixes[property] = mix;
     every(mixes)
   }
 
-  fn every([x, y, rotate, scale_x, scale_y, shear_y]: [f32; 6]) -> TransformMix {
-    TransformMix {
+  fn every([x, y, rotate, scale_x, scale_y, shear_y]: [f32; 6]) -> TransformConstraintMix {
+    TransformConstraintMix {
       rotate,
       x,
       y,
@@ -638,10 +638,10 @@ mod tests {
     // x axis on the negative side. On its own side its shear is 0.2
     let mirrored = placed(50.0, -30.0, 1.2, 1.5, -0.5, -0.2);
     assert!(mirrored.matrix2.determinant() < 0.0);
-    let turn_and_shear = TransformMix {
+    let turn_and_shear = TransformConstraintMix {
       rotate: 1.0,
       shear_y: 1.0,
-      ..TransformMix::default()
+      ..TransformConstraintMix::default()
     };
     // Toward: a turn of 1.2 - 0.25 and a shear of 0.2 - 0.15, the offsets
     // taken off
@@ -661,10 +661,10 @@ mod tests {
     let x_axis = 1.5 * Vec2::from_angle(1.2);
     let y_axis = -0.5 * Vec2::new(-(1.0f32).sin(), (1.0f32).cos());
     let point = Vec2::new(50.0, -30.0) + 4.0 * x_axis - 2.0 * y_axis;
-    let place = TransformMix {
+    let place = TransformConstraintMix {
       x: 1.0,
       y: 1.0,
-      ..TransformMix::default()
+      ..TransformConstraintMix::default()
     };
     let mut moved = bone();
     in_the_world(&mut moved, &mirrored, &place, &OFFSET, false);
@@ -686,9 +686,9 @@ mod tests {
       a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5),
       "{a:?} {b:?}"
     );
-    let turn = TransformMix {
+    let turn = TransformConstraintMix {
       rotate: 1.0,
-      ..TransformMix::default()
+      ..TransformConstraintMix::default()
     };
     for relative in [false, true] {
       let mut from_flipped = bone();
@@ -722,7 +722,13 @@ mod tests {
       // A mirrored bone toward an unmirrored target is still mirrored, its
       // lengths and its shear on its own side what the rules give
       let mut moved = mirrored;
-      in_the_world(&mut moved, &target(), &TransformMix::ALL, &OFFSET, relative);
+      in_the_world(
+        &mut moved,
+        &target(),
+        &TransformConstraintMix::ALL,
+        &OFFSET,
+        relative,
+      );
       assert!(moved.matrix2.determinant() < 0.0, "relative {relative}");
       let read = properties(moved);
       let expected = if relative {
@@ -740,7 +746,7 @@ mod tests {
       in_the_world(
         &mut moved,
         &mirrored_target,
-        &TransformMix::ALL,
+        &TransformConstraintMix::ALL,
         &OFFSET,
         relative,
       );
@@ -751,7 +757,7 @@ mod tests {
     // negative is 0 (relative at a mix of 2, 1 + (1.5 - 1 - 3) × 2 is -4),
     // and a shear past a quarter turn (-0.2 + 2) stops 0.001 short of it.
     // Neither turns an axis round
-    let far = TransformOffset {
+    let far = TransformConstraintOffset {
       scale_x: -3.0,
       shear_y: 2.0,
       ..OFFSET
@@ -763,9 +769,9 @@ mod tests {
       assert_eq!(moved.matrix2.x_axis, Vec2::ZERO);
       assert_eq!(moved.matrix2.y_axis, start.matrix2.y_axis);
       let mut moved = start;
-      let shear = TransformMix {
+      let shear = TransformConstraintMix {
         shear_y: 1.0,
-        ..TransformMix::default()
+        ..TransformConstraintMix::default()
       };
       in_the_world(&mut moved, &target(), &shear, &far, false);
       let sign = start.matrix2.determinant().signum();
@@ -778,9 +784,9 @@ mod tests {
   fn an_own_values_relative_half_mix_turns_smoothly_through_its_target_s_full_turn() {
     // The target's own rotation from 0 to a full turn in 64 steps; a gear
     // at half its speed adds half of it to its own 0.3 each step
-    let half = TransformMix {
+    let half = TransformConstraintMix {
       rotate: 0.5,
-      ..TransformMix::default()
+      ..TransformConstraintMix::default()
     };
     let turned = |step: u32| {
       let mut gear = own_bone();
@@ -788,7 +794,13 @@ mod tests {
         rotation: TAU * step as f32 / 64.0,
         ..own_target()
       };
-      in_its_own_values(&mut gear, &target, &half, &TransformOffset::default(), true);
+      in_its_own_values(
+        &mut gear,
+        &target,
+        &half,
+        &TransformConstraintOffset::default(),
+        true,
+      );
       gear.rotation
     };
     for step in 1..=64 {
@@ -803,9 +815,9 @@ mod tests {
     // A world mode turns the short way: from 2.0 toward -2.5 the plain
     // difference is -4.5, and the short way 2π - 4.5 = 1.783 the other way
     // round, half of which takes the bone to 2.892
-    let half = TransformMix {
+    let half = TransformConstraintMix {
       rotate: 0.5,
-      ..TransformMix::default()
+      ..TransformConstraintMix::default()
     };
     let mut moved = placed(0.0, 0.0, 2.0, 1.0, 1.0, 0.0);
     let target = placed(0.0, 0.0, -2.5, 1.0, 1.0, 0.0);
@@ -813,7 +825,7 @@ mod tests {
       &mut moved,
       &target,
       &half,
-      &TransformOffset::default(),
+      &TransformConstraintOffset::default(),
       false,
     );
     let short_way = 2.0 + (TAU - 4.5) * 0.5;
@@ -836,7 +848,7 @@ mod tests {
         &mut moved,
         &target,
         &half,
-        &TransformOffset::default(),
+        &TransformConstraintOffset::default(),
         false,
       );
       moved.matrix2.x_axis.to_angle()
@@ -875,14 +887,26 @@ mod tests {
     ];
     for (start, target, point) in cases {
       let mut moved = start;
-      in_the_world(&mut moved, &target, &TransformMix::ALL, &OFFSET, false);
+      in_the_world(
+        &mut moved,
+        &target,
+        &TransformConstraintMix::ALL,
+        &OFFSET,
+        false,
+      );
       assert!(moved.translation.distance(point) < 1e-4);
       assert_eq!(
         moved.matrix2.to_cols_array().map(f32::to_bits),
         start.matrix2.to_cols_array().map(f32::to_bits)
       );
       let mut moved = start;
-      in_the_world(&mut moved, &target, &TransformMix::ALL, &OFFSET, true);
+      in_the_world(
+        &mut moved,
+        &target,
+        &TransformConstraintMix::ALL,
+        &OFFSET,
+        true,
+      );
       assert!(moved.is_finite());
       assert_eq!(moved.matrix2, start.matrix2);
     }
@@ -896,26 +920,44 @@ mod tests {
       translation: Vec2::new(f32::INFINITY, 0.0),
       ..bone()
     };
-    let nan_offset = TransformOffset {
+    let nan_offset = TransformConstraintOffset {
       rotation: f32::NAN,
       ..OFFSET
     };
-    let nan_mix = TransformMix {
+    let nan_mix = TransformConstraintMix {
       shear_y: f32::NAN,
-      ..TransformMix::ALL
+      ..TransformConstraintMix::ALL
     };
     let huge = placed(3e38, 0.0, 0.0, 1.0, 1.0, 0.0);
     let worlds = [
-      (bone(), nan_target, TransformMix::ALL, OFFSET, false),
-      (infinite_bone, target(), TransformMix::ALL, OFFSET, false),
-      (bone(), target(), TransformMix::ALL, nan_offset, false),
+      (
+        bone(),
+        nan_target,
+        TransformConstraintMix::ALL,
+        OFFSET,
+        false,
+      ),
+      (
+        infinite_bone,
+        target(),
+        TransformConstraintMix::ALL,
+        OFFSET,
+        false,
+      ),
+      (
+        bone(),
+        target(),
+        TransformConstraintMix::ALL,
+        nan_offset,
+        false,
+      ),
       (bone(), target(), nan_mix, OFFSET, false),
       // 3e38 + 3e38 is past the largest number
       (
         huge,
         huge,
-        TransformMix::ALL,
-        TransformOffset::default(),
+        TransformConstraintMix::ALL,
+        TransformConstraintOffset::default(),
         true,
       ),
     ];
@@ -945,20 +987,26 @@ mod tests {
       ..own_bone()
     };
     let owns = [
-      (own_bone(), nan_own, TransformMix::ALL, OFFSET, false),
+      (
+        own_bone(),
+        nan_own,
+        TransformConstraintMix::ALL,
+        OFFSET,
+        false,
+      ),
       (own_bone(), own_target(), nan_mix, OFFSET, false),
       (
         own_bone(),
         own_target(),
-        TransformMix::ALL,
+        TransformConstraintMix::ALL,
         nan_offset,
         true,
       ),
       (
         huge_own,
         huge_own,
-        TransformMix::ALL,
-        TransformOffset::default(),
+        TransformConstraintMix::ALL,
+        TransformConstraintOffset::default(),
         true,
       ),
     ];

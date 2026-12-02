@@ -47,7 +47,7 @@ mod look;
 
 pub use file::ThemeError;
 pub(crate) use look::warn_once;
-pub use look::{Look, LookPatch, Looks, Variant, WidgetKind, WidgetLooks, WidgetState};
+pub use look::{LookPatch, Looks, UiLook, Variant, WidgetKind, WidgetLooks, WidgetState};
 
 /// An enum a theme file writes as a string holding its variant name
 pub(crate) trait Named: Sized + Copy + 'static {

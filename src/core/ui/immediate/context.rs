@@ -58,7 +58,7 @@ use crate::core::ui::memory::{Flags, UiMemory, UiSound};
 use crate::core::ui::popup::{Popup, SetAside};
 use crate::core::ui::response::{Response, Sense};
 use crate::core::ui::tape::Recorder;
-use crate::core::ui::theme::{Look, Skin, Theme, WidgetKind, WidgetState, warn_once};
+use crate::core::ui::theme::{Skin, Theme, UiLook, WidgetKind, WidgetState, warn_once};
 use crate::core::ui::tree::{
   self, Draw, DrawKind, Leaf, Node, RecordSpec, ResolveCx, Subtree, TextLeaf, align_fraction,
 };
@@ -902,7 +902,7 @@ impl<'a> UiContext<'a> {
 
   /// The look of a `kind` widget in `state`, as its options (`.variant`,
   /// `.style`) change it
-  pub(crate) fn look_of(&self, kind: WidgetKind, opts: &WidgetOpts, state: WidgetState) -> Look {
+  pub(crate) fn look_of(&self, kind: WidgetKind, opts: &WidgetOpts, state: WidgetState) -> UiLook {
     let mut look = self.theme.look(kind, opts.variant.as_deref(), state);
     if let Some(patch) = &opts.look_patch {
       patch.apply(&mut look);
@@ -913,7 +913,7 @@ impl<'a> UiContext<'a> {
   /// Draw `look`'s fill and border on `node`: its skin as a nine-slice,
   /// tinted by the fill, when it names one the theme has an image for, else
   /// a rounded rect
-  pub(crate) fn push_look_box(&mut self, node: usize, look: &Look) {
+  pub(crate) fn push_look_box(&mut self, node: usize, look: &UiLook) {
     if let Some(name) = &look.skin {
       match self.theme.skins.get(&**name) {
         Some(Skin {

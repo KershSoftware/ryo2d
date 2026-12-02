@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use glam::{Affine2, Mat2, Vec2, Vec4};
 
-use super::constraint::{Constraint, SpringValues, TransformMix};
-use super::data::{BoneData, Inherit, SkeletonData, SlotId};
+use super::constraint::{SkeletonConstraint, SpringConstraintValues, TransformConstraintMix};
+use super::data::{BoneData, BoneInherit, SkeletonData, SlotId};
 use super::ik::IkValues;
 use crate::core::ui::Color;
 
@@ -73,17 +73,17 @@ impl BonePose {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum ConstraintValues {
   Ik(IkValues),
-  Transform(TransformMix),
-  Spring(SpringValues),
+  Transform(TransformConstraintMix),
+  Spring(SpringConstraintValues),
 }
 
 impl ConstraintValues {
   /// The values a constraint starts each pose with: its setup's
-  pub(crate) fn setup(constraint: &Constraint) -> Self {
+  pub(crate) fn setup(constraint: &SkeletonConstraint) -> Self {
     match constraint {
-      Constraint::Ik(ik) => Self::Ik(IkValues::of(&ik.setup, ik.bones.len())),
-      Constraint::Transform(transform) => Self::Transform(transform.setup.mix),
-      Constraint::Spring(spring) => Self::Spring(SpringValues::of(&spring.setup)),
+      SkeletonConstraint::Ik(ik) => Self::Ik(IkValues::of(&ik.setup, ik.bones.len())),
+      SkeletonConstraint::Transform(transform) => Self::Transform(transform.setup.mix),
+      SkeletonConstraint::Spring(spring) => Self::Spring(SpringConstraintValues::of(&spring.setup)),
     }
   }
 }
@@ -291,11 +291,13 @@ impl Pose {
         let parent = self.skeleton_space[parent.index()];
         let translation = parent.transform_point2(position);
         let linear = match bone.inherit {
-          Inherit::Normal => parent.matrix2 * local.linear(),
-          Inherit::OnlyTranslation => local.linear(),
-          Inherit::NoRotationOrReflection => stretch_along_bone(parent.matrix2) * local.linear(),
-          Inherit::NoScale => rigid(parent.matrix2, local, true),
-          Inherit::NoScaleOrReflection => rigid(parent.matrix2, local, false),
+          BoneInherit::Normal => parent.matrix2 * local.linear(),
+          BoneInherit::OnlyTranslation => local.linear(),
+          BoneInherit::NoRotationOrReflection => {
+            stretch_along_bone(parent.matrix2) * local.linear()
+          }
+          BoneInherit::NoScale => rigid(parent.matrix2, local, true),
+          BoneInherit::NoScaleOrReflection => rigid(parent.matrix2, local, false),
         };
         Affine2::from_mat2_translation(linear, translation)
       }
@@ -339,9 +341,9 @@ impl Pose {
     };
     let parent = self.skeleton_space[parent.index()].matrix2;
     match bone.inherit {
-      Inherit::Normal | Inherit::NoScale | Inherit::NoScaleOrReflection => parent,
-      Inherit::OnlyTranslation => Mat2::IDENTITY,
-      Inherit::NoRotationOrReflection => stretch_along_bone(parent),
+      BoneInherit::Normal | BoneInherit::NoScale | BoneInherit::NoScaleOrReflection => parent,
+      BoneInherit::OnlyTranslation => Mat2::IDENTITY,
+      BoneInherit::NoRotationOrReflection => stretch_along_bone(parent),
     }
   }
 }
@@ -488,7 +490,7 @@ mod tests {
     let child = BoneSetup {
       x: 5.0,
       rotation: DEG_30,
-      inherit: Inherit::OnlyTranslation,
+      inherit: BoneInherit::OnlyTranslation,
       ..BoneSetup::default()
     };
     let world = world(
@@ -519,7 +521,7 @@ mod tests {
     let child = BoneSetup {
       x: 4.0,
       rotation: DEG_30,
-      inherit: Inherit::NoRotationOrReflection,
+      inherit: BoneInherit::NoRotationOrReflection,
       ..BoneSetup::default()
     };
     let world = world(
@@ -540,7 +542,7 @@ mod tests {
   #[test]
   fn no_rotation_or_reflection_stretches_along_the_parent_bone() {
     let child = BoneSetup {
-      inherit: Inherit::NoRotationOrReflection,
+      inherit: BoneInherit::NoRotationOrReflection,
       ..BoneSetup::default()
     };
     let world = world(
@@ -571,7 +573,7 @@ mod tests {
     };
     let child = BoneSetup {
       x: 5.0,
-      inherit: Inherit::NoScale,
+      inherit: BoneInherit::NoScale,
       ..BoneSetup::default()
     };
     let world = world(
@@ -595,11 +597,11 @@ mod tests {
     let child = BoneSetup {
       x: 3.0,
       rotation: FRAC_PI_2,
-      inherit: Inherit::NoScaleOrReflection,
+      inherit: BoneInherit::NoScaleOrReflection,
       ..BoneSetup::default()
     };
     let mirrored = BoneSetup {
-      inherit: Inherit::NoScale,
+      inherit: BoneInherit::NoScale,
       ..child
     };
     let world = world(
@@ -636,11 +638,11 @@ mod tests {
     };
     let hand = BoneSetup {
       rotation: DEG_30,
-      inherit: Inherit::NoScale,
+      inherit: BoneInherit::NoScale,
       ..BoneSetup::default()
     };
     let normal_hand = BoneSetup {
-      inherit: Inherit::Normal,
+      inherit: BoneInherit::Normal,
       ..hand
     };
     let world = world(
@@ -678,7 +680,7 @@ mod tests {
       ..BoneSetup::default()
     };
     let child = BoneSetup {
-      inherit: Inherit::NoScale,
+      inherit: BoneInherit::NoScale,
       ..BoneSetup::default()
     };
     let collapsed = BoneSetup {
@@ -718,7 +720,7 @@ mod tests {
       ..BoneSetup::default()
     };
     let unturned = BoneSetup {
-      inherit: Inherit::NoRotationOrReflection,
+      inherit: BoneInherit::NoRotationOrReflection,
       ..BoneSetup::default()
     };
     let world = world(
@@ -766,7 +768,7 @@ mod tests {
     };
     let child = BoneSetup {
       x: 5.0,
-      inherit: Inherit::OnlyTranslation,
+      inherit: BoneInherit::OnlyTranslation,
       ..BoneSetup::default()
     };
     // Root affine: scale 2, turned 90 degrees, at (100, 50): x axis (0, 2),

@@ -6,9 +6,9 @@
 
 use glam::Vec2;
 
-use super::attachment::Attachment;
+use super::attachment::SkeletonAttachment;
 use super::component::Skeleton;
-use super::constraint::Constraint;
+use super::constraint::SkeletonConstraint;
 use super::data::{SkeletonData, SlotId};
 use super::draw::{Carrier, Part, Parts};
 use super::scope::SkeletonStore;
@@ -119,7 +119,7 @@ pub(crate) fn draw(world: &mut World, alpha: f32, pixel: f32, debug: &mut DebugD
     };
     let mut springs = skeleton.constrained.springs().iter();
     for constraint in data.constraints() {
-      if let Constraint::Spring(spring) = constraint {
+      if let SkeletonConstraint::Spring(spring) = constraint {
         // From where animation puts the bone's tip to where the spring has
         // put it, the lag kept in the skeleton's space beside the tip drawn
         let lag = springs.next().map_or(Vec2::ZERO, |motion| motion.lag);
@@ -143,7 +143,7 @@ pub(crate) fn draw(world: &mut World, alpha: f32, pixel: f32, debug: &mut DebugD
       };
       let goal = target.translation;
       match constraint {
-        Constraint::Ik(ik) => {
+        SkeletonConstraint::Ik(ik) => {
           let last = ik.bones.last().map(|bone| bone.index());
           let tip = last.and_then(|index| {
             let length = data.bones().get(index)?.length;
@@ -154,14 +154,14 @@ pub(crate) fn draw(world: &mut World, alpha: f32, pixel: f32, debug: &mut DebugD
             pen.cross(goal, POINT_SIZE * pixel, constraint_color);
           }
         }
-        Constraint::Transform(transform) => {
+        SkeletonConstraint::Transform(transform) => {
           for bone in &transform.bones {
             if let Some(held) = placed(bone.index()) {
               pen.line(held.translation, goal, constraint_color);
             }
           }
         }
-        Constraint::Spring(_) => {}
+        SkeletonConstraint::Spring(_) => {}
       }
     }
 
@@ -188,7 +188,7 @@ pub(crate) fn draw(world: &mut World, alpha: f32, pixel: f32, debug: &mut DebugD
       };
       let placed = drawn.root * space;
       match skeleton.skin_attachment(SlotId(slot), name) {
-        Some(Attachment::BoundingBox(bounds)) => {
+        Some(SkeletonAttachment::BoundingBox(bounds)) => {
           corners.clear();
           let vertices = bounds.vertices.iter();
           corners.extend(vertices.map(|&corner| placed.transform_point2(corner)));
@@ -198,7 +198,7 @@ pub(crate) fn draw(world: &mut World, alpha: f32, pixel: f32, debug: &mut DebugD
           }
           pen.polyline(&corners, color(colors::BOUNDING_BOX));
         }
-        Some(Attachment::Point(point)) => {
+        Some(SkeletonAttachment::Point(point)) => {
           let at = placed.transform_point2(Vec2::new(point.x, point.y));
           let faces = (placed.matrix2 * Vec2::from_angle(point.rotation)).normalize_or_zero();
           let point_color = color(colors::SKELETON_POINT);
@@ -222,8 +222,8 @@ mod tests {
   use crate::core::render::ShapeKind;
   use crate::core::skeleton::component::{Fired, Flip, Stand};
   use crate::core::skeleton::{
-    BoneId, BoneOverride, BoneSetup, BoundingBoxAttachment, PointAttachment, Region,
-    RegionAttachment, SlotSetup,
+    BoneId, BoneOverride, BoneSetup, BoundingBoxAttachment, PointAttachment, RegionAttachment,
+    SkeletonRegion, SlotSetup,
   };
   use crate::testing::asset_world;
 
@@ -251,7 +251,7 @@ mod tests {
       .slot("body", "root", shown("body"))
       .slot("hit", "root", shown("hit"))
       .slot("muzzle", "root", shown("muzzle"))
-      .region(Region {
+      .region(SkeletonRegion {
         name: Arc::from("body"),
         image,
         x: 0,
@@ -263,13 +263,13 @@ mod tests {
         skin,
         "body",
         "body",
-        Attachment::Region(RegionAttachment::new(0, 8.0, 4.0)),
+        SkeletonAttachment::Region(RegionAttachment::new(0, 8.0, 4.0)),
       )
       .attachment(
         skin,
         "hit",
         "hit",
-        Attachment::BoundingBox(BoundingBoxAttachment {
+        SkeletonAttachment::BoundingBox(BoundingBoxAttachment {
           vertices: vec![Vec2::ZERO, Vec2::new(4.0, 0.0), Vec2::new(0.0, 3.0)],
         }),
       )
@@ -277,7 +277,7 @@ mod tests {
         skin,
         "muzzle",
         "muzzle",
-        Attachment::Point(PointAttachment {
+        SkeletonAttachment::Point(PointAttachment {
           x: 6.0,
           y: 0.0,
           rotation: FRAC_PI_2,
@@ -354,7 +354,9 @@ mod tests {
 
   #[test]
   fn the_overlay_draws_a_mesh_s_triangles_and_its_hull_where_it_is_skinned() {
-    use crate::core::skeleton::{Influence, MeshAttachment, MeshVertices, WeightedVertices};
+    use crate::core::skeleton::{
+      MeshAttachment, MeshVertices, SkeletonInfluence, WeightedVertices,
+    };
     // A skeleton at (100, 50): a root, and a tip 8 px right of it. Its one
     // slot shows a mesh of four vertices in two triangles, its left pair
     // the root's and its right pair the tip's, with a hull of all four
@@ -364,13 +366,13 @@ mod tests {
       .add(Image::solid_rect(8, 4, 255, 255, 255, 255));
     let (root, tip) = (BoneId(0), BoneId(1));
     let corners = [
-      vec![Influence::new(root, 0.0, 0.0, 1.0)],
-      vec![Influence::new(tip, 0.0, 0.0, 1.0)],
-      vec![Influence::new(tip, 0.0, 4.0, 1.0)],
-      vec![Influence::new(root, 0.0, 4.0, 1.0)],
+      vec![SkeletonInfluence::new(root, 0.0, 0.0, 1.0)],
+      vec![SkeletonInfluence::new(tip, 0.0, 0.0, 1.0)],
+      vec![SkeletonInfluence::new(tip, 0.0, 4.0, 1.0)],
+      vec![SkeletonInfluence::new(root, 0.0, 4.0, 1.0)],
     ];
     let cloth = |hull| {
-      Attachment::Mesh(MeshAttachment {
+      SkeletonAttachment::Mesh(MeshAttachment {
         hull,
         ..MeshAttachment::new(
           0,
@@ -392,7 +394,7 @@ mod tests {
       .bone("root", None, BoneSetup::default())
       .bone("tip", Some("root"), tip_setup)
       .slot("cloth", "root", shown)
-      .region(Region {
+      .region(SkeletonRegion {
         name: Arc::from("cloth"),
         image,
         x: 0,
@@ -540,9 +542,14 @@ mod tests {
 
   #[test]
   fn the_overlay_links_a_transform_constraint_s_bones_to_its_target() {
-    use crate::core::skeleton::TransformSetup;
+    use crate::core::skeleton::TransformConstraintSetup;
     let mut world = constrained(|b| {
-      b.transform_constraint("copy", &["a", "b"], "goal", TransformSetup::default())
+      b.transform_constraint(
+        "copy",
+        &["a", "b"],
+        "goal",
+        TransformConstraintSetup::default(),
+      )
     });
     let at = Vec2::new(100.0, 50.0);
     // From each bone's origin to the target, 20 below the entity
@@ -557,10 +564,10 @@ mod tests {
 
   #[test]
   fn the_overlay_draws_a_line_from_a_spring_s_animated_tip_to_its_sprung_tip() {
-    use crate::core::skeleton::{IkSetup, SpringSetup};
-    let swing = SpringSetup {
+    use crate::core::skeleton::{IkSetup, SpringConstraintSetup};
+    let swing = SpringConstraintSetup {
       rotate: 1.0,
-      ..SpringSetup::default()
+      ..SpringConstraintSetup::default()
     };
     // A spring at rest has nothing to show
     let mut world = constrained(|b| b.spring("sway", "a", swing));
@@ -569,7 +576,7 @@ mod tests {
     // Gravity pulls the tip of "a", 10 along x from the entity at
     // (100, 50), down: the line runs from where animation puts the tip to
     // where the spring has put it
-    let falling = SpringSetup {
+    let falling = SpringConstraintSetup {
       gravity: 600.0,
       ..swing
     };
@@ -689,7 +696,7 @@ mod tests {
   /// [`reaching_and_linked`], with "goal" the first bone when `goal_first`
   /// and the last otherwise
   fn reaching_and_linked_from(goal_first: bool) -> SkeletonData {
-    use crate::core::skeleton::{IkSetup, TransformSetup};
+    use crate::core::skeleton::{IkSetup, TransformConstraintSetup};
     let long = BoneSetup {
       length: 10.0,
       ..BoneSetup::default()
@@ -712,7 +719,7 @@ mod tests {
     }
     builder
       .ik("reach", &["a"], "goal", IkSetup::default())
-      .transform_constraint("link", &["b"], "goal", TransformSetup::default())
+      .transform_constraint("link", &["b"], "goal", TransformConstraintSetup::default())
       .build()
       .expect("a valid skeleton")
   }

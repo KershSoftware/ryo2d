@@ -370,7 +370,7 @@ fn headless_pace_from_env() -> (Option<std::time::Duration>, bool) {
 }
 
 /// Systems that fail panic in debug builds and log in release builds.
-fn handle_system_error(error: crate::core::ecs::SystemError, ctx: crate::core::ecs::ErrorContext) {
+fn handle_system_error(error: crate::core::ecs::BevyError, ctx: crate::core::ecs::ErrorContext) {
   if cfg!(debug_assertions) {
     crate::core::ecs::kernel::panic_on_error(error, ctx);
   } else {

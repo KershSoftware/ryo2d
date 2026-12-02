@@ -18,7 +18,7 @@ pub(crate) use bevy_ecs::entity::Entities;
 // Maps and sets keyed by `Entity`, with a hash cheaper than SipHash
 pub(crate) use bevy_ecs::entity::{EntityHashMap, EntityHashSet};
 pub use bevy_ecs::entity_disabling::Disabled;
-pub use bevy_ecs::error::BevyError as SystemError;
+pub use bevy_ecs::error::BevyError;
 pub(crate) use bevy_ecs::error::panic as panic_on_error;
 pub(crate) use bevy_ecs::error::{ErrorContext, FallbackErrorHandler};
 pub use bevy_ecs::event::{EntityEvent, Event};

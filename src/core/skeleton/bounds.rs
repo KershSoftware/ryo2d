@@ -5,10 +5,10 @@
 
 use glam::{Affine2, Vec2};
 
-use super::attachment::{Attachment, MeshVertices};
-use super::data::{Region, SlotData};
+use super::attachment::{MeshVertices, SkeletonAttachment};
+use super::data::{SkeletonRegion, SlotData};
 use super::pose::SlotDeform;
-use super::skin::Skin;
+use super::skin::SkeletonSkin;
 use crate::core::graphics::image::CHECKER_SIDE;
 
 /// How far the bones that carry something reach, worked out once from the
@@ -46,8 +46,8 @@ pub(crate) struct BoneReach {
 pub(crate) fn bone_reaches(
   bones: usize,
   slots: &[SlotData],
-  regions: &[Region],
-  skins: &[Skin],
+  regions: &[SkeletonRegion],
+  skins: &[SkeletonSkin],
 ) -> BoneReaches {
   let mut reaches = vec![BoneReach::default(); bones];
   // Bone `bone` carries a point at `at` in its space (a mesh's if `meshed`)
@@ -64,7 +64,7 @@ pub(crate) fn bone_reaches(
         continue;
       };
       match attachment {
-        Attachment::Region(shown) => {
+        SkeletonAttachment::Region(shown) => {
           let Some(region) = regions.get(shown.region) else {
             continue;
           };
@@ -81,7 +81,7 @@ pub(crate) fn bone_reaches(
             reach.texel = reach.texel.max(x.hypot(y));
           }
         }
-        Attachment::Mesh(mesh) => match &mesh.vertices {
+        SkeletonAttachment::Mesh(mesh) => match &mesh.vertices {
           MeshVertices::Unweighted(vertices) => {
             for &vertex in vertices {
               reach(&mut reaches, bone, vertex, true);
@@ -94,10 +94,10 @@ pub(crate) fn bone_reaches(
             }
           }
         },
-        Attachment::Point(point) => {
+        SkeletonAttachment::Point(point) => {
           reach(&mut reaches, bone, Vec2::new(point.x, point.y), false);
         }
-        Attachment::BoundingBox(shape) => {
+        SkeletonAttachment::BoundingBox(shape) => {
           for &vertex in &shape.vertices {
             reach(&mut reaches, bone, vertex, false);
           }

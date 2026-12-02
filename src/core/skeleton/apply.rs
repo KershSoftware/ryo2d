@@ -6,9 +6,13 @@ use std::f32::consts::TAU;
 
 use glam::{Vec2, Vec4};
 
-use super::animation::{Animation, EventValues, Frame, Timeline, deform_width};
-use super::attachment::Attachment;
-use super::constraint::{Constraint, ConstraintId, SpringValues, TransformMix};
+use super::animation::{
+  SkeletonClip, SkeletonEventValues, SkeletonFrame, SkeletonTimeline, deform_width,
+};
+use super::attachment::SkeletonAttachment;
+use super::constraint::{
+  SkeletonConstraint, SkeletonConstraintId, SpringConstraintValues, TransformConstraintMix,
+};
 use super::data::{BoneData, BoneId, SkeletonData, SlotId};
 use super::ik::IkValues;
 use super::pose::{BonePose, ConstraintValues, Pose, setup_order, srgb};
@@ -16,7 +20,7 @@ use crate::core::ui::Color;
 
 /// How an animation's values combine with the pose under it
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum MixBlend {
+pub enum SkeletonMixBlend {
   /// Moves the pose toward the animation's values by the alpha
   #[default]
   Replace,
@@ -42,12 +46,12 @@ pub(crate) enum MixDirection {
 /// [`events_between`])
 #[cfg(test)]
 pub(crate) fn apply(
-  animation: &Animation,
+  animation: &SkeletonClip,
   data: &SkeletonData,
   pose: &mut Pose,
   time: f32,
   alpha: f32,
-  blend: MixBlend,
+  blend: SkeletonMixBlend,
   direction: MixDirection,
 ) {
   let mut deforms = Vec::new();
@@ -82,7 +86,7 @@ pub(crate) struct Layer<'a> {
   pub(crate) time: f32,
   pub(crate) alpha: f32,
   pub(crate) fades: &'a [f32],
-  pub(crate) blend: MixBlend,
+  pub(crate) blend: SkeletonMixBlend,
   pub(crate) direction: MixDirection,
 }
 
@@ -98,7 +102,7 @@ pub(crate) struct Layer<'a> {
 /// over them. Each one that would move anything is pushed onto `deforms`,
 /// in the order applied, for [`apply_deform`] then
 pub(crate) fn apply_layer(
-  animation: &Animation,
+  animation: &SkeletonClip,
   data: &SkeletonData,
   pose: &mut Pose,
   layer: Layer<'_>,
@@ -116,13 +120,13 @@ pub(crate) fn apply_layer(
   for (index, timeline) in animation.timelines.iter().enumerate() {
     let alpha = base * fades.get(index).copied().unwrap_or(1.0);
     match timeline {
-      Timeline::Rotate { bone, frames } => {
+      SkeletonTimeline::Rotate { bone, frames } => {
         if let (Some(value), Some((setup, local))) =
           (sample_f32(frames, time), bone_mut(data, pose, *bone))
         {
           let target = setup.rotation + value;
           local.rotation += match blend {
-            MixBlend::Replace => {
+            SkeletonMixBlend::Replace => {
               let difference = target - local.rotation;
               let turn = match turns.get_mut(index) {
                 Some(last) if !last.is_nan() => {
@@ -135,11 +139,11 @@ pub(crate) fn apply_layer(
               }
               turn * alpha
             }
-            MixBlend::Add => value * alpha,
+            SkeletonMixBlend::Add => value * alpha,
           };
         }
       }
-      Timeline::Translate { bone, frames } => {
+      SkeletonTimeline::Translate { bone, frames } => {
         if let (Some(value), Some((setup, local))) =
           (sample_vec2(frames, time), bone_mut(data, pose, *bone))
         {
@@ -147,7 +151,7 @@ pub(crate) fn apply_layer(
           mix(&mut local.y, setup.y, setup.y + value.y, alpha, blend);
         }
       }
-      Timeline::Scale { bone, frames } => {
+      SkeletonTimeline::Scale { bone, frames } => {
         if let (Some(value), Some((setup, local))) =
           (sample_vec2(frames, time), bone_mut(data, pose, *bone))
         {
@@ -167,7 +171,7 @@ pub(crate) fn apply_layer(
           );
         }
       }
-      Timeline::Shear { bone, frames } => {
+      SkeletonTimeline::Shear { bone, frames } => {
         if let (Some(value), Some((setup, local))) =
           (sample_vec2(frames, time), bone_mut(data, pose, *bone))
         {
@@ -187,21 +191,21 @@ pub(crate) fn apply_layer(
           );
         }
       }
-      Timeline::TranslateX { bone, frames } => {
+      SkeletonTimeline::TranslateX { bone, frames } => {
         if let (Some(value), Some((setup, local))) =
           (sample_f32(frames, time), bone_mut(data, pose, *bone))
         {
           mix(&mut local.x, setup.x, setup.x + value, alpha, blend);
         }
       }
-      Timeline::TranslateY { bone, frames } => {
+      SkeletonTimeline::TranslateY { bone, frames } => {
         if let (Some(value), Some((setup, local))) =
           (sample_f32(frames, time), bone_mut(data, pose, *bone))
         {
           mix(&mut local.y, setup.y, setup.y + value, alpha, blend);
         }
       }
-      Timeline::ScaleX { bone, frames } => {
+      SkeletonTimeline::ScaleX { bone, frames } => {
         if let (Some(value), Some((setup, local))) =
           (sample_f32(frames, time), bone_mut(data, pose, *bone))
         {
@@ -214,7 +218,7 @@ pub(crate) fn apply_layer(
           );
         }
       }
-      Timeline::ScaleY { bone, frames } => {
+      SkeletonTimeline::ScaleY { bone, frames } => {
         if let (Some(value), Some((setup, local))) =
           (sample_f32(frames, time), bone_mut(data, pose, *bone))
         {
@@ -227,7 +231,7 @@ pub(crate) fn apply_layer(
           );
         }
       }
-      Timeline::ShearX { bone, frames } => {
+      SkeletonTimeline::ShearX { bone, frames } => {
         if let (Some(value), Some((setup, local))) =
           (sample_f32(frames, time), bone_mut(data, pose, *bone))
         {
@@ -240,7 +244,7 @@ pub(crate) fn apply_layer(
           );
         }
       }
-      Timeline::ShearY { bone, frames } => {
+      SkeletonTimeline::ShearY { bone, frames } => {
         if let (Some(value), Some((setup, local))) =
           (sample_f32(frames, time), bone_mut(data, pose, *bone))
         {
@@ -253,7 +257,7 @@ pub(crate) fn apply_layer(
           );
         }
       }
-      Timeline::Color { slot, frames } => {
+      SkeletonTimeline::Color { slot, frames } => {
         if let (Some(target), Some(color)) = (
           sample_color(frames, time),
           pose.slot_colors.get_mut(slot.index()),
@@ -262,7 +266,7 @@ pub(crate) fn apply_layer(
           *color += (target - *color) * alpha;
         }
       }
-      Timeline::Attachment { slot, frames } => {
+      SkeletonTimeline::Attachment { slot, frames } => {
         if direction == MixDirection::In
           && let Some(index) = stepped_key(frames, time)
           && let Some(attachment) = pose.slot_attachments.get_mut(slot.index())
@@ -270,7 +274,7 @@ pub(crate) fn apply_layer(
           attachment.clone_from(&frames[index].1);
         }
       }
-      Timeline::DrawOrder { frames } => {
+      SkeletonTimeline::DrawOrder { frames } => {
         if direction == MixDirection::In
           && let Some(index) = stepped_key(frames, time)
         {
@@ -281,9 +285,9 @@ pub(crate) fn apply_layer(
           }
         }
       }
-      Timeline::Ik { constraint, frames } => {
+      SkeletonTimeline::Ik { constraint, frames } => {
         if let Some((key, mix_key, softness_key)) = sample_ik(frames, time)
-          && let Some((Constraint::Ik(ik), ConstraintValues::Ik(values))) =
+          && let Some((SkeletonConstraint::Ik(ik), ConstraintValues::Ik(values))) =
             constraint_mut(data, pose, *constraint)
         {
           let setup = &ik.setup;
@@ -303,10 +307,12 @@ pub(crate) fn apply_layer(
           }
         }
       }
-      Timeline::TransformMix { constraint, frames } => {
+      SkeletonTimeline::TransformMix { constraint, frames } => {
         if let Some(key) = sample_transform_mix(frames, time)
-          && let Some((Constraint::Transform(transform), ConstraintValues::Transform(values))) =
-            constraint_mut(data, pose, *constraint)
+          && let Some((
+            SkeletonConstraint::Transform(transform),
+            ConstraintValues::Transform(values),
+          )) = constraint_mut(data, pose, *constraint)
         {
           let setup = &transform.setup.mix;
           mix(&mut values.rotate, setup.rotate, key.rotate, alpha, blend);
@@ -335,9 +341,9 @@ pub(crate) fn apply_layer(
           );
         }
       }
-      Timeline::Spring { constraint, frames } => {
+      SkeletonTimeline::Spring { constraint, frames } => {
         if let Some(key) = sample_spring(frames, time)
-          && let Some((Constraint::Spring(spring), ConstraintValues::Spring(values))) =
+          && let Some((SkeletonConstraint::Spring(spring), ConstraintValues::Spring(values))) =
             constraint_mut(data, pose, *constraint)
         {
           let setup = &spring.setup;
@@ -352,7 +358,7 @@ pub(crate) fn apply_layer(
           );
         }
       }
-      Timeline::Deform { .. } => {
+      SkeletonTimeline::Deform { .. } => {
         if alpha > 0.0 {
           deforms.push(DeformStep {
             animation: place,
@@ -363,7 +369,7 @@ pub(crate) fn apply_layer(
           });
         }
       }
-      Timeline::Event { .. } => {}
+      SkeletonTimeline::Event { .. } => {}
     }
   }
 }
@@ -378,7 +384,7 @@ pub(crate) struct DeformStep {
   pub(crate) timeline: usize,
   pub(crate) time: f32,
   pub(crate) alpha: f32,
-  pub(crate) blend: MixBlend,
+  pub(crate) blend: SkeletonMixBlend,
 }
 
 /// Why a deform timeline moved nothing though its slot shows the
@@ -408,12 +414,12 @@ pub(crate) enum Misfit {
 /// is not a mesh or is a mesh of another count of positions, is a
 /// [`Misfit`] for the caller to tell
 pub(crate) fn apply_deform<'a>(
-  animation: &Animation,
+  animation: &SkeletonClip,
   step: DeformStep,
   pose: &mut Pose,
-  worn: impl FnOnce(SlotId, &str) -> Option<&'a Attachment>,
+  worn: impl FnOnce(SlotId, &str) -> Option<&'a SkeletonAttachment>,
 ) -> Option<Misfit> {
-  let Some(Timeline::Deform {
+  let Some(SkeletonTimeline::Deform {
     slot,
     attachment,
     frames,
@@ -426,7 +432,7 @@ pub(crate) fn apply_deform<'a>(
   if shown != &**attachment {
     return None;
   }
-  let Attachment::Mesh(mesh) = worn(*slot, attachment)? else {
+  let SkeletonAttachment::Mesh(mesh) = worn(*slot, attachment)? else {
     return Some(Misfit::NotAMesh);
   };
   let (keys, width) = (deform_width(frames), mesh.position_count() * 2);
@@ -459,7 +465,7 @@ fn mix_deform(
   width: usize,
   (from, to, eased): (&[f32], &[f32], f32),
   alpha: f32,
-  blend: MixBlend,
+  blend: SkeletonMixBlend,
 ) {
   if offsets.len() != width {
     // Nothing has moved them in this step, and a key of no offsets moves
@@ -475,8 +481,8 @@ fn mix_deform(
     let (from, to) = (value(from, index), value(to, index));
     let key = from + (to - from) * eased;
     *offset += match blend {
-      MixBlend::Replace => (key - *offset) * alpha,
-      MixBlend::Add => key * alpha,
+      SkeletonMixBlend::Replace => (key - *offset) * alpha,
+      SkeletonMixBlend::Add => key * alpha,
     };
   }
 }
@@ -489,7 +495,7 @@ pub(super) const MAX_LOOPS: i64 = 1000;
 /// An event key crossed: its time unwrapped (in the same time as the span),
 /// the event's index, the key's values and the key's own time in the
 /// animation
-pub(crate) type CrossedKey = (f32, usize, EventValues, f32);
+pub(crate) type CrossedKey = (f32, usize, SkeletonEventValues, f32);
 
 /// Pushes onto `out` the event keys in (`last`, `now`], in time order, with
 /// their times unwrapped (in the same time as `last` and `now`). A looping
@@ -498,7 +504,7 @@ pub(crate) type CrossedKey = (f32, usize, EventValues, f32);
 /// `last`, so a key at 0 fires on it. Nothing fires if `now <= last`
 #[cfg(test)]
 pub(crate) fn events_between(
-  animation: &Animation,
+  animation: &SkeletonClip,
   last: f32,
   now: f32,
   looping: bool,
@@ -510,7 +516,7 @@ pub(crate) fn events_between(
 /// As [`events_between`], playing the animation backward when `reverse`:
 /// a key at `k` is crossed at `duration - k` into each loop
 pub(crate) fn events_crossed(
-  animation: &Animation,
+  animation: &SkeletonClip,
   last: f32,
   now: f32,
   looping: bool,
@@ -524,7 +530,7 @@ pub(crate) fn events_crossed(
     .timelines
     .iter()
     .find_map(|timeline| match timeline {
-      Timeline::Event { frames } => Some(frames),
+      SkeletonTimeline::Event { frames } => Some(frames),
       _ => None,
     })
   else {
@@ -594,8 +600,8 @@ fn bone_mut<'a>(
 fn constraint_mut<'a>(
   data: &'a SkeletonData,
   pose: &'a mut Pose,
-  constraint: ConstraintId,
-) -> Option<(&'a Constraint, &'a mut ConstraintValues)> {
+  constraint: SkeletonConstraintId,
+) -> Option<(&'a SkeletonConstraint, &'a mut ConstraintValues)> {
   Some((
     data.constraints().get(constraint.index())?,
     pose.constraints.get_mut(constraint.index())?,
@@ -604,10 +610,10 @@ fn constraint_mut<'a>(
 
 /// Blends one bone or constraint value: replace moves it toward `target` by
 /// alpha, add adds the target's change from setup, times alpha
-fn mix(value: &mut f32, setup: f32, target: f32, alpha: f32, blend: MixBlend) {
+fn mix(value: &mut f32, setup: f32, target: f32, alpha: f32, blend: SkeletonMixBlend) {
   *value += match blend {
-    MixBlend::Replace => (target - *value) * alpha,
-    MixBlend::Add => (target - setup) * alpha,
+    SkeletonMixBlend::Replace => (target - *value) * alpha,
+    SkeletonMixBlend::Add => (target - setup) * alpha,
   };
 }
 
@@ -623,7 +629,7 @@ enum Sample {
   Between(usize, f32),
 }
 
-fn locate<T>(frames: &[Frame<T>], time: f32) -> Option<Sample> {
+fn locate<T>(frames: &[SkeletonFrame<T>], time: f32) -> Option<Sample> {
   let after = frames.partition_point(|frame| frame.0 <= time);
   let index = after.checked_sub(1)?;
   let (Some(key), Some(next)) = (frames.get(index), frames.get(after)) else {
@@ -634,7 +640,7 @@ fn locate<T>(frames: &[Frame<T>], time: f32) -> Option<Sample> {
   Some(Sample::Between(index, key.2.value(fraction)))
 }
 
-fn sample_f32(frames: &[Frame<f32>], time: f32) -> Option<f32> {
+fn sample_f32(frames: &[SkeletonFrame<f32>], time: f32) -> Option<f32> {
   Some(match locate(frames, time)? {
     Sample::Hold(index) => frames[index].1,
     Sample::Between(index, eased) => {
@@ -644,7 +650,7 @@ fn sample_f32(frames: &[Frame<f32>], time: f32) -> Option<f32> {
   })
 }
 
-fn sample_vec2(frames: &[Frame<Vec2>], time: f32) -> Option<Vec2> {
+fn sample_vec2(frames: &[SkeletonFrame<Vec2>], time: f32) -> Option<Vec2> {
   Some(match locate(frames, time)? {
     Sample::Hold(index) => frames[index].1,
     Sample::Between(index, eased) => frames[index].1.lerp(frames[index + 1].1, eased),
@@ -653,7 +659,7 @@ fn sample_vec2(frames: &[Frame<Vec2>], time: f32) -> Option<Vec2> {
 
 /// An IK key at `time`: the key at or before it, whose switches hold until
 /// the next key, and its `mix` and `softness` eased toward the next key's
-fn sample_ik(frames: &[Frame<IkValues>], time: f32) -> Option<(IkValues, f32, f32)> {
+fn sample_ik(frames: &[SkeletonFrame<IkValues>], time: f32) -> Option<(IkValues, f32, f32)> {
   Some(match locate(frames, time)? {
     Sample::Hold(index) => {
       let key = frames[index].1;
@@ -670,13 +676,16 @@ fn sample_ik(frames: &[Frame<IkValues>], time: f32) -> Option<(IkValues, f32, f3
 
 /// A transform constraint's mixes at `time`, each eased toward the next
 /// key's
-fn sample_transform_mix(frames: &[Frame<TransformMix>], time: f32) -> Option<TransformMix> {
+fn sample_transform_mix(
+  frames: &[SkeletonFrame<TransformConstraintMix>],
+  time: f32,
+) -> Option<TransformConstraintMix> {
   Some(match locate(frames, time)? {
     Sample::Hold(index) => frames[index].1,
     Sample::Between(index, eased) => {
       let (from, to) = (frames[index].1, frames[index + 1].1);
       let lerp = |a: f32, b: f32| a + (b - a) * eased;
-      TransformMix {
+      TransformConstraintMix {
         rotate: lerp(from.rotate, to.rotate),
         x: lerp(from.x, to.x),
         y: lerp(from.y, to.y),
@@ -689,13 +698,16 @@ fn sample_transform_mix(frames: &[Frame<TransformMix>], time: f32) -> Option<Tra
 }
 
 /// A spring constraint's values at `time`, each eased toward the next key's
-fn sample_spring(frames: &[Frame<SpringValues>], time: f32) -> Option<SpringValues> {
+fn sample_spring(
+  frames: &[SkeletonFrame<SpringConstraintValues>],
+  time: f32,
+) -> Option<SpringConstraintValues> {
   Some(match locate(frames, time)? {
     Sample::Hold(index) => frames[index].1,
     Sample::Between(index, eased) => {
       let (from, to) = (frames[index].1, frames[index + 1].1);
       let lerp = |a: f32, b: f32| a + (b - a) * eased;
-      SpringValues {
+      SpringConstraintValues {
         mix: lerp(from.mix, to.mix),
         wind: lerp(from.wind, to.wind),
         gravity: lerp(from.gravity, to.gravity),
@@ -705,7 +717,7 @@ fn sample_spring(frames: &[Frame<SpringValues>], time: f32) -> Option<SpringValu
 }
 
 /// A colour key's value, 0 to 1 per component, interpolated in sRGB
-fn sample_color(frames: &[Frame<Color>], time: f32) -> Option<Vec4> {
+fn sample_color(frames: &[SkeletonFrame<Color>], time: f32) -> Option<Vec4> {
   Some(match locate(frames, time)? {
     Sample::Hold(index) => srgb(frames[index].1),
     Sample::Between(index, eased) => srgb(frames[index].1).lerp(srgb(frames[index + 1].1), eased),
@@ -728,7 +740,8 @@ mod tests {
   use super::*;
   use crate::core::ecs::Vec2;
   use crate::core::skeleton::{
-    BoneSetup, Curve, EventData, IkSetup, SlotId, SlotSetup, SpringSetup, Timeline, TransformSetup,
+    BoneSetup, IkSetup, SkeletonCurve, SkeletonEventData, SkeletonTimeline, SlotId, SlotSetup,
+    SpringConstraintSetup, TransformConstraintSetup,
   };
   use crate::core::ui::Color;
 
@@ -759,13 +772,13 @@ mod tests {
       )
       .slot("middle", "root", SlotSetup::default())
       .slot("front", "root", SlotSetup::default())
-      .event(EventData::new("step"))
+      .event(SkeletonEventData::new("step"))
       .build()
       .expect("a valid skeleton")
   }
 
-  fn animation(duration: f32, timelines: Vec<Timeline>) -> Animation {
-    Animation {
+  fn animation(duration: f32, timelines: Vec<SkeletonTimeline>) -> SkeletonClip {
+    SkeletonClip {
       name: Arc::from("test"),
       duration,
       timelines,
@@ -774,19 +787,19 @@ mod tests {
 
   const ROOT: crate::core::skeleton::BoneId = crate::core::skeleton::BoneId(0);
 
-  fn linear<T>(keys: Vec<(f32, T)>) -> Vec<(f32, T, Curve)> {
+  fn linear<T>(keys: Vec<(f32, T)>) -> Vec<(f32, T, SkeletonCurve)> {
     keys
       .into_iter()
-      .map(|(time, value)| (time, value, Curve::Linear))
+      .map(|(time, value)| (time, value, SkeletonCurve::Linear))
       .collect()
   }
 
   fn run(
-    animation: &Animation,
+    animation: &SkeletonClip,
     pose: &mut Pose,
     time: f32,
     alpha: f32,
-    blend: MixBlend,
+    blend: SkeletonMixBlend,
     direction: MixDirection,
   ) {
     apply(animation, &data(), pose, time, alpha, blend, direction);
@@ -806,29 +819,29 @@ mod tests {
     );
   }
 
-  fn events(animation: &Animation, last: f32, now: f32, looping: bool) -> Vec<f32> {
+  fn events(animation: &SkeletonClip, last: f32, now: f32, looping: bool) -> Vec<f32> {
     let mut out = Vec::new();
     events_between(animation, last, now, looping, &mut out);
     out.iter().map(|event| event.0).collect()
   }
 
-  fn event_keys(times: &[f32]) -> Timeline {
-    Timeline::Event {
+  fn event_keys(times: &[f32]) -> SkeletonTimeline {
+    SkeletonTimeline::Event {
       frames: times
         .iter()
-        .map(|&time| (time, 0, EventValues::default()))
+        .map(|&time| (time, 0, SkeletonEventValues::default()))
         .collect(),
     }
   }
 
   #[test]
   fn linear_stepped_and_bezier_sample_known_values() {
-    close(Curve::Linear.value(0.25), 0.25);
-    close(Curve::Stepped.value(0.0), 0.0);
-    close(Curve::Stepped.value(0.999), 0.0);
-    close(Curve::Stepped.value(1.0), 1.0);
+    close(SkeletonCurve::Linear.value(0.25), 0.25);
+    close(SkeletonCurve::Stepped.value(0.0), 0.0);
+    close(SkeletonCurve::Stepped.value(0.999), 0.0);
+    close(SkeletonCurve::Stepped.value(1.0), 1.0);
     // CSS's "ease"
-    let ease = Curve::Bezier {
+    let ease = SkeletonCurve::Bezier {
       cx1: 0.25,
       cy1: 0.1,
       cx2: 0.25,
@@ -842,7 +855,7 @@ mod tests {
     assert_eq!(ease.value(0.0), 0.0);
     assert_eq!(ease.value(1.0), 1.0);
     // Overshooting y controls, a flat-x start: still exact at the ends
-    let steep = Curve::Bezier {
+    let steep = SkeletonCurve::Bezier {
       cx1: 0.0,
       cy1: -0.5,
       cx2: 1.0,
@@ -856,12 +869,12 @@ mod tests {
     // value is hit exactly
     let walk = animation(
       2.0,
-      vec![Timeline::Rotate {
+      vec![SkeletonTimeline::Rotate {
         bone: ROOT,
         frames: vec![
           (0.0, 0.0, ease),
-          (1.0, 1.0, Curve::Stepped),
-          (2.0, 3.0, Curve::Linear),
+          (1.0, 1.0, SkeletonCurve::Stepped),
+          (2.0, 3.0, SkeletonCurve::Linear),
         ],
       }],
     );
@@ -874,7 +887,7 @@ mod tests {
         &mut pose,
         time,
         1.0,
-        MixBlend::Replace,
+        SkeletonMixBlend::Replace,
         MixDirection::In,
       );
       pose.bones[0].rotation - 0.1
@@ -890,7 +903,7 @@ mod tests {
   fn a_rotate_timeline_blends_by_alpha() {
     let turn = animation(
       1.0,
-      vec![Timeline::Rotate {
+      vec![SkeletonTimeline::Rotate {
         bone: ROOT,
         frames: linear(vec![(0.0, 0.0), (1.0, 1.0)]),
       }],
@@ -902,7 +915,7 @@ mod tests {
       &mut pose,
       0.5,
       0.5,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::In,
     );
     close(pose.bones[0].rotation, 0.35);
@@ -912,7 +925,7 @@ mod tests {
       &mut pose,
       0.5,
       1.0,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::In,
     );
     close(pose.bones[0].rotation, 0.6);
@@ -922,7 +935,7 @@ mod tests {
       &mut pose,
       0.5,
       0.0,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::In,
     );
     close(pose.bones[0].rotation, 0.2);
@@ -935,7 +948,7 @@ mod tests {
     // short way is through 180, not through 0
     let turn = animation(
       1.0,
-      vec![Timeline::Rotate {
+      vec![SkeletonTimeline::Rotate {
         bone: ROOT,
         frames: linear(vec![(0.0, degrees(-170.0) - 0.1)]),
       }],
@@ -947,7 +960,7 @@ mod tests {
       &mut pose,
       0.0,
       0.5,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::In,
     );
     let off = pose.bones[0].rotation - PI;
@@ -956,7 +969,7 @@ mod tests {
     // quarter of the way is a quarter turn
     let spin = animation(
       1.0,
-      vec![Timeline::Rotate {
+      vec![SkeletonTimeline::Rotate {
         bone: ROOT,
         frames: linear(vec![(0.0, 0.0), (1.0, TAU)]),
       }],
@@ -967,7 +980,7 @@ mod tests {
       &mut pose,
       0.25,
       1.0,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::In,
     );
     close(pose.bones[0].rotation, 0.1 + TAU / 4.0);
@@ -978,15 +991,15 @@ mod tests {
     let combined = animation(
       1.0,
       vec![
-        Timeline::Translate {
+        SkeletonTimeline::Translate {
           bone: ROOT,
           frames: linear(vec![(0.0, Vec2::new(4.0, -2.0))]),
         },
-        Timeline::Scale {
+        SkeletonTimeline::Scale {
           bone: ROOT,
           frames: linear(vec![(0.0, Vec2::new(1.5, 3.0))]),
         },
-        Timeline::Shear {
+        SkeletonTimeline::Shear {
           bone: ROOT,
           frames: linear(vec![(0.0, Vec2::new(0.4, -0.2))]),
         },
@@ -995,27 +1008,27 @@ mod tests {
     let per_axis = animation(
       1.0,
       vec![
-        Timeline::TranslateX {
+        SkeletonTimeline::TranslateX {
           bone: ROOT,
           frames: linear(vec![(0.0, 4.0)]),
         },
-        Timeline::TranslateY {
+        SkeletonTimeline::TranslateY {
           bone: ROOT,
           frames: linear(vec![(0.0, -2.0)]),
         },
-        Timeline::ScaleX {
+        SkeletonTimeline::ScaleX {
           bone: ROOT,
           frames: linear(vec![(0.0, 1.5)]),
         },
-        Timeline::ScaleY {
+        SkeletonTimeline::ScaleY {
           bone: ROOT,
           frames: linear(vec![(0.0, 3.0)]),
         },
-        Timeline::ShearX {
+        SkeletonTimeline::ShearX {
           bone: ROOT,
           frames: linear(vec![(0.0, 0.4)]),
         },
-        Timeline::ShearY {
+        SkeletonTimeline::ShearY {
           bone: ROOT,
           frames: linear(vec![(0.0, -0.2)]),
         },
@@ -1028,7 +1041,7 @@ mod tests {
         &mut pose,
         0.0,
         0.5,
-        MixBlend::Replace,
+        SkeletonMixBlend::Replace,
         MixDirection::In,
       );
       let bone = pose.bones[0];
@@ -1049,19 +1062,19 @@ mod tests {
     let clip = animation(
       1.0,
       vec![
-        Timeline::Rotate {
+        SkeletonTimeline::Rotate {
           bone: ROOT,
           frames: linear(vec![(0.0, 0.2)]),
         },
-        Timeline::Translate {
+        SkeletonTimeline::Translate {
           bone: ROOT,
           frames: linear(vec![(0.0, Vec2::new(4.0, -2.0))]),
         },
-        Timeline::ScaleX {
+        SkeletonTimeline::ScaleX {
           bone: ROOT,
           frames: linear(vec![(0.0, 1.5)]),
         },
-        Timeline::ShearY {
+        SkeletonTimeline::ShearY {
           bone: ROOT,
           frames: linear(vec![(0.0, 0.4)]),
         },
@@ -1074,7 +1087,14 @@ mod tests {
     pose.bones[0].y = 5.0;
     pose.bones[0].scale_x = 3.0;
     pose.bones[0].shear_y = 1.0;
-    run(&clip, &mut pose, 0.0, 0.5, MixBlend::Add, MixDirection::In);
+    run(
+      &clip,
+      &mut pose,
+      0.0,
+      0.5,
+      SkeletonMixBlend::Add,
+      MixDirection::In,
+    );
     let bone = pose.bones[0];
     // Each adds its change from setup, times alpha 0.5:
     // rotate 0.2, translate (4, -2), scale 2 * 1.5 - 2 = 1, shear 0.4
@@ -1092,11 +1112,11 @@ mod tests {
     let late = animation(
       2.0,
       vec![
-        Timeline::Rotate {
+        SkeletonTimeline::Rotate {
           bone: ROOT,
           frames: linear(vec![(0.5, 1.0), (1.0, 2.0)]),
         },
-        Timeline::Color {
+        SkeletonTimeline::Color {
           slot: SlotId(1),
           frames: linear(vec![(0.5, Color::RED)]),
         },
@@ -1109,7 +1129,7 @@ mod tests {
       &mut pose,
       0.25,
       1.0,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::In,
     );
     close(pose.bones[0].rotation, 5.0);
@@ -1119,7 +1139,7 @@ mod tests {
       &mut pose,
       1.75,
       1.0,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::In,
     );
     close(pose.bones[0].rotation, 2.1);
@@ -1131,11 +1151,11 @@ mod tests {
     let clip = animation(
       1.0,
       vec![
-        Timeline::Rotate {
+        SkeletonTimeline::Rotate {
           bone: ROOT,
           frames: linear(vec![(0.0, 1.0)]),
         },
-        Timeline::Color {
+        SkeletonTimeline::Color {
           slot: SlotId(0),
           frames: linear(vec![(0.0, Color::BLACK)]),
         },
@@ -1147,7 +1167,7 @@ mod tests {
       &mut pose,
       0.0,
       1.0,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::Out,
     );
     close(pose.bones[0].rotation, 1.1);
@@ -1158,7 +1178,7 @@ mod tests {
   fn attachment_keys_apply_only_when_mixing_in() {
     let clip = animation(
       1.0,
-      vec![Timeline::Attachment {
+      vec![SkeletonTimeline::Attachment {
         slot: SlotId(0),
         frames: vec![(0.0, Some(Arc::from("fist"))), (0.5, None)],
       }],
@@ -1171,7 +1191,7 @@ mod tests {
       &mut pose,
       0.25,
       1.0,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::Out,
     );
     assert_eq!(pose.slot_attachments[0], hand);
@@ -1182,16 +1202,23 @@ mod tests {
       &mut pose,
       0.25,
       0.0,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::In,
     );
     assert_eq!(pose.slot_attachments[0], fist);
-    run(&clip, &mut pose, 0.75, 0.5, MixBlend::Add, MixDirection::In);
+    run(
+      &clip,
+      &mut pose,
+      0.75,
+      0.5,
+      SkeletonMixBlend::Add,
+      MixDirection::In,
+    );
     assert_eq!(pose.slot_attachments[0], None);
     // Before the first key a key does nothing
     let late = animation(
       1.0,
-      vec![Timeline::Attachment {
+      vec![SkeletonTimeline::Attachment {
         slot: SlotId(0),
         frames: vec![(0.5, None)],
       }],
@@ -1202,7 +1229,7 @@ mod tests {
       &mut pose,
       0.25,
       1.0,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::In,
     );
     assert_eq!(pose.slot_attachments[0], hand);
@@ -1212,7 +1239,7 @@ mod tests {
   fn draw_order_keys_reorder_slots() {
     let clip = animation(
       1.0,
-      vec![Timeline::DrawOrder {
+      vec![SkeletonTimeline::DrawOrder {
         frames: vec![
           (0.0, Some(vec![SlotId(2), SlotId(0), SlotId(1)])),
           (1.0, None),
@@ -1226,7 +1253,7 @@ mod tests {
       &mut pose,
       0.5,
       1.0,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::Out,
     );
     assert_eq!(pose.draw_order, setup);
@@ -1235,7 +1262,7 @@ mod tests {
       &mut pose,
       0.5,
       0.25,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::In,
     );
     assert_eq!(pose.draw_order, vec![SlotId(2), SlotId(0), SlotId(1)]);
@@ -1245,7 +1272,7 @@ mod tests {
       &mut pose,
       1.0,
       1.0,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::In,
     );
     assert_eq!(pose.draw_order, setup);
@@ -1255,7 +1282,7 @@ mod tests {
   fn color_keys_tint_the_slot() {
     let clip = animation(
       1.0,
-      vec![Timeline::Color {
+      vec![SkeletonTimeline::Color {
         slot: SlotId(0),
         frames: linear(vec![
           (0.0, Color::new(255, 0, 0, 255)),
@@ -1271,7 +1298,7 @@ mod tests {
       &mut pose,
       0.5,
       1.0,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::In,
     );
     close_colour(pose.slot_colors[0], Vec4::new(0.5, 0.0, 0.5, 0.5));
@@ -1282,13 +1309,20 @@ mod tests {
       &mut pose,
       0.0,
       0.5,
-      MixBlend::Replace,
+      SkeletonMixBlend::Replace,
       MixDirection::In,
     );
     close_colour(pose.slot_colors[0], Vec4::new(1.0, 0.5, 0.5, 1.0));
     // Colours do not add: an add blend blends as replace does
     let mut pose = Pose::setup(&data());
-    run(&clip, &mut pose, 0.0, 0.5, MixBlend::Add, MixDirection::In);
+    run(
+      &clip,
+      &mut pose,
+      0.0,
+      0.5,
+      SkeletonMixBlend::Add,
+      MixDirection::In,
+    );
     close_colour(pose.slot_colors[0], Vec4::new(1.0, 0.5, 0.5, 1.0));
     // Nothing rounds between layers: ten tiny blends toward red move the
     // green from 1 to 0.999^10, which 8-bit storage would stall at 255
@@ -1299,7 +1333,7 @@ mod tests {
         &mut pose,
         0.0,
         0.001,
-        MixBlend::Replace,
+        SkeletonMixBlend::Replace,
         MixDirection::In,
       );
     }
@@ -1328,7 +1362,7 @@ mod tests {
     // Values and indices come with the times
     let mut out = Vec::new();
     events_between(&clip, 0.0, 0.5, true, &mut out);
-    assert_eq!(out, vec![(0.25, 0, EventValues::default(), 0.25)]);
+    assert_eq!(out, vec![(0.25, 0, SkeletonEventValues::default(), 0.25)]);
     // A step that goes nowhere fires nothing
     close_all(events(&clip, 0.25, 0.25, true), &[]);
   }
@@ -1451,7 +1485,7 @@ mod tests {
   /// A root bone and a slot "banner" on it showing "flag": a mesh of three
   /// unweighted vertices, so of three positions
   fn banner() -> SkeletonData {
-    use crate::core::skeleton::{MeshAttachment, MeshVertices, Region};
+    use crate::core::skeleton::{MeshAttachment, MeshVertices, SkeletonRegion};
     let corners = vec![Vec2::ZERO, Vec2::X, Vec2::Y];
     let flag = MeshAttachment::new(
       0,
@@ -1469,7 +1503,7 @@ mod tests {
           ..SlotSetup::default()
         },
       )
-      .region(Region {
+      .region(SkeletonRegion {
         name: Arc::from("cloth"),
         image: crate::core::asset::Handle::detached(),
         x: 0,
@@ -1481,17 +1515,17 @@ mod tests {
         SkeletonData::DEFAULT_SKIN,
         "banner",
         "flag",
-        Attachment::Mesh(flag),
+        SkeletonAttachment::Mesh(flag),
       )
       .build()
       .expect("a valid skeleton")
   }
 
   /// A deform of the banner's flag with these keys
-  fn deform(frames: Vec<(f32, Vec<f32>, Curve)>) -> Animation {
+  fn deform(frames: Vec<(f32, Vec<f32>, SkeletonCurve)>) -> SkeletonClip {
     animation(
       1.0,
-      vec![Timeline::Deform {
+      vec![SkeletonTimeline::Deform {
         slot: SlotId(0),
         attachment: Arc::from("flag"),
         frames,
@@ -1527,11 +1561,11 @@ mod tests {
   fn a_deform_key_moves_its_vertices_by_alpha() {
     let data = banner();
     let wave = deform(vec![
-      (0.25, KEY.to_vec(), Curve::Linear),
-      (0.75, NEXT.to_vec(), Curve::Linear),
+      (0.25, KEY.to_vec(), SkeletonCurve::Linear),
+      (0.75, NEXT.to_vec(), SkeletonCurve::Linear),
     ]);
     let at = |pose: &mut Pose, time: f32, alpha: f32| {
-      let (blend, direction) = (MixBlend::Replace, MixDirection::In);
+      let (blend, direction) = (SkeletonMixBlend::Replace, MixDirection::In);
       apply(&wave, &data, pose, time, alpha, blend, direction);
       offsets(pose)
     };
@@ -1567,19 +1601,19 @@ mod tests {
     // The first key's curve eases the way to the next: stepped holds the
     // first key until the next, and a bezier (CSS's "ease") is 0.8024 of
     // the way at half time
-    let eased = |curve: Curve, time: f32| {
+    let eased = |curve: SkeletonCurve, time: f32| {
       let wave = deform(vec![
         (0.0, KEY.to_vec(), curve),
-        (1.0, NEXT.to_vec(), Curve::Linear),
+        (1.0, NEXT.to_vec(), SkeletonCurve::Linear),
       ]);
       let mut pose = Pose::setup(&data);
-      let (blend, direction) = (MixBlend::Replace, MixDirection::In);
+      let (blend, direction) = (SkeletonMixBlend::Replace, MixDirection::In);
       apply(&wave, &data, &mut pose, time, 1.0, blend, direction);
       offsets(&pose)
     };
-    close_all(eased(Curve::Stepped, 0.99), KEY);
-    close_all(eased(Curve::Stepped, 1.0), NEXT);
-    let ease = Curve::Bezier {
+    close_all(eased(SkeletonCurve::Stepped, 0.99), KEY);
+    close_all(eased(SkeletonCurve::Stepped, 1.0), NEXT);
+    let ease = SkeletonCurve::Bezier {
       cx1: 0.25,
       cy1: 0.1,
       cx2: 0.25,
@@ -1600,31 +1634,34 @@ mod tests {
   fn an_empty_key_is_the_setup_shape() {
     let data = banner();
     let wave = deform(vec![
-      (0.0, Vec::new(), Curve::Linear),
-      (0.5, KEY.to_vec(), Curve::Linear),
-      (1.0, Vec::new(), Curve::Linear),
+      (0.0, Vec::new(), SkeletonCurve::Linear),
+      (0.5, KEY.to_vec(), SkeletonCurve::Linear),
+      (1.0, Vec::new(), SkeletonCurve::Linear),
     ]);
-    let at = |pose: &mut Pose, time: f32, alpha: f32, blend: MixBlend| {
+    let at = |pose: &mut Pose, time: f32, alpha: f32, blend: SkeletonMixBlend| {
       apply(&wave, &data, pose, time, alpha, blend, MixDirection::In);
       offsets(pose)
     };
     let fresh = || Pose::setup(&data);
     // At an empty key nothing is moved; toward and from one the offsets
     // grow from nothing and shrink to nothing
-    close_all(at(&mut fresh(), 0.0, 1.0, MixBlend::Replace), [0.0; 6]);
     close_all(
-      at(&mut fresh(), 0.25, 1.0, MixBlend::Replace),
+      at(&mut fresh(), 0.0, 1.0, SkeletonMixBlend::Replace),
+      [0.0; 6],
+    );
+    close_all(
+      at(&mut fresh(), 0.25, 1.0, SkeletonMixBlend::Replace),
       KEY.map(|k| k * 0.5),
     );
-    close_all(at(&mut fresh(), 0.5, 1.0, MixBlend::Replace), KEY);
+    close_all(at(&mut fresh(), 0.5, 1.0, SkeletonMixBlend::Replace), KEY);
     close_all(
-      at(&mut fresh(), 0.875, 1.0, MixBlend::Replace),
+      at(&mut fresh(), 0.875, 1.0, SkeletonMixBlend::Replace),
       KEY.map(|k| k * 0.25),
     );
     // Held at the last key, an empty one, it leaves a pose nothing moved
     // with nothing in its list
     let mut pose = fresh();
-    close_all(at(&mut pose, 1.0, 1.0, MixBlend::Replace), [0.0; 6]);
+    close_all(at(&mut pose, 1.0, 1.0, SkeletonMixBlend::Replace), [0.0; 6]);
     assert!(pose.deforms.iter().all(|deform| deform.offsets.is_empty()));
 
     // An empty key is offsets of 0, not no key: replace moves what a lower
@@ -1639,16 +1676,19 @@ mod tests {
       pose
     };
     close_all(
-      at(&mut lower(), 1.0, 0.25, MixBlend::Replace),
+      at(&mut lower(), 1.0, 0.25, SkeletonMixBlend::Replace),
       under.map(|u| u * 0.75),
     );
-    close_all(at(&mut lower(), 1.0, 1.0, MixBlend::Replace), [0.0; 6]);
-    close_all(at(&mut lower(), 1.0, 1.0, MixBlend::Add), under);
+    close_all(
+      at(&mut lower(), 1.0, 1.0, SkeletonMixBlend::Replace),
+      [0.0; 6],
+    );
+    close_all(at(&mut lower(), 1.0, 1.0, SkeletonMixBlend::Add), under);
     // Keys that are all empty hold no count of positions, so they fit the
     // flag as they fit any mesh
-    let still = deform(vec![(0.0, Vec::new(), Curve::Linear)]);
+    let still = deform(vec![(0.0, Vec::new(), SkeletonCurve::Linear)]);
     let mut pose = lower();
-    let (blend, direction) = (MixBlend::Replace, MixDirection::In);
+    let (blend, direction) = (SkeletonMixBlend::Replace, MixDirection::In);
     apply(&still, &data, &mut pose, 0.5, 0.5, blend, direction);
     close_all(offsets(&pose), under.map(|u| u * 0.5));
   }
@@ -1656,14 +1696,14 @@ mod tests {
   #[test]
   fn an_add_blend_adds_a_deform_key_times_its_alpha() {
     let data = banner();
-    let wave = deform(vec![(0.0, KEY.to_vec(), Curve::Linear)]);
+    let wave = deform(vec![(0.0, KEY.to_vec(), SkeletonCurve::Linear)]);
     let mut pose = Pose::setup(&data);
     let under = [1.0, 1.0, -2.0, 0.0, 30.0, 8.0];
     pose
       .deform_mut(0)
       .expect("the banner")
       .extend_from_slice(&under);
-    let (blend, direction) = (MixBlend::Add, MixDirection::Out);
+    let (blend, direction) = (SkeletonMixBlend::Add, MixDirection::Out);
     apply(&wave, &data, &mut pose, 0.0, 0.5, blend, direction);
     close_all(
       offsets(&pose),
@@ -1705,20 +1745,20 @@ mod tests {
         "level",
         &["pelvis"],
         "foot",
-        TransformSetup {
-          mix: TransformMix {
+        TransformConstraintSetup {
+          mix: TransformConstraintMix {
             rotate: 0.2,
-            ..TransformMix::default()
+            ..TransformConstraintMix::default()
           },
-          ..TransformSetup::default()
+          ..TransformConstraintSetup::default()
         },
       )
       .build()
       .expect("a valid skeleton")
   }
 
-  const LEG: ConstraintId = ConstraintId(0);
-  const LEVEL: ConstraintId = ConstraintId(1);
+  const LEG: SkeletonConstraintId = SkeletonConstraintId(0);
+  const LEVEL: SkeletonConstraintId = SkeletonConstraintId(1);
 
   fn ik_values(pose: &Pose) -> IkValues {
     match pose.constraints[LEG.index()] {
@@ -1727,7 +1767,7 @@ mod tests {
     }
   }
 
-  fn mixes(pose: &Pose) -> TransformMix {
+  fn mixes(pose: &Pose) -> TransformConstraintMix {
     match pose.constraints[LEVEL.index()] {
       ConstraintValues::Transform(mix) => mix,
       other => panic!("{other:?}"),
@@ -1756,7 +1796,7 @@ mod tests {
     // softness 0, bent the positive way and not stretching, over a second
     let reach = animation(
       1.0,
-      vec![Timeline::Ik {
+      vec![SkeletonTimeline::Ik {
         constraint: LEG,
         frames: linear(vec![
           (0.0, ik_key(1.0, 4.0, false, true)),
@@ -1772,7 +1812,7 @@ mod tests {
         &mut pose,
         time,
         alpha,
-        MixBlend::Replace,
+        SkeletonMixBlend::Replace,
         direction,
       );
       ik_values(&pose)
@@ -1803,7 +1843,7 @@ mod tests {
   #[test]
   fn a_transform_key_sets_its_mixes_by_alpha() {
     let data = constrained();
-    let key = TransformMix {
+    let key = TransformConstraintMix {
       rotate: 1.0,
       x: 0.5,
       y: -1.0,
@@ -1814,11 +1854,15 @@ mod tests {
     // A stepped key holds until the next, which sets every mix to 0
     let lean = animation(
       1.0,
-      vec![Timeline::TransformMix {
+      vec![SkeletonTimeline::TransformMix {
         constraint: LEVEL,
         frames: vec![
-          (0.0, key, Curve::Stepped),
-          (1.0, TransformMix::default(), Curve::Linear),
+          (0.0, key, SkeletonCurve::Stepped),
+          (
+            1.0,
+            TransformConstraintMix::default(),
+            SkeletonCurve::Linear,
+          ),
         ],
       }],
     );
@@ -1830,7 +1874,7 @@ mod tests {
         &mut pose,
         time,
         alpha,
-        MixBlend::Replace,
+        SkeletonMixBlend::Replace,
         MixDirection::Out,
       );
       mixes(&pose)
@@ -1848,7 +1892,7 @@ mod tests {
     ] {
       close(actual, expected);
     }
-    assert_eq!(apply_at(1.0, 1.0), TransformMix::default());
+    assert_eq!(apply_at(1.0, 1.0), TransformConstraintMix::default());
   }
 
   #[test]
@@ -1857,18 +1901,18 @@ mod tests {
     let keys = animation(
       1.0,
       vec![
-        Timeline::Ik {
+        SkeletonTimeline::Ik {
           constraint: LEG,
           frames: linear(vec![(0.0, ik_key(1.0, 4.0, false, false))]),
         },
-        Timeline::TransformMix {
+        SkeletonTimeline::TransformMix {
           constraint: LEVEL,
           frames: linear(vec![(
             0.0,
-            TransformMix {
+            TransformConstraintMix {
               rotate: 1.0,
               x: -0.5,
-              ..TransformMix::default()
+              ..TransformConstraintMix::default()
             },
           )]),
         },
@@ -1877,14 +1921,15 @@ mod tests {
     // What the layers below left: mix 0.1 and softness 1, a rotate mix of 0
     let mut pose = Pose::setup(&data);
     pose.constraints[LEG.index()] = ConstraintValues::Ik(ik_key(0.1, 1.0, true, false));
-    pose.constraints[LEVEL.index()] = ConstraintValues::Transform(TransformMix::default());
+    pose.constraints[LEVEL.index()] =
+      ConstraintValues::Transform(TransformConstraintMix::default());
     apply(
       &keys,
       &data,
       &mut pose,
       0.0,
       0.5,
-      MixBlend::Add,
+      SkeletonMixBlend::Add,
       MixDirection::In,
     );
     // Each adds half its difference from the setup (mix 0.5 to 1, softness
@@ -1915,27 +1960,27 @@ mod tests {
       .spring(
         "sway",
         "hair",
-        SpringSetup {
+        SpringConstraintSetup {
           rotate: 1.0,
           mix: 0.5,
           wind: 2.0,
           gravity: 10.0,
-          ..SpringSetup::default()
+          ..SpringConstraintSetup::default()
         },
       )
       .build()
       .expect("a valid skeleton")
   }
 
-  fn spring_values(pose: &Pose) -> SpringValues {
+  fn spring_values(pose: &Pose) -> SpringConstraintValues {
     match pose.constraints[0] {
       ConstraintValues::Spring(values) => values,
       other => panic!("{other:?}"),
     }
   }
 
-  fn spring_key(mix: f32, wind: f32, gravity: f32) -> SpringValues {
-    SpringValues { mix, wind, gravity }
+  fn spring_key(mix: f32, wind: f32, gravity: f32) -> SpringConstraintValues {
+    SpringConstraintValues { mix, wind, gravity }
   }
 
   #[test]
@@ -1943,7 +1988,7 @@ mod tests {
     let data = sprung();
     // An eased key from mix 1, wind 6, gravity 0 to mix 0, wind -2, gravity
     // 20 over a second, then a stepped key held to the end
-    let ease = Curve::Bezier {
+    let ease = SkeletonCurve::Bezier {
       cx1: 0.5,
       cy1: 0.0,
       cx2: 1.0,
@@ -1951,16 +1996,16 @@ mod tests {
     };
     let gust = animation(
       2.0,
-      vec![Timeline::Spring {
-        constraint: ConstraintId(0),
+      vec![SkeletonTimeline::Spring {
+        constraint: SkeletonConstraintId(0),
         frames: vec![
           (0.0, spring_key(1.0, 6.0, 0.0), ease),
-          (1.0, spring_key(0.0, -2.0, 20.0), Curve::Stepped),
-          (2.0, spring_key(1.0, 0.0, 0.0), Curve::Linear),
+          (1.0, spring_key(0.0, -2.0, 20.0), SkeletonCurve::Stepped),
+          (2.0, spring_key(1.0, 0.0, 0.0), SkeletonCurve::Linear),
         ],
       }],
     );
-    let apply_at = |time: f32, alpha: f32, blend: MixBlend| {
+    let apply_at = |time: f32, alpha: f32, blend: SkeletonMixBlend| {
       let mut pose = Pose::setup(&data);
       apply(
         &gust,
@@ -1975,22 +2020,22 @@ mod tests {
     };
     // Half way through the eased key, at its curve's value
     let eased = ease.value(0.5);
-    let full = apply_at(0.5, 1.0, MixBlend::Replace);
+    let full = apply_at(0.5, 1.0, SkeletonMixBlend::Replace);
     close(full.mix, 1.0 - eased);
     close(full.wind, 6.0 - 8.0 * eased);
     close(full.gravity, 20.0 * eased);
     // At half alpha each moves half way from the setup's (0.5, 2, 10)
-    let half = apply_at(0.5, 0.5, MixBlend::Replace);
+    let half = apply_at(0.5, 0.5, SkeletonMixBlend::Replace);
     close(half.mix, 0.5 + (1.0 - eased - 0.5) * 0.5);
     close(half.wind, 2.0 + (6.0 - 8.0 * eased - 2.0) * 0.5);
     close(half.gravity, 10.0 + (20.0 * eased - 10.0) * 0.5);
     // The stepped key holds until the next
     assert_eq!(
-      apply_at(1.9, 1.0, MixBlend::Replace),
+      apply_at(1.9, 1.0, SkeletonMixBlend::Replace),
       spring_key(0.0, -2.0, 20.0)
     );
     // Added, each adds its difference from the setup, times alpha
-    let added = apply_at(1.5, 0.5, MixBlend::Add);
+    let added = apply_at(1.5, 0.5, SkeletonMixBlend::Add);
     close(added.mix, 0.5 + (0.0 - 0.5) * 0.5);
     close(added.wind, 2.0 + (-2.0 - 2.0) * 0.5);
     close(added.gravity, 10.0 + (20.0 - 10.0) * 0.5);

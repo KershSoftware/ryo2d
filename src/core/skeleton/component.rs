@@ -8,10 +8,10 @@ use std::sync::Arc;
 use glam::{Affine2, Mat2, Vec2};
 
 use super::apply::shortest;
-use super::attachment::Attachment;
+use super::attachment::SkeletonAttachment;
 use super::bounds::{Bounds, pose_bounds};
 use super::constrain::{Constrained, constrain};
-use super::constraint::{Constraint, ConstraintId, IkBend, MAX_CONSTRAINTS};
+use super::constraint::{IkBend, MAX_CONSTRAINTS, SkeletonConstraint, SkeletonConstraintId};
 use super::data::{BoneId, BoneSet, DataVersion, SkeletonData, SkeletonIndex, SlotId};
 use super::pose::{BonePose, ConstraintValues, Pose};
 use super::scope::SkeletonStore;
@@ -31,7 +31,7 @@ const FLAT: f32 = 1e-12;
 
 /// The space a [`BoneOverride`]'s rotation and translation are in
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum Space {
+pub enum BoneSpace {
   /// The bone's own values, relative to its parent bone: what its setup
   /// pose and animations set
   #[default]
@@ -55,7 +55,7 @@ pub struct BoneOverride {
   pub translation: Option<Vec2>,
   /// The bone's own scale (always local, whatever `space` is)
   pub scale: Option<Vec2>,
-  pub space: Space,
+  pub space: BoneSpace,
   /// How far each value moves from the animated one to the one given, 0 to
   /// 1 (1)
   pub mix: f32,
@@ -67,7 +67,7 @@ impl Default for BoneOverride {
       rotation: None,
       translation: None,
       scale: None,
-      space: Space::Local,
+      space: BoneSpace::Local,
       mix: 1.0,
     }
   }
@@ -104,20 +104,20 @@ impl BoneOverride {
 /// [`Skeleton::clear_constraint_override`]. Its kind must be the
 /// constraint's
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum ConstraintOverride {
+pub enum SkeletonConstraintOverride {
   /// For an IK constraint: any of its mix, softness and switches
-  Ik(IkOverride),
+  Ik(IkConstraintOverride),
   /// For a transform constraint: any of its six mixes
-  Transform(TransformMixOverride),
+  Transform(TransformConstraintOverride),
   /// For a spring constraint: any of its mix, wind and gravity
-  Spring(SpringOverride),
+  Spring(SpringConstraintOverride),
 }
 
 /// The values an override sets on an IK constraint. Each one given replaces
 /// what the animations key (or the setup's), a switch included; each left
 /// `None` is the animated one. The default sets nothing
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct IkOverride {
+pub struct IkConstraintOverride {
   /// 0 (the animated pose) to 1 (the solved pose); taken within 0 to 1. At
   /// 0 the constraint is off: its bones are left to animation and the
   /// game's bone overrides
@@ -143,7 +143,7 @@ pub struct IkOverride {
 /// the animated one. A mix may be below 0 or above 1. The default sets
 /// nothing
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct TransformMixOverride {
+pub struct TransformConstraintOverride {
   pub rotate: Option<f32>,
   pub x: Option<f32>,
   pub y: Option<f32>,
@@ -156,7 +156,7 @@ pub struct TransformMixOverride {
 /// replaces what the animations key (or the setup's); each left `None` is
 /// the animated one. The default sets nothing
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct SpringOverride {
+pub struct SpringConstraintOverride {
   /// 0 (the animated pose) to 1 (the sprung pose); taken within 0 to 1
   pub mix: Option<f32>,
   /// An acceleration along the world's x, in units a second squared
@@ -166,7 +166,7 @@ pub struct SpringOverride {
   pub gravity: Option<f32>,
 }
 
-impl ConstraintOverride {
+impl SkeletonConstraintOverride {
   /// The override without its values that are not finite, an IK or spring
   /// mix within 0 to 1, an IK softness not below 0 and an IK `max_stretch`
   /// not below 1, and whether any value was taken out
@@ -309,8 +309,8 @@ pub(super) struct SetOverride {
 #[derive(Debug, Clone)]
 struct SetConstraintOverride {
   constraint: Arc<str>,
-  id: Option<ConstraintId>,
-  value: ConstraintOverride,
+  id: Option<SkeletonConstraintId>,
+  value: SkeletonConstraintOverride,
 }
 
 /// What a skeleton's step fired: the event keys its animations crossed, in
@@ -752,7 +752,7 @@ impl Skeleton {
   /// name, and through a reload too: one kept for a name the data lacks, or
   /// has as the other kind, is updated by a later call all the same, and
   /// applies once data that has the constraint lands
-  pub fn override_constraint(&mut self, name: &str, o: ConstraintOverride) {
+  pub fn override_constraint(&mut self, name: &str, o: SkeletonConstraintOverride) {
     let (value, bad) = o.checked();
     if bad && !self.warned_constraint_value {
       self.warned_constraint_value = true;
@@ -809,7 +809,7 @@ impl Skeleton {
 
   /// Whether `value` is of the kind of the constraint at `id` in the data
   /// the pose was made from
-  fn fits(&self, id: ConstraintId, value: &ConstraintOverride) -> bool {
+  fn fits(&self, id: SkeletonConstraintId, value: &SkeletonConstraintOverride) -> bool {
     value.fits(self.pose.constraints.get(id.index()))
   }
 
@@ -825,7 +825,7 @@ impl Skeleton {
   /// scene's own `add_systems` cannot order one there)
   pub fn point(&self, name: &str) -> Option<(Vec2, f32)> {
     self.shown(name).find_map(|(world, attachment)| {
-      let Attachment::Point(point) = attachment else {
+      let SkeletonAttachment::Point(point) = attachment else {
         return None;
       };
       let at = world.transform_point2(Vec2::new(point.x, point.y));
@@ -850,7 +850,7 @@ impl Skeleton {
     let found = self
       .shown(name)
       .find_map(|(world, attachment)| match attachment {
-        Attachment::BoundingBox(bounds) => Some((world, bounds)),
+        SkeletonAttachment::BoundingBox(bounds) => Some((world, bounds)),
         _ => None,
       });
     let Some((world, bounds)) = found else {
@@ -867,7 +867,7 @@ impl Skeleton {
 
   /// The attachment called `name` in `slot`: the last skin worn that has
   /// one there, else the default skin's
-  pub(crate) fn skin_attachment(&self, slot: SlotId, name: &str) -> Option<&Attachment> {
+  pub(crate) fn skin_attachment(&self, slot: SlotId, name: &str) -> Option<&SkeletonAttachment> {
     worn(self.index.as_deref()?, &self.skins, slot, name)
   }
 
@@ -1134,7 +1134,7 @@ impl Skeleton {
         continue;
       };
       let bones = match data.constraints().get(constraint.index()) {
-        Some(Constraint::Ik(ik)) => ik.bones.len(),
+        Some(SkeletonConstraint::Ik(ik)) => ik.bones.len(),
         _ => 0,
       };
       if let Some(values) = self.pose.constraints.get_mut(constraint.index()) {
@@ -1321,7 +1321,10 @@ impl Skeleton {
 
   /// The slots showing an attachment called `name`, in setup order: each
   /// one's bone's world transform and the attachment
-  fn shown<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (Affine2, &'a Attachment)> + 'a {
+  fn shown<'a>(
+    &'a self,
+    name: &'a str,
+  ) -> impl Iterator<Item = (Affine2, &'a SkeletonAttachment)> + 'a {
     let slots = self.pose.slot_attachments.iter().enumerate();
     slots.filter_map(move |(slot, shown)| {
       if shown.as_deref() != Some(name) {
@@ -1390,7 +1393,7 @@ fn worn<'a>(
   skins: &[WornSkin],
   slot: SlotId,
   name: &str,
-) -> Option<&'a Attachment> {
+) -> Option<&'a SkeletonAttachment> {
   skins
     .iter()
     .rev()
@@ -1431,7 +1434,7 @@ pub(super) fn apply_override(
   if mix <= 0.0 {
     return;
   }
-  let world = value.space == Space::World;
+  let world = value.space == BoneSpace::World;
   let translation = value.translation.and_then(|at| {
     if !world {
       return Some(at);
@@ -1536,7 +1539,7 @@ mod tests {
   use crate::core::asset::Assets;
   use crate::core::ecs::World;
   use crate::core::skeleton::{
-    Animation, BoneSetup, Inherit, PointAttachment, SlotSetup, Timeline,
+    BoneInherit, BoneSetup, PointAttachment, SkeletonClip, SkeletonTimeline, SlotSetup,
   };
   use crate::testing::{asset_world, capture_log};
 
@@ -1563,7 +1566,7 @@ mod tests {
 
   /// A parent at (10, 0) turned a quarter turn and scaled (2, 1), and a
   /// child 5 along it, turned 0.3, that inherits by `inherit`
-  fn pair(inherit: Inherit) -> SkeletonData {
+  fn pair(inherit: BoneInherit) -> SkeletonData {
     pair_with(BoneSetup {
       x: 5.0,
       rotation: 0.3,
@@ -1605,16 +1608,16 @@ mod tests {
     let root =
       Affine2::from_scale_angle_translation(Vec2::new(-1.5, 2.0), 0.4, Vec2::new(7.0, 3.0));
     for inherit in [
-      Inherit::Normal,
-      Inherit::OnlyTranslation,
-      Inherit::NoRotationOrReflection,
-      Inherit::NoScale,
-      Inherit::NoScaleOrReflection,
+      BoneInherit::Normal,
+      BoneInherit::OnlyTranslation,
+      BoneInherit::NoRotationOrReflection,
+      BoneInherit::NoScale,
+      BoneInherit::NoScaleOrReflection,
     ] {
       for angle in [0.0, 1.0, -2.5, 3.0] {
         let aimed = BoneOverride {
           rotation: Some(angle),
-          space: Space::World,
+          space: BoneSpace::World,
           ..BoneOverride::default()
         };
         let skeleton = posed(pair(inherit), root, |skeleton| {
@@ -1638,7 +1641,7 @@ mod tests {
     });
     let aimed = BoneOverride {
       rotation: Some(1.0),
-      space: Space::World,
+      space: BoneSpace::World,
       ..BoneOverride::default()
     };
     let skeleton = posed(data, Affine2::from_angle(0.5), |skeleton| {
@@ -1656,7 +1659,7 @@ mod tests {
       Affine2::from_scale_angle_translation(Vec2::new(2.0, 2.0), -0.6, Vec2::new(7.0, 3.0));
     let moved = BoneOverride {
       translation: Some(Vec2::new(-4.0, 9.0)),
-      space: Space::World,
+      space: BoneSpace::World,
       ..BoneOverride::default()
     };
     // The parent's override is applied before the child's is converted
@@ -1665,7 +1668,7 @@ mod tests {
       translation: Some(Vec2::new(20.0, 20.0)),
       ..moved
     };
-    let skeleton = posed(pair(Inherit::Normal), root, |skeleton| {
+    let skeleton = posed(pair(BoneInherit::Normal), root, |skeleton| {
       skeleton.override_bone("child", grabbed);
       skeleton.override_bone("parent", moved);
     });
@@ -1687,7 +1690,7 @@ mod tests {
       mix: 0.5,
       ..BoneOverride::default()
     };
-    let skeleton = posed(pair(Inherit::Normal), Affine2::IDENTITY, |skeleton| {
+    let skeleton = posed(pair(BoneInherit::Normal), Affine2::IDENTITY, |skeleton| {
       skeleton.override_bone("child", half);
     });
     // Half way from the setup pose (5, 0), 0.3 and (1, 1)
@@ -1704,13 +1707,13 @@ mod tests {
       mix: 0.5,
       ..BoneOverride::default()
     };
-    let skeleton = posed(pair(Inherit::Normal), Affine2::IDENTITY, |skeleton| {
+    let skeleton = posed(pair(BoneInherit::Normal), Affine2::IDENTITY, |skeleton| {
       skeleton.override_bone("child", round);
     });
     close(skeleton.pose.bones[1].rotation, 0.2);
     // A mix outside 0 to 1 is clamped
     let over = BoneOverride { mix: 7.0, ..half };
-    let skeleton = posed(pair(Inherit::Normal), Affine2::IDENTITY, |skeleton| {
+    let skeleton = posed(pair(BoneInherit::Normal), Affine2::IDENTITY, |skeleton| {
       skeleton.override_bone("child", over);
     });
     close(skeleton.pose.bones[1].x, 9.0);
@@ -1723,11 +1726,11 @@ mod tests {
     let aimed = BoneOverride {
       rotation: Some(1.0),
       translation: Some(Vec2::new(3.0, 3.0)),
-      space: Space::World,
+      space: BoneSpace::World,
       ..BoneOverride::default()
     };
     let flat = Affine2::from_scale(Vec2::new(0.0, 1.0));
-    let skeleton = posed(pair(Inherit::Normal), flat, |skeleton| {
+    let skeleton = posed(pair(BoneInherit::Normal), flat, |skeleton| {
       skeleton.override_bone("child", aimed);
     });
     let child = skeleton.pose.bones[1];
@@ -1750,7 +1753,7 @@ mod tests {
       mix: f32::NAN,
       ..BoneOverride::default()
     };
-    let skeleton = posed(pair(Inherit::Normal), Affine2::IDENTITY, |skeleton| {
+    let skeleton = posed(pair(BoneInherit::Normal), Affine2::IDENTITY, |skeleton| {
       skeleton.override_bone("child", broken);
       skeleton.override_bone("child", broken);
       skeleton.override_bone("parent", unmixed);
@@ -1767,7 +1770,7 @@ mod tests {
   #[test]
   fn names_the_data_lacks_warn_once_each_up_to_a_bound() {
     let log = capture_log();
-    let skeleton = posed(pair(Inherit::Normal), Affine2::IDENTITY, |skeleton| {
+    let skeleton = posed(pair(BoneInherit::Normal), Affine2::IDENTITY, |skeleton| {
       // Kept until the data lands, then found missing: one warning a name
       // and kind, however many times each was set
       for _ in 0..3 {
@@ -1809,7 +1812,7 @@ mod tests {
     let mut world = asset_world();
     let handle = world
       .resource_mut::<Assets<SkeletonData>>()
-      .add(pair(Inherit::Normal));
+      .add(pair(BoneInherit::Normal));
     let mut skeleton = Skeleton::new(handle.clone());
     // Each step turns the child to another angle, under an entity that
     // has moved: the transforms kept are in the skeleton's own space, so
@@ -1864,7 +1867,7 @@ mod tests {
     let mut world = asset_world();
     let handle = world
       .resource_mut::<Assets<SkeletonData>>()
-      .add(pair(Inherit::Normal));
+      .add(pair(BoneInherit::Normal));
     let assets = world.resource::<Assets<SkeletonData>>();
     let data = assets.get(&handle).expect("the data");
     let seen = (handle.id(), assets.version(&handle).expect("a version"));
@@ -1922,7 +1925,7 @@ mod tests {
         flip: Flip { x, y },
       };
       let mut world = asset_world();
-      let data = pair(Inherit::Normal);
+      let data = pair(BoneInherit::Normal);
       let handle = world.resource_mut::<Assets<SkeletonData>>().add(data);
       let assets = world.resource::<Assets<SkeletonData>>();
       let data = assets.get(&handle).expect("the data");
@@ -1983,7 +1986,7 @@ mod tests {
     let root = Affine2::from_angle_translation(0.4, Vec2::new(100.0, 50.0));
     for (x, y) in [(false, false), (true, false), (false, true), (true, true)] {
       let mut world = asset_world();
-      let data = pair(Inherit::Normal);
+      let data = pair(BoneInherit::Normal);
       let handle = world.resource_mut::<Assets<SkeletonData>>().add(data);
       let assets = world.resource::<Assets<SkeletonData>>();
       let data = assets.get(&handle).expect("the data");
@@ -1991,12 +1994,12 @@ mod tests {
       let mut skeleton = Skeleton::new(handle.clone());
       let placed = BoneOverride {
         translation: Some(Vec2::new(120.0, 40.0)),
-        space: Space::World,
+        space: BoneSpace::World,
         ..BoneOverride::default()
       };
       let aimed = BoneOverride {
         rotation: Some(1.1),
-        space: Space::World,
+        space: BoneSpace::World,
         ..BoneOverride::default()
       };
       skeleton.override_bone("parent", placed);
@@ -2022,7 +2025,7 @@ mod tests {
     // and slots, with one warning
     let log = capture_log();
     let mut world = asset_world();
-    let data = pair(Inherit::Normal);
+    let data = pair(BoneInherit::Normal);
     let handle = world.resource_mut::<Assets<SkeletonData>>().add(data);
     let mut skeleton = Skeleton::new(handle);
     for made_up in 0..300 {
@@ -2048,7 +2051,9 @@ mod tests {
   #[test]
   fn a_slot_showing_a_mesh_answers_as_any_slot_and_is_no_point_or_box() {
     use crate::core::graphics::Image;
-    use crate::core::skeleton::{BoundingBoxAttachment, MeshAttachment, MeshVertices, Region};
+    use crate::core::skeleton::{
+      BoundingBoxAttachment, MeshAttachment, MeshVertices, SkeletonRegion,
+    };
     // Three slots that each show an attachment called "mark": a mesh, then
     // a point, then a bounding box
     let mut world = asset_world();
@@ -2076,7 +2081,7 @@ mod tests {
       .slot("cape", "root", shown())
       .slot("aim", "root", shown())
       .slot("hit", "root", shown())
-      .region(Region {
+      .region(SkeletonRegion {
         name: Arc::from("cloth"),
         image,
         x: 0,
@@ -2084,13 +2089,13 @@ mod tests {
         width: 4,
         height: 4,
       })
-      .attachment("default", "cape", "mark", Attachment::Mesh(mesh))
-      .attachment("default", "aim", "mark", Attachment::Point(point))
+      .attachment("default", "cape", "mark", SkeletonAttachment::Mesh(mesh))
+      .attachment("default", "aim", "mark", SkeletonAttachment::Point(point))
       .attachment(
         "default",
         "hit",
         "mark",
-        Attachment::BoundingBox(BoundingBoxAttachment {
+        SkeletonAttachment::BoundingBox(BoundingBoxAttachment {
           vertices: corners.clone(),
         }),
       )
@@ -2127,7 +2132,7 @@ mod tests {
   /// "open" there and alone has "fist"; the skin "hats" has "cap" for the
   /// hat. The animation "grip" keys the hand to "fist"
   fn dressed() -> SkeletonData {
-    let point = || Attachment::Point(PointAttachment::default());
+    let point = || SkeletonAttachment::Point(PointAttachment::default());
     let open = SlotSetup {
       attachment: Some(Arc::from("open")),
       ..SlotSetup::default()
@@ -2142,10 +2147,10 @@ mod tests {
       .attachment("gloves", "hand", "open", point())
       .attachment("gloves", "hand", "fist", point())
       .attachment("hats", "hat", "cap", point())
-      .animation(Animation {
+      .animation(SkeletonClip {
         name: Arc::from("grip"),
         duration: 1.0,
-        timelines: vec![Timeline::Attachment {
+        timelines: vec![SkeletonTimeline::Attachment {
           slot: SlotId(0),
           frames: vec![(0.0, Some(Arc::from("fist")))],
         }],
@@ -2240,7 +2245,9 @@ mod tests {
   /// a region; the skin "wide" has a "flag" of four positions. The
   /// animations are named for what they do, and no mix takes time
   fn banner() -> SkeletonData {
-    use crate::core::skeleton::{Curve, MeshAttachment, MeshVertices, Region, RegionAttachment};
+    use crate::core::skeleton::{
+      MeshAttachment, MeshVertices, RegionAttachment, SkeletonCurve, SkeletonRegion,
+    };
     let mesh = |corners: usize| {
       let at: Vec<Vec2> = (0..corners)
         .map(|corner| Vec2::new(corner as f32, (corner * corner) as f32))
@@ -2248,27 +2255,27 @@ mod tests {
       let triangles = (1..corners as u16 - 1)
         .flat_map(|corner| [0, corner, corner + 1])
         .collect();
-      Attachment::Mesh(MeshAttachment::new(
+      SkeletonAttachment::Mesh(MeshAttachment::new(
         0,
         MeshVertices::Unweighted(at.clone()),
         at,
         triangles,
       ))
     };
-    let deform = |attachment: &str, frames: Vec<(f32, Vec<f32>)>| Timeline::Deform {
+    let deform = |attachment: &str, frames: Vec<(f32, Vec<f32>)>| SkeletonTimeline::Deform {
       slot: SlotId(0),
       attachment: Arc::from(attachment),
       frames: frames
         .into_iter()
-        .map(|(time, offsets)| (time, offsets, Curve::Linear))
+        .map(|(time, offsets)| (time, offsets, SkeletonCurve::Linear))
         .collect(),
     };
-    let clip = |name: &str, timelines: Vec<Timeline>| Animation {
+    let clip = |name: &str, timelines: Vec<SkeletonTimeline>| SkeletonClip {
       name: Arc::from(name),
       duration: 1.0,
       timelines,
     };
-    let swap = Timeline::Attachment {
+    let swap = SkeletonTimeline::Attachment {
       slot: SlotId(0),
       frames: vec![
         (0.0, Some(Arc::from("flag"))),
@@ -2286,7 +2293,7 @@ mod tests {
           ..SlotSetup::default()
         },
       )
-      .region(Region {
+      .region(SkeletonRegion {
         name: Arc::from("cloth"),
         image: Handle::detached(),
         x: 0,
@@ -2301,7 +2308,7 @@ mod tests {
         skin,
         "banner",
         "badge",
-        Attachment::Region(RegionAttachment::new(0, 4.0, 4.0)),
+        SkeletonAttachment::Region(RegionAttachment::new(0, 4.0, 4.0)),
       )
       .attachment("wide", "banner", "flag", mesh(4))
       // The flag held in a shape, and growing into it over a second
@@ -2578,7 +2585,9 @@ mod tests {
   /// constraint on the thigh with every mix 0 (`Some(false)`), or not there
   /// (`None`); "walk" keys "leg" only when it is the IK one
   fn legged_as(leg: Option<bool>) -> SkeletonData {
-    use crate::core::skeleton::{ConstraintId, Curve, IkSetup, IkValues, TransformMix};
+    use crate::core::skeleton::{
+      IkSetup, IkValues, SkeletonConstraintId, SkeletonCurve, TransformConstraintMix,
+    };
     let long = |x: f32| BoneSetup {
       x,
       length: 10.0,
@@ -2592,10 +2601,10 @@ mod tests {
       stretch: false,
       max_stretch: None,
     };
-    let lean = TransformMix {
+    let lean = TransformConstraintMix {
       rotate: 0.5,
       x: 0.25,
-      ..TransformMix::default()
+      ..TransformConstraintMix::default()
     };
     let builder = SkeletonData::builder()
       .bone("root", None, BoneSetup::default())
@@ -2608,23 +2617,23 @@ mod tests {
       Some(false) => builder.transform_constraint("leg", &["thigh"], "foot", Default::default()),
       None => builder,
     };
-    let level = ConstraintId(u8::from(leg.is_some()));
-    let mut timelines = vec![Timeline::TransformMix {
+    let level = SkeletonConstraintId(u8::from(leg.is_some()));
+    let mut timelines = vec![SkeletonTimeline::TransformMix {
       constraint: level,
-      frames: vec![(0.0, lean, Curve::Linear)],
+      frames: vec![(0.0, lean, SkeletonCurve::Linear)],
     }];
     if leg == Some(true) {
       timelines.insert(
         0,
-        Timeline::Ik {
-          constraint: ConstraintId(0),
-          frames: vec![(0.0, ik, Curve::Linear)],
+        SkeletonTimeline::Ik {
+          constraint: SkeletonConstraintId(0),
+          frames: vec![(0.0, ik, SkeletonCurve::Linear)],
         },
       );
     }
     builder
       .transform_constraint("level", &["pelvis"], "foot", Default::default())
-      .animation(Animation {
+      .animation(SkeletonClip {
         name: Arc::from("walk"),
         duration: 1.0,
         timelines,
@@ -2640,7 +2649,7 @@ mod tests {
     }
   }
 
-  fn level_mix(skeleton: &Skeleton) -> crate::core::skeleton::TransformMix {
+  fn level_mix(skeleton: &Skeleton) -> crate::core::skeleton::TransformConstraintMix {
     match skeleton.pose.constraints[1] {
       ConstraintValues::Transform(mix) => mix,
       other => panic!("{other:?}"),
@@ -2653,8 +2662,8 @@ mod tests {
     played
   }
 
-  fn ik_override(o: IkOverride) -> ConstraintOverride {
-    ConstraintOverride::Ik(o)
+  fn ik_override(o: IkConstraintOverride) -> SkeletonConstraintOverride {
+    SkeletonConstraintOverride::Ik(o)
   }
 
   #[test]
@@ -2663,18 +2672,18 @@ mod tests {
     // Set before the data lands: kept by name until it does
     played.skeleton.override_constraint(
       "leg",
-      ik_override(IkOverride {
+      ik_override(IkConstraintOverride {
         mix: Some(0.25),
-        ..IkOverride::default()
+        ..IkConstraintOverride::default()
       }),
     );
-    let along = TransformMixOverride {
+    let along = TransformConstraintOverride {
       x: Some(1.0),
-      ..TransformMixOverride::default()
+      ..TransformConstraintOverride::default()
     };
     played
       .skeleton
-      .override_constraint("level", ConstraintOverride::Transform(along));
+      .override_constraint("level", SkeletonConstraintOverride::Transform(along));
     played.step(0.1);
     // Each value given replaces the animated one; the rest are animated
     let leg = leg_values(&played.skeleton);
@@ -2687,9 +2696,9 @@ mod tests {
     // Set again, it replaces the override
     played.skeleton.override_constraint(
       "leg",
-      ik_override(IkOverride {
+      ik_override(IkConstraintOverride {
         softness: Some(3.0),
-        ..IkOverride::default()
+        ..IkConstraintOverride::default()
       }),
     );
     played.step(0.1);
@@ -2715,10 +2724,10 @@ mod tests {
     // override bends it the positive way and stretches it
     played.skeleton.override_constraint(
       "leg",
-      ik_override(IkOverride {
+      ik_override(IkConstraintOverride {
         bend: Some(IkBend::Positive),
         stretch: Some(true),
-        ..IkOverride::default()
+        ..IkConstraintOverride::default()
       }),
     );
     played.step(0.1);
@@ -2735,9 +2744,9 @@ mod tests {
     assert_eq!(leg_values(&played.skeleton).max_stretch, None);
     played.skeleton.override_constraint(
       "leg",
-      ik_override(IkOverride {
+      ik_override(IkConstraintOverride {
         max_stretch: Some(1.5),
-        ..IkOverride::default()
+        ..IkConstraintOverride::default()
       }),
     );
     played.step(0.1);
@@ -2747,9 +2756,9 @@ mod tests {
     for bad in [0.5, f32::NAN] {
       played.skeleton.override_constraint(
         "leg",
-        ik_override(IkOverride {
+        ik_override(IkConstraintOverride {
           max_stretch: Some(bad),
-          ..IkOverride::default()
+          ..IkConstraintOverride::default()
         }),
       );
       played.step(0.1);
@@ -2762,9 +2771,9 @@ mod tests {
     assert_eq!(leg_values(&played.skeleton).max_stretch, None);
     // A chain has no stretch to limit: the same override leaves a chain's
     // values untouched, and a bone count of 2 or less takes it
-    let o = ConstraintOverride::Ik(IkOverride {
+    let o = SkeletonConstraintOverride::Ik(IkConstraintOverride {
       max_stretch: Some(1.5),
-      ..IkOverride::default()
+      ..IkConstraintOverride::default()
     });
     for (bones, taken) in [(1, Some(1.5)), (2, Some(1.5)), (3, None), (16, None)] {
       let mut values = ConstraintValues::Ik(crate::core::skeleton::IkValues::of(
@@ -2791,14 +2800,14 @@ mod tests {
     // lands
     played
       .skeleton
-      .override_constraint("ghost", ik_override(IkOverride::default()));
+      .override_constraint("ghost", ik_override(IkConstraintOverride::default()));
     played.step(0.1);
     played.step(0.1);
     assert_eq!(log.containing("\"ghost\""), 1, "{:?}", log.warnings());
     // Once it has landed, a name the data lacks warns once and does nothing
-    let mixed = ik_override(IkOverride {
+    let mixed = ik_override(IkConstraintOverride {
       mix: Some(0.25),
-      ..IkOverride::default()
+      ..IkConstraintOverride::default()
     });
     for _ in 0..3 {
       played.skeleton.override_constraint("nope", mixed);
@@ -2808,9 +2817,9 @@ mod tests {
     // An override of the other kind warns once and changes nothing, not even
     // an override the constraint already has
     played.skeleton.override_constraint("leg", mixed);
-    let wrong = ConstraintOverride::Transform(TransformMixOverride {
+    let wrong = SkeletonConstraintOverride::Transform(TransformConstraintOverride {
       rotate: Some(1.0),
-      ..TransformMixOverride::default()
+      ..TransformConstraintOverride::default()
     });
     for _ in 0..3 {
       played.skeleton.override_constraint("leg", wrong);
@@ -2831,18 +2840,18 @@ mod tests {
     played.step(0.1);
     played.skeleton.override_constraint(
       "leg",
-      ik_override(IkOverride {
+      ik_override(IkConstraintOverride {
         mix: Some(f32::NAN),
         softness: Some(3.0),
-        ..IkOverride::default()
+        ..IkConstraintOverride::default()
       }),
     );
     played.skeleton.override_constraint(
       "level",
-      ConstraintOverride::Transform(TransformMixOverride {
+      SkeletonConstraintOverride::Transform(TransformConstraintOverride {
         rotate: Some(f32::INFINITY),
         x: Some(-2.0),
-        ..TransformMixOverride::default()
+        ..TransformConstraintOverride::default()
       }),
     );
     played.step(0.1);
@@ -2858,10 +2867,10 @@ mod tests {
     // transform mix outside 0 to 1 is kept
     played.skeleton.override_constraint(
       "leg",
-      ik_override(IkOverride {
+      ik_override(IkConstraintOverride {
         mix: Some(2.0),
         softness: Some(-1.0),
-        ..IkOverride::default()
+        ..IkConstraintOverride::default()
       }),
     );
     played.step(0.1);
@@ -2871,10 +2880,10 @@ mod tests {
     assert_eq!(log.warnings().len(), 1, "{:?}", log.warnings());
   }
 
-  fn leg_mix(mix: f32) -> ConstraintOverride {
-    ik_override(IkOverride {
+  fn leg_mix(mix: f32) -> SkeletonConstraintOverride {
+    ik_override(IkConstraintOverride {
       mix: Some(mix),
-      ..IkOverride::default()
+      ..IkConstraintOverride::default()
     })
   }
 
@@ -2916,7 +2925,10 @@ mod tests {
     let ConstraintValues::Transform(mix) = played.skeleton.pose.constraints[0] else {
       panic!("{:?}", played.skeleton.pose.constraints);
     };
-    assert_eq!(mix, crate::core::skeleton::TransformMix::default());
+    assert_eq!(
+      mix,
+      crate::core::skeleton::TransformConstraintMix::default()
+    );
     // A later call of the IK kind, while kept, is kept in its place
     played.skeleton.override_constraint("leg", leg_mix(0.6));
     // Back to IK: the kept override holds it again, and nothing more is
@@ -2932,7 +2944,9 @@ mod tests {
   /// gravity 4, and an IK constraint "look" on the head; with
   /// `spring: false`, the same without the spring and its keys
   fn sprung_as(spring: bool) -> SkeletonData {
-    use crate::core::skeleton::{ConstraintId, Curve, IkSetup, SpringSetup, SpringValues};
+    use crate::core::skeleton::{
+      IkSetup, SkeletonConstraintId, SkeletonCurve, SpringConstraintSetup, SpringConstraintValues,
+    };
     let long = |x: f32| BoneSetup {
       x,
       length: 10.0,
@@ -2951,39 +2965,42 @@ mod tests {
         },
       )
       .ik("look", &["head"], "aim", IkSetup::default());
-    let mut timelines = vec![Timeline::Rotate {
+    let mut timelines = vec![SkeletonTimeline::Rotate {
       bone: crate::core::skeleton::BoneId(2),
-      frames: vec![(0.0, 0.0, Curve::Linear), (1.0, 1.0, Curve::Linear)],
+      frames: vec![
+        (0.0, 0.0, SkeletonCurve::Linear),
+        (1.0, 1.0, SkeletonCurve::Linear),
+      ],
     }];
     let builder = if spring {
-      timelines.push(Timeline::Spring {
-        constraint: ConstraintId(1),
+      timelines.push(SkeletonTimeline::Spring {
+        constraint: SkeletonConstraintId(1),
         frames: vec![(
           0.0,
-          SpringValues {
+          SpringConstraintValues {
             mix: 0.75,
             wind: 10.0,
             gravity: 4.0,
           },
-          Curve::Linear,
+          SkeletonCurve::Linear,
         )],
       });
       builder.spring(
         "sway",
         "hair",
-        SpringSetup {
+        SpringConstraintSetup {
           rotate: 1.0,
           mix: 0.5,
           wind: 2.0,
           gravity: 3.0,
-          ..SpringSetup::default()
+          ..SpringConstraintSetup::default()
         },
       )
     } else {
       builder
     };
     builder
-      .animation(Animation {
+      .animation(SkeletonClip {
         name: Arc::from("gust"),
         duration: 1.0,
         timelines,
@@ -2992,7 +3009,7 @@ mod tests {
       .expect("a valid skeleton")
   }
 
-  fn sway_values(skeleton: &Skeleton) -> crate::core::skeleton::SpringValues {
+  fn sway_values(skeleton: &Skeleton) -> crate::core::skeleton::SpringConstraintValues {
     match skeleton.pose.constraints[1] {
       ConstraintValues::Spring(values) => values,
       other => panic!("{other:?}"),
@@ -3012,9 +3029,9 @@ mod tests {
     // Set before the data lands: kept by name until it does
     played.skeleton.override_constraint(
       "sway",
-      ConstraintOverride::Spring(SpringOverride {
+      SkeletonConstraintOverride::Spring(SpringConstraintOverride {
         wind: Some(-6.0),
-        ..SpringOverride::default()
+        ..SpringConstraintOverride::default()
       }),
     );
     played.step(0.1);
@@ -3025,10 +3042,10 @@ mod tests {
     // Set again, it replaces the override
     played.skeleton.override_constraint(
       "sway",
-      ConstraintOverride::Spring(SpringOverride {
+      SkeletonConstraintOverride::Spring(SpringConstraintOverride {
         mix: Some(0.0),
         gravity: Some(-9.0),
-        ..SpringOverride::default()
+        ..SpringConstraintOverride::default()
       }),
     );
     played.step(0.1);
@@ -3051,12 +3068,12 @@ mod tests {
     for _ in 0..3 {
       played
         .skeleton
-        .override_constraint("sway", ik_override(IkOverride::default()));
+        .override_constraint("sway", ik_override(IkConstraintOverride::default()));
       played.skeleton.override_constraint(
         "look",
-        ConstraintOverride::Spring(SpringOverride {
+        SkeletonConstraintOverride::Spring(SpringConstraintOverride {
           mix: Some(0.0),
-          ..SpringOverride::default()
+          ..SpringConstraintOverride::default()
         }),
       );
       played.step(0.1);
@@ -3076,7 +3093,7 @@ mod tests {
     for _ in 0..3 {
       played.skeleton.override_constraint(
         "sway",
-        ConstraintOverride::Spring(SpringOverride {
+        SkeletonConstraintOverride::Spring(SpringConstraintOverride {
           mix: Some(2.0),
           wind: Some(f32::NAN),
           gravity: Some(f32::INFINITY),
@@ -3094,9 +3111,9 @@ mod tests {
     // A keyed or overridden mix below 0 is held at 0 too
     played.skeleton.override_constraint(
       "sway",
-      ConstraintOverride::Spring(SpringOverride {
+      SkeletonConstraintOverride::Spring(SpringConstraintOverride {
         mix: Some(-1.0),
-        ..SpringOverride::default()
+        ..SpringConstraintOverride::default()
       }),
     );
     played.step(0.1);
@@ -3109,14 +3126,14 @@ mod tests {
     // its bone and no wind or gravity blows it) its spring changes nothing,
     // so every step's pose, and the pose drawn between steps, is the one
     // without it, to the bit. So it is at a mix of 0 whatever moves
-    let still = ConstraintOverride::Spring(SpringOverride {
+    let still = SkeletonConstraintOverride::Spring(SpringConstraintOverride {
       wind: Some(0.0),
       gravity: Some(0.0),
-      ..SpringOverride::default()
+      ..SpringConstraintOverride::default()
     });
-    let off = ConstraintOverride::Spring(SpringOverride {
+    let off = SkeletonConstraintOverride::Spring(SpringConstraintOverride {
       mix: Some(0.0),
-      ..SpringOverride::default()
+      ..SpringConstraintOverride::default()
     });
     for (playing, value) in [(false, still), (true, off)] {
       let mut with = Played::new(sprung_as(true));

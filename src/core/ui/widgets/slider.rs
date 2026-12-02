@@ -244,7 +244,7 @@ impl Drop for Slider<'_, '_> {
 fn draw_track(
   ui: &mut UiContext<'_>,
   node: usize,
-  look: &crate::core::ui::Look,
+  look: &crate::core::ui::UiLook,
   handle: (f32, f32),
   t: f32,
 ) {

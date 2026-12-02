@@ -13,8 +13,8 @@ use crate::core::asset::{
 use crate::core::ecs::SpriteEffect;
 use crate::core::graphics::Image;
 use crate::core::particles::{
-  Align, Burst, CollisionConfig, ColorRange, Curve, CurveKey, DrawOrder, EmitShape, Flipbook,
-  Gradient, NoiseForce, ParticleEffect, Space, SubEmitter, ValueRange,
+  Burst, CollisionConfig, ColorRange, Curve, CurveKey, DrawOrder, EmitShape, Flipbook, Gradient,
+  NoiseForce, ParticleAlign, ParticleEffect, Space, SubEmitter, ValueRange,
 };
 use crate::core::render::batch::{BlendMode, Filter};
 use crate::core::ui::Color;
@@ -280,7 +280,7 @@ struct EffectFile {
   #[serde(default)]
   frames: Option<Flipbook>,
   #[serde(default)]
-  align: Align,
+  align: ParticleAlign,
   #[serde(default)]
   collision: Option<CollisionConfig>,
   #[serde(default)]
@@ -603,8 +603,8 @@ mod tests {
   use crate::core::ecs::{Ease, Messages, SpriteEffect, Vec2};
   use crate::core::graphics::Image;
   use crate::core::particles::{
-    Align, Burst, CollisionConfig, CollisionResponse, ColorRange, Curve, DrawOrder, EmitShape,
-    Flipbook, FrameMode, Gradient, NoiseForce, ParticleEffect, Space, SubEmitter, ValueRange,
+    Burst, CollisionConfig, CollisionResponse, ColorRange, Curve, DrawOrder, EmitShape, Flipbook,
+    FrameMode, Gradient, NoiseForce, ParticleAlign, ParticleEffect, Space, SubEmitter, ValueRange,
   };
   use crate::core::render::batch::{BlendMode, Filter};
   use crate::core::ui::Color;
@@ -794,7 +794,7 @@ mod tests {
           .at_fps(12.0)
           .random_start(),
       )
-      .with_align(Align::Velocity { stretch: 0.02 })
+      .with_align(ParticleAlign::Velocity { stretch: 0.02 })
       .with_collision(
         CollisionConfig::new(2.0)
           .with_mask(3)
@@ -933,7 +933,7 @@ mod tests {
     );
     assert_eq!(effect.frames, Some(Flipbook::new(2, 3)));
     assert_eq!(effect.noise, Some(NoiseForce::new(1.0, 0.5)));
-    assert_eq!(effect.align, Align::None);
+    assert_eq!(effect.align, ParticleAlign::None);
     let rect = loaded(
       r#"(image: "fx/spark.png", shape: Rect(size: (4, 8)), frames: (columns: 2, rows: 2, mode: OverLife))"#,
     );

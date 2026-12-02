@@ -5,7 +5,7 @@
 /// curve running from (0, 0) to (1, 1). Its x controls lie in 0..=1, so time
 /// only moves forward
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub enum Curve {
+pub enum SkeletonCurve {
   #[default]
   Linear,
   /// Holds the key's value until the next key
@@ -18,7 +18,7 @@ pub enum Curve {
   },
 }
 
-impl Curve {
+impl SkeletonCurve {
   /// Eases `t`, a fraction (0 to 1) of the span from one key to the next,
   /// to a fraction of the change in value. The ends are exact: 0 gives 0 and
   /// 1 gives 1, so a key's value is hit exactly. Stepped gives 0 until 1

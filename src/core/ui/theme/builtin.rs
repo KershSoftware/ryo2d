@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use super::{
-  BuiltinSkin, FocusRing, Look, LookPatch, Looks, Metrics, Palette, Sizes, Skin, TextLook,
-  TextRoles, Theme, ThemeFont, UiSounds, Variant, WidgetKind, WidgetLooks,
+  BuiltinSkin, FocusRing, LookPatch, Looks, Metrics, Palette, Sizes, Skin, TextLook, TextRoles,
+  Theme, ThemeFont, UiLook, UiSounds, Variant, WidgetKind, WidgetLooks,
 };
 use crate::core::graphics::Image;
 use crate::core::render::batch::Filter;
@@ -95,13 +95,13 @@ impl Colors {
   /// The looks of a control in these colours, with corners of `radius`
   fn looks(&self, radius: f32) -> Looks {
     Looks {
-      normal: Look {
+      normal: UiLook {
         fill: self.fill,
         border: self.border,
         border_width: 1.0,
         radius,
         text: self.text,
-        ..Look::default()
+        ..UiLook::default()
       },
       hovered: LookPatch::default()
         .fill(self.hover)
@@ -156,14 +156,14 @@ fn field_looks(
   off_text: Color,
 ) -> Looks {
   Looks {
-    normal: Look {
+    normal: UiLook {
       fill,
       border,
       border_width: 1.0,
       radius: 4.0,
       text,
       padding: Edges::xy(8.0, 4.0),
-      ..Look::default()
+      ..UiLook::default()
     },
     hovered: LookPatch::default(),
     pressed: LookPatch::default(),
@@ -182,11 +182,11 @@ fn field_looks(
 /// focused
 fn choice_looks(hover: Color, press: Color, text: Color, off_text: Color) -> Looks {
   Looks {
-    normal: Look {
+    normal: UiLook {
       radius: 4.0,
       text,
       padding: Edges::xy(10.0, 4.0),
-      ..Look::default()
+      ..UiLook::default()
     },
     hovered: LookPatch::default().fill(hover),
     pressed: LookPatch::default().fill(press),
@@ -231,12 +231,12 @@ fn dark_widgets() -> WidgetLooks {
   WidgetLooks {
     button: button_looks,
     panel: Looks {
-      normal: Look {
+      normal: UiLook {
         fill: Color::new(20, 20, 30, 200),
         border: Color::rgb(80, 80, 100),
         border_width: 1.0,
         radius: 4.0,
-        ..Look::default()
+        ..UiLook::default()
       },
       ..Looks::default()
     },
@@ -245,12 +245,12 @@ fn dark_widgets() -> WidgetLooks {
     radio: check.looks(10.0),
     slider: Looks {
       // The track is the fill, the filled part the border, the handle the text
-      normal: Look {
+      normal: UiLook {
         fill: Color::rgb(60, 60, 80),
         border: Color::rgb(80, 150, 255),
         radius: 4.0,
         text: Color::WHITE,
-        ..Look::default()
+        ..UiLook::default()
       },
       hovered: LookPatch::default().text(Color::rgb(200, 220, 255)),
       pressed: LookPatch::default(),
@@ -277,35 +277,35 @@ fn dark_widgets() -> WidgetLooks {
       Color::new(255, 255, 255, DISABLED_ALPHA),
     ),
     tooltip: Looks {
-      normal: Look {
+      normal: UiLook {
         fill: Color::new(30, 30, 40, 240),
         border: Color::rgb(70, 70, 90),
         border_width: 1.0,
         radius: 4.0,
         padding: Edges::all(6.0),
-        ..Look::default()
+        ..UiLook::default()
       },
       ..Looks::default()
     },
     scroll: Looks {
       // The track is the fill, the thumb the border
-      normal: Look {
+      normal: UiLook {
         fill: Color::new(40, 40, 50, 180),
         border: Color::rgb(90, 90, 110),
         radius: 3.0,
-        ..Look::default()
+        ..UiLook::default()
       },
       hovered: LookPatch::default().border(Color::rgb(120, 120, 140)),
       pressed: LookPatch::default().border(Color::rgb(120, 120, 140)),
       ..Looks::default()
     },
     slot: Looks {
-      normal: Look {
+      normal: UiLook {
         fill: Color::rgb(30, 30, 45),
         border: Color::rgb(70, 70, 90),
         border_width: 1.0,
         radius: 4.0,
-        ..Look::default()
+        ..UiLook::default()
       },
       hovered: LookPatch::default().border(Color::rgb(100, 100, 130)),
       pressed: LookPatch::default().fill(Color::rgb(40, 40, 60)),
@@ -314,11 +314,11 @@ fn dark_widgets() -> WidgetLooks {
     },
     progress: Looks {
       // The track is the fill, the filled part the border
-      normal: Look {
+      normal: UiLook {
         fill: Color::DARK_GRAY,
         border: Color::rgb(80, 150, 255),
         radius: 4.0,
-        ..Look::default()
+        ..UiLook::default()
       },
       ..Looks::default()
     },
@@ -326,19 +326,19 @@ fn dark_widgets() -> WidgetLooks {
     // The dim over the UI behind a modal; its dialog has the panel look,
     // made opaque
     modal: Looks {
-      normal: Look {
+      normal: UiLook {
         fill: Color::new(0, 0, 0, 160),
-        ..Look::default()
+        ..UiLook::default()
       },
       ..Looks::default()
     },
     prompt: Looks {
-      normal: Look {
+      normal: UiLook {
         fill: Color::rgb(50, 50, 70),
         border: Color::rgb(100, 100, 130),
         border_width: 1.0,
         radius: 4.0,
-        ..Look::default()
+        ..UiLook::default()
       },
       ..Looks::default()
     },

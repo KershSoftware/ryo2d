@@ -1,13 +1,13 @@
 //! What a slot shows: a region of an image, a mesh of one, a point, or a
 //! bounding box.
 
-use super::data::{BoneId, Region};
+use super::data::{BoneId, SkeletonRegion};
 use crate::core::ecs::{Affine2, Vec2};
 use crate::core::ui::Color;
 
 /// Something a skin puts in a slot. Its offsets are in its bone's space
 #[derive(Debug, Clone, PartialEq)]
-pub enum Attachment {
+pub enum SkeletonAttachment {
   Region(RegionAttachment),
   Mesh(MeshAttachment),
   Point(PointAttachment),
@@ -74,7 +74,7 @@ impl RegionAttachment {
   /// turns `pivot` and `along` into the bone's units): the unit quad (-0.5
   /// to 0.5 on each axis, its top-left the image's) scaled to its size,
   /// turned, and moved so its pivot is at its offset
-  pub(crate) fn quad(&self, region: &Region) -> Affine2 {
+  pub(crate) fn quad(&self, region: &SkeletonRegion) -> Affine2 {
     let (mut sin, mut cos) = self.rotation.sin_cos();
     let scale = Vec2::new(self.scale_x, self.scale_y);
     let size = scale * Vec2::new(self.width, self.height);
@@ -177,7 +177,7 @@ impl MeshAttachment {
 
   /// How many positions the mesh holds: a vertex each when unweighted, an
   /// influence each when weighted. A key of a deform timeline
-  /// ([`Timeline::Deform`](super::Timeline::Deform)) holds an x and a y
+  /// ([`SkeletonTimeline::Deform`](super::SkeletonTimeline::Deform)) holds an x and a y
   /// for each, in their order, and moves the mesh only if it does
   pub fn position_count(&self) -> usize {
     self.vertices.position_count()
@@ -215,7 +215,7 @@ impl MeshVertices {
 /// held in one flat list with each vertex's range in it
 #[derive(Debug, Clone, PartialEq)]
 pub struct WeightedVertices {
-  influences: Vec<Influence>,
+  influences: Vec<SkeletonInfluence>,
   /// Vertex `i` owns `influences[starts[i]..starts[i + 1]]`; one longer than
   /// the vertex count
   starts: Vec<u32>,
@@ -225,7 +225,7 @@ impl WeightedVertices {
   /// The vertices with these influences each. Each vertex's weights are
   /// normalised to sum to 1, unless they do not sum to a positive finite
   /// number, which validation then refuses
-  pub fn new(vertices: impl IntoIterator<Item = Vec<Influence>>) -> Self {
+  pub fn new(vertices: impl IntoIterator<Item = Vec<SkeletonInfluence>>) -> Self {
     let mut influences = Vec::new();
     let mut starts = vec![0];
     for mut vertex in vertices {
@@ -247,7 +247,7 @@ impl WeightedVertices {
   }
 
   /// The influences of vertex `vertex`; none past the last vertex
-  pub fn influences(&self, vertex: usize) -> &[Influence] {
+  pub fn influences(&self, vertex: usize) -> &[SkeletonInfluence] {
     match (self.starts.get(vertex), self.starts.get(vertex + 1)) {
       (Some(&start), Some(&end)) => &self.influences[start as usize..end as usize],
       _ => &[],
@@ -261,7 +261,7 @@ impl WeightedVertices {
 
   /// Each vertex's influences, vertex by vertex: the flat list in order,
   /// cut where each vertex's begin
-  pub(super) fn each(&self) -> impl Iterator<Item = &[Influence]> {
+  pub(super) fn each(&self) -> impl Iterator<Item = &[SkeletonInfluence]> {
     self.starts.windows(2).map(|ends| {
       let range = ends[0] as usize..ends[1] as usize;
       self.influences.get(range).unwrap_or(&[])
@@ -272,14 +272,14 @@ impl WeightedVertices {
 /// One bone's pull on a vertex: where the vertex sits in the bone's space
 /// and how much that bone counts
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Influence {
+pub struct SkeletonInfluence {
   pub bone: BoneId,
   pub x: f32,
   pub y: f32,
   pub weight: f32,
 }
 
-impl Influence {
+impl SkeletonInfluence {
   pub fn new(bone: BoneId, x: f32, y: f32, weight: f32) -> Self {
     Self { bone, x, y, weight }
   }

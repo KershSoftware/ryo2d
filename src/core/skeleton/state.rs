@@ -5,12 +5,14 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use super::animation::{Animation, EMPTY_NAME, EventValues, Timeline, deform_width};
+use super::animation::{
+  EMPTY_NAME, SkeletonClip, SkeletonEventValues, SkeletonTimeline, deform_width,
+};
 use super::apply::{
-  CrossedKey, DeformStep, Layer, MAX_LOOPS, Misfit, MixBlend, MixDirection, apply_deform,
+  CrossedKey, DeformStep, Layer, MAX_LOOPS, Misfit, MixDirection, SkeletonMixBlend, apply_deform,
   apply_layer, events_crossed,
 };
-use super::attachment::Attachment;
+use super::attachment::SkeletonAttachment;
 use super::data::{AnimationCatalogue, SkeletonData, SlotId};
 use super::pose::Pose;
 use crate::core::ecs::Component;
@@ -44,7 +46,7 @@ const MAX_WARNED: usize = 64;
 
 /// A track entry's handle, from [`SkeletonAnimation::set_animation`] and
 /// [`SkeletonAnimation::add_animation`]. It finds the entry until the entry
-/// is gone (its [`TrackEventKind::Dispose`]).
+/// is gone (its [`SkeletonTrackEventKind::Dispose`]).
 ///
 /// It is unique within its own [`SkeletonAnimation`] only: every skeleton
 /// numbers its entries from the same start, so two skeletons' handles can
@@ -52,11 +54,11 @@ const MAX_WARNED: usize = 64;
 /// [`SkeletonTrackEvent`](super::SkeletonTrackEvent)s, match the event's
 /// `entity` as well as its `entry`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct TrackEntryId(u32);
+pub struct SkeletonTrackEntryId(u32);
 
 /// What happened to a track entry
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TrackEventKind {
+pub enum SkeletonTrackEventKind {
   /// It became its track's current entry
   Start,
   /// Another entry replaced it as current; it may still be mixing out
@@ -78,7 +80,7 @@ pub enum TrackEventKind {
 /// One animation on a track. Change its public fields through
 /// [`SkeletonAnimation::entry_mut`]
 #[derive(Debug, Clone)]
-pub struct TrackEntry {
+pub struct SkeletonTrackEntry {
   /// Multiplies the time the entry advances by (1). Use `reverse` to play
   /// backward: a negative or non-finite speed holds the entry still
   pub speed: f32,
@@ -90,7 +92,7 @@ pub struct TrackEntry {
   pub mix_duration: f32,
   /// Replace (the default) moves the pose toward the animation; add adds
   /// the animation's change from the setup pose
-  pub mix_blend: MixBlend,
+  pub mix_blend: SkeletonMixBlend,
   /// While the entry is mixing out, its events fire until the mix of the
   /// entry replacing it reaches this fraction (0: none fire once replaced)
   pub event_threshold: f32,
@@ -110,7 +112,7 @@ pub struct TrackEntry {
   /// passed; at 0 a key at 0 fires as the entry starts. Past the
   /// animation's end, a looping entry's start wraps round, and any other
   /// entry holds its last frame, complete, with no
-  /// [`Complete`](TrackEventKind::Complete) sent. A `reverse` entry's start
+  /// [`Complete`](SkeletonTrackEventKind::Complete) sent. A `reverse` entry's start
   /// is measured back from the animation's end. A negative or non-finite
   /// start counts as 0, with one warning per skeleton. It is read when the
   /// entry takes its first step, so set it before then (as the entry is
@@ -121,7 +123,7 @@ pub struct TrackEntry {
   /// entry has stepped, since an entry restored at or past its end sends
   /// no `Complete`
   pub start: f32,
-  id: TrackEntryId,
+  id: SkeletonTrackEntryId,
   name: Arc<str>,
   /// The animation's index in the data; `None` for the empty animation (or
   /// before the data lands)
@@ -166,7 +168,7 @@ pub struct TrackEntry {
   span_start: f32,
 }
 
-impl TrackEntry {
+impl SkeletonTrackEntry {
   /// The animation's name (`<empty>` for an entry from
   /// [`SkeletonAnimation::set_empty`])
   pub fn animation(&self) -> &str {
@@ -186,17 +188,17 @@ impl TrackEntry {
   /// once. An entry that has not started (queued, or kept until the data
   /// lands) has not. This reads the entry's time alone, so it also turns
   /// true for an entry that passes its end while mixing out, which sends no
-  /// [`TrackEventKind::Complete`]
+  /// [`SkeletonTrackEventKind::Complete`]
   pub fn is_complete(&self) -> bool {
     self.advanced && self.track_time >= self.duration
   }
 
-  fn new(id: TrackEntryId, name: Arc<str>, looping: bool) -> Self {
+  fn new(id: SkeletonTrackEntryId, name: Arc<str>, looping: bool) -> Self {
     Self {
       speed: 1.0,
       alpha: 1.0,
       mix_duration: 0.0,
-      mix_blend: MixBlend::Replace,
+      mix_blend: SkeletonMixBlend::Replace,
       event_threshold: 0.0,
       reverse: false,
       hold_previous: false,
@@ -345,7 +347,7 @@ pub(crate) struct FiredEvent {
   pub(crate) animation: Arc<str>,
   /// Index into [`SkeletonData::events`]
   pub(crate) event: usize,
-  pub(crate) values: EventValues,
+  pub(crate) values: SkeletonEventValues,
   /// The key's time in its animation
   pub(crate) time: f32,
   /// When in the step it was crossed, 0 to 1, for ordering
@@ -356,9 +358,9 @@ pub(crate) struct FiredEvent {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct FiredTrackEvent {
   pub(crate) track: usize,
-  pub(crate) entry: TrackEntryId,
+  pub(crate) entry: SkeletonTrackEntryId,
   pub(crate) animation: Arc<str>,
-  pub(crate) kind: TrackEventKind,
+  pub(crate) kind: SkeletonTrackEventKind,
 }
 
 /// Where track events are told: a step's list, or the state's bounded list
@@ -409,15 +411,15 @@ struct Buffers {
 /// (oldest first), and the entries queued after it
 #[derive(Debug, Clone, Default)]
 struct Track {
-  chain: Vec<TrackEntry>,
-  queue: VecDeque<TrackEntry>,
+  chain: Vec<SkeletonTrackEntry>,
+  queue: VecDeque<SkeletonTrackEntry>,
 }
 
 /// A call made before the data landed, kept to make when it lands
 #[derive(Debug, Clone)]
 enum Kept {
-  Set(usize, TrackEntry),
-  Add(usize, TrackEntry),
+  Set(usize, SkeletonTrackEntry),
+  Add(usize, SkeletonTrackEntry),
   Empty(usize, f32),
 }
 
@@ -428,14 +430,14 @@ impl Kept {
     }
   }
 
-  fn entry(&self) -> Option<&TrackEntry> {
+  fn entry(&self) -> Option<&SkeletonTrackEntry> {
     match self {
       Self::Set(_, entry) | Self::Add(_, entry) => Some(entry),
       Self::Empty(..) => None,
     }
   }
 
-  fn entry_mut(&mut self) -> Option<&mut TrackEntry> {
+  fn entry_mut(&mut self) -> Option<&mut SkeletonTrackEntry> {
     match self {
       Self::Set(_, entry) | Self::Add(_, entry) => Some(entry),
       Self::Empty(..) => None,
@@ -536,10 +538,15 @@ impl SkeletonAnimation {
   /// the call is kept, and made when it lands (`None` if too many are kept
   /// already).
   /// The handle of a kept call can end with a
-  /// [`Dispose`](TrackEventKind::Dispose) alone, its entry never having
+  /// [`Dispose`](SkeletonTrackEventKind::Dispose) alone, its entry never having
   /// started: when a later call on the track drops it before the data
   /// lands, or when the data lands without its name (which warns then)
-  pub fn set_animation(&mut self, track: usize, name: &str, looping: bool) -> Option<TrackEntryId> {
+  pub fn set_animation(
+    &mut self,
+    track: usize,
+    name: &str,
+    looping: bool,
+  ) -> Option<SkeletonTrackEntryId> {
     if !self.track_ok(track) {
       return None;
     }
@@ -571,7 +578,7 @@ impl SkeletonAnimation {
   /// `delay <= 0`. Unknown names and calls before the data lands are
   /// handled as [`set_animation`](Self::set_animation) handles them, so a
   /// kept call's handle can likewise end with a lone
-  /// [`Dispose`](TrackEventKind::Dispose).
+  /// [`Dispose`](SkeletonTrackEventKind::Dispose).
   ///
   /// A track's queue holds at most 64 entries. A call it has no room for
   /// does nothing and returns `None`, with one warning per skeleton, so
@@ -582,7 +589,7 @@ impl SkeletonAnimation {
     name: &str,
     looping: bool,
     delay: f32,
-  ) -> Option<TrackEntryId> {
+  ) -> Option<SkeletonTrackEntryId> {
     if !self.track_ok(track) {
       return None;
     }
@@ -669,7 +676,12 @@ impl SkeletonAnimation {
     if self.catalogue.is_none() {
       for kept in self.kept.drain(..) {
         if let Some(entry) = kept.entry() {
-          tell(&mut self.told, kept.track(), entry, TrackEventKind::Dispose);
+          tell(
+            &mut self.told,
+            kept.track(),
+            entry,
+            SkeletonTrackEventKind::Dispose,
+          );
         }
       }
       return;
@@ -681,7 +693,7 @@ impl SkeletonAnimation {
 
   /// The entry with this handle, playing, mixing out, queued or kept until
   /// the data lands
-  pub fn entry(&self, id: TrackEntryId) -> Option<&TrackEntry> {
+  pub fn entry(&self, id: SkeletonTrackEntryId) -> Option<&SkeletonTrackEntry> {
     self
       .tracks
       .iter()
@@ -691,7 +703,7 @@ impl SkeletonAnimation {
   }
 
   /// The entry with this handle, to change its speed, alpha, mix and so on
-  pub fn entry_mut(&mut self, id: TrackEntryId) -> Option<&mut TrackEntry> {
+  pub fn entry_mut(&mut self, id: SkeletonTrackEntryId) -> Option<&mut SkeletonTrackEntry> {
     self
       .tracks
       .iter_mut()
@@ -702,7 +714,7 @@ impl SkeletonAnimation {
 
   /// The entry playing on `track` (the one mixing in, during a mix). Before
   /// the data lands, the entry a kept call will play
-  pub fn current(&self, track: usize) -> Option<TrackEntryId> {
+  pub fn current(&self, track: usize) -> Option<SkeletonTrackEntryId> {
     self.current_entry(track).map(|entry| entry.id)
   }
 
@@ -716,7 +728,7 @@ impl SkeletonAnimation {
   /// can ask before it sets:
   /// `if state.animation(0) != Some("run") { state.set_animation(0, "run", true); }`
   pub fn animation(&self, track: usize) -> Option<&str> {
-    self.current_entry(track).map(TrackEntry::animation)
+    self.current_entry(track).map(SkeletonTrackEntry::animation)
   }
 
   /// How far `track`'s current entry has mixed in from the entry it
@@ -732,7 +744,7 @@ impl SkeletonAnimation {
   }
 
   /// The entry [`current`](Self::current) reports
-  fn current_entry(&self, track: usize) -> Option<&TrackEntry> {
+  fn current_entry(&self, track: usize) -> Option<&SkeletonTrackEntry> {
     if self.catalogue.is_none() {
       let mut kept = self.kept.iter().filter(|kept| kept.track() == track);
       return match kept.next()? {
@@ -831,7 +843,7 @@ impl SkeletonAnimation {
     &mut self,
     data: &SkeletonData,
     pose: &mut Pose,
-    worn: impl Fn(SlotId, &str) -> Option<&'a Attachment>,
+    worn: impl Fn(SlotId, &str) -> Option<&'a SkeletonAttachment>,
   ) {
     for at in 0..self.deforms.len() {
       let Some(&step) = self.deforms.get(at) else {
@@ -854,7 +866,7 @@ impl SkeletonAnimation {
   fn warn_misfit(
     &mut self,
     data: &SkeletonData,
-    animation: &Animation,
+    animation: &SkeletonClip,
     timeline: usize,
     misfit: Misfit,
   ) {
@@ -863,7 +875,7 @@ impl SkeletonAnimation {
       return;
     }
     self.warned_deform.push(animation.name.clone());
-    let Some(Timeline::Deform {
+    let Some(SkeletonTimeline::Deform {
       slot, attachment, ..
     }) = animation.timelines.get(timeline)
     else {
@@ -924,7 +936,7 @@ impl SkeletonAnimation {
       let keep = kept.track() != track || stays == Some(at);
       at += 1;
       if !keep && let Some(entry) = kept.entry() {
-        tell(told, track, entry, TrackEventKind::Dispose);
+        tell(told, track, entry, SkeletonTrackEventKind::Dispose);
       }
       keep
     });
@@ -958,10 +970,10 @@ impl SkeletonAnimation {
   }
 
   /// A new entry, with a finished entry's buffers if any are spare
-  fn make_entry(&mut self, name: Arc<str>, looping: bool) -> TrackEntry {
-    let id = TrackEntryId(self.next_id);
+  fn make_entry(&mut self, name: Arc<str>, looping: bool) -> SkeletonTrackEntry {
+    let id = SkeletonTrackEntryId(self.next_id);
     self.next_id = self.next_id.wrapping_add(1);
-    let mut entry = TrackEntry::new(id, name, looping);
+    let mut entry = SkeletonTrackEntry::new(id, name, looping);
     if let Some(buffers) = self.spare.pop() {
       entry.cover = buffers.cover;
       entry.fades = buffers.fades;
@@ -976,9 +988,9 @@ impl SkeletonAnimation {
   fn install(
     &mut self,
     track: usize,
-    mut entry: TrackEntry,
+    mut entry: SkeletonTrackEntry,
     catalogue: &AnimationCatalogue,
-  ) -> TrackEntryId {
+  ) -> SkeletonTrackEntryId {
     if self.tracks.len() <= track {
       self.tracks.resize_with(track + 1, Track::default);
     }
@@ -988,7 +1000,12 @@ impl SkeletonAnimation {
     }
     let mut dropped = None;
     if let Some(current) = lane.chain.last_mut() {
-      tell(&mut self.told, track, current, TrackEventKind::Interrupt);
+      tell(
+        &mut self.told,
+        track,
+        current,
+        SkeletonTrackEventKind::Interrupt,
+      );
       current.out_at = Some(current.time());
       // An entry replaced before it was ever shown is dropped, not mixed
       // from; the empty animation stays, to mix in from nothing
@@ -999,7 +1016,7 @@ impl SkeletonAnimation {
     let id = entry.id;
     let from = lane.chain.last().and_then(|from| from.animation);
     mix_from_data(&mut entry, from, catalogue);
-    tell(&mut self.told, track, &entry, TrackEventKind::Start);
+    tell(&mut self.told, track, &entry, SkeletonTrackEventKind::Start);
     if let Some(dropped) = dropped {
       retire(dropped, track, true, &mut self.told, &mut self.spare);
     }
@@ -1017,10 +1034,10 @@ impl SkeletonAnimation {
   fn enqueue(
     &mut self,
     track: usize,
-    mut entry: TrackEntry,
+    mut entry: SkeletonTrackEntry,
     delay: f32,
     catalogue: &AnimationCatalogue,
-  ) -> TrackEntryId {
+  ) -> SkeletonTrackEntryId {
     let delay = if delay.is_finite() { delay } else { 0.0 };
     let previous = self
       .tracks
@@ -1097,12 +1114,17 @@ impl SkeletonAnimation {
   fn resolve(
     &mut self,
     track: usize,
-    mut entry: TrackEntry,
+    mut entry: SkeletonTrackEntry,
     catalogue: &AnimationCatalogue,
-  ) -> Option<TrackEntry> {
+  ) -> Option<SkeletonTrackEntry> {
     let Some((index, name)) = catalogue.find(&entry.name) else {
       self.warn_unknown(&entry.name);
-      tell(&mut self.told, track, &entry, TrackEventKind::Dispose);
+      tell(
+        &mut self.told,
+        track,
+        &entry,
+        SkeletonTrackEventKind::Dispose,
+      );
       return None;
     };
     entry.name = name.clone();
@@ -1115,7 +1137,7 @@ impl SkeletonAnimation {
   /// current animation is gone is cleared; another gone entry is dropped.
   /// Each gone name warns once
   fn rename(&mut self, catalogue: &AnimationCatalogue) {
-    let gone = |entry: &TrackEntry| !entry.empty && catalogue.index(&entry.name).is_none();
+    let gone = |entry: &SkeletonTrackEntry| !entry.empty && catalogue.index(&entry.name).is_none();
     for index in 0..self.tracks.len() {
       let lane = &self.tracks[index];
       let current_gone = lane.chain.last().is_some_and(gone);
@@ -1161,7 +1183,12 @@ impl SkeletonAnimation {
   }
 }
 
-fn tell(told: &mut impl Tell, track: usize, entry: &TrackEntry, kind: TrackEventKind) {
+fn tell(
+  told: &mut impl Tell,
+  track: usize,
+  entry: &SkeletonTrackEntry,
+  kind: SkeletonTrackEventKind,
+) {
   told.tell(FiredTrackEvent {
     track,
     entry: entry.id,
@@ -1173,16 +1200,16 @@ fn tell(told: &mut impl Tell, track: usize, entry: &TrackEntry, kind: TrackEvent
 /// An entry is gone: tells its `End` (if it ever started) and its
 /// `Dispose`, and keeps its buffers, if it has any, for a later entry
 fn retire(
-  mut entry: TrackEntry,
+  mut entry: SkeletonTrackEntry,
   track: usize,
   started: bool,
   told: &mut impl Tell,
   spare: &mut Vec<Buffers>,
 ) {
   if started {
-    tell(told, track, &entry, TrackEventKind::End);
+    tell(told, track, &entry, SkeletonTrackEventKind::End);
   }
-  tell(told, track, &entry, TrackEventKind::Dispose);
+  tell(told, track, &entry, SkeletonTrackEventKind::Dispose);
   let buffers = Buffers {
     cover: std::mem::take(&mut entry.cover),
     fades: std::mem::take(&mut entry.fades),
@@ -1196,7 +1223,11 @@ fn retire(
 
 /// Gives an entry whose mix was not set the data's mix from the animation
 /// `from` (or from nothing)
-fn mix_from_data(entry: &mut TrackEntry, from: Option<usize>, catalogue: &AnimationCatalogue) {
+fn mix_from_data(
+  entry: &mut SkeletonTrackEntry,
+  from: Option<usize>,
+  catalogue: &AnimationCatalogue,
+) {
   if entry.mix_from_data && entry.mix_duration == 0.0 {
     entry.mix_duration = catalogue.mix(from, entry.animation);
   }
@@ -1206,8 +1237,8 @@ fn mix_from_data(entry: &mut TrackEntry, from: Option<usize>, catalogue: &Animat
 /// Puts `entry` at the end of the chain, mixing from what was current, for
 /// a call. A chain past [`MAX_CHAIN`] ends its oldest entries at once
 fn join_mix(
-  chain: &mut Vec<TrackEntry>,
-  entry: TrackEntry,
+  chain: &mut Vec<SkeletonTrackEntry>,
+  entry: SkeletonTrackEntry,
   track: usize,
   told: &mut impl Tell,
   spare: &mut Vec<Buffers>,
@@ -1287,7 +1318,7 @@ fn advance(
         // that is later (a start past the head's delay): its event
         // threshold counts from a time it was at
         current.out_at = Some(trigger.max(current.step_origin));
-        tell(told, index, current, TrackEventKind::Interrupt);
+        tell(told, index, current, SkeletonTrackEventKind::Interrupt);
         over
       }
       None => {
@@ -1313,7 +1344,7 @@ fn advance(
     entry.track_time = finite_time(entry.track_time + over * speed);
     entry.mix_time = over;
     entry.advanced = true;
-    tell(told, index, &entry, TrackEventKind::Start);
+    tell(told, index, &entry, SkeletonTrackEventKind::Start);
     current_from = Some(entry.span_start);
     // Past the cap for now: the oldest entries still fire this step's keys
     // before `end_mixes` ends them
@@ -1328,7 +1359,7 @@ fn advance(
 /// (`last`, `until`] of its track time: each loop when looping (at most
 /// [`MAX_LOOPS`] in one step), once otherwise and for a zero-length
 /// animation
-fn complete(entry: &TrackEntry, index: usize, last: f32, until: f32, told: &mut impl Tell) {
+fn complete(entry: &SkeletonTrackEntry, index: usize, last: f32, until: f32, told: &mut impl Tell) {
   // The empty animation has nothing to complete
   if until <= last || entry.empty {
     return;
@@ -1336,7 +1367,7 @@ fn complete(entry: &TrackEntry, index: usize, last: f32, until: f32, told: &mut 
   let duration = entry.duration;
   if !entry.looping || duration <= 0.0 {
     if last < duration && duration <= until {
-      tell(told, index, entry, TrackEventKind::Complete);
+      tell(told, index, entry, SkeletonTrackEventKind::Complete);
     }
     return;
   }
@@ -1353,7 +1384,7 @@ fn complete(entry: &TrackEntry, index: usize, last: f32, until: f32, told: &mut 
       break;
     }
     if end <= until && completed < MAX_LOOPS {
-      tell(told, index, entry, TrackEventKind::Complete);
+      tell(told, index, entry, SkeletonTrackEventKind::Complete);
       completed += 1;
     }
   }
@@ -1450,14 +1481,19 @@ fn end_mixes(
 /// Whether a timeline keys values that blend by alpha (bone, colour,
 /// deform and constraint timelines; an IK timeline's switches are stepped,
 /// and follow its numbers' cover), as opposed to stepped keys and events
-fn blends(timeline: &Timeline) -> bool {
+fn blends(timeline: &SkeletonTimeline) -> bool {
   !matches!(
     timeline,
-    Timeline::Attachment { .. } | Timeline::DrawOrder { .. } | Timeline::Event { .. }
+    SkeletonTimeline::Attachment { .. }
+      | SkeletonTimeline::DrawOrder { .. }
+      | SkeletonTimeline::Event { .. }
   )
 }
 
-fn animation_of<'a>(entry: &TrackEntry, data: &'a SkeletonData) -> Option<&'a Animation> {
+fn animation_of<'a>(
+  entry: &SkeletonTrackEntry,
+  data: &'a SkeletonData,
+) -> Option<&'a SkeletonClip> {
   entry
     .animation
     .and_then(|found| data.animations().get(found))
@@ -1465,17 +1501,17 @@ fn animation_of<'a>(entry: &TrackEntry, data: &'a SkeletonData) -> Option<&'a An
 
 /// Whether the animation's timeline has reached its first key at `time`.
 /// Before that a timeline applies nothing
-fn started(animation: Option<&Animation>, timeline: usize, time: f32) -> bool {
+fn started(animation: Option<&SkeletonClip>, timeline: usize, time: f32) -> bool {
   animation
     .and_then(|animation| animation.timelines.get(timeline))
-    .and_then(Timeline::first_time)
+    .and_then(SkeletonTimeline::first_time)
     .is_some_and(|first| first <= time)
 }
 
 /// The alpha an entry applies at, before its timelines' fades: its own,
 /// times how far it has mixed in (the oldest entry of a chain has nothing
 /// left to mix in from)
-fn applied_alpha(entry: &TrackEntry, position: usize) -> f32 {
+fn applied_alpha(entry: &SkeletonTrackEntry, position: usize) -> f32 {
   let mix = if position == 0 {
     1.0
   } else {
@@ -1491,7 +1527,7 @@ fn applied_alpha(entry: &TrackEntry, position: usize) -> f32 {
 /// name, and it covers only one whose keys are as long as its own (or
 /// where either's are all empty, which fit any mesh): keys of another
 /// length are for a mesh the other cannot move, and replace nothing of it
-fn covers(newer: &Timeline, older: &Timeline) -> bool {
+fn covers(newer: &SkeletonTimeline, older: &SkeletonTimeline) -> bool {
   let same = newer.target() == older.target()
     && older
       .properties()
@@ -1499,7 +1535,10 @@ fn covers(newer: &Timeline, older: &Timeline) -> bool {
       .all(|property| newer.properties().contains(property));
   same
     && match (newer, older) {
-      (Timeline::Deform { frames: newer, .. }, Timeline::Deform { frames: older, .. }) => {
+      (
+        SkeletonTimeline::Deform { frames: newer, .. },
+        SkeletonTimeline::Deform { frames: older, .. },
+      ) => {
         let (newer, older) = (deform_width(newer), deform_width(older));
         newer == older || newer == 0 || older == 0
       }
@@ -1580,7 +1619,7 @@ fn apply_track(
         .get(timeline)
         .copied()
         .flatten()
-        .filter(|_| next.mix_blend == MixBlend::Replace);
+        .filter(|_| next.mix_blend == SkeletonMixBlend::Replace);
       let (applied, beyond) = match covering {
         Some(theirs) => {
           let fade = if next_is_current {
@@ -1669,44 +1708,44 @@ mod tests {
   use super::*;
   use crate::core::ecs::Vec2;
   use crate::core::skeleton::{
-    Animation, BoneId, BoneSetup, Curve, EventData, SkeletonDataBuilder, SlotId, SlotSetup,
-    Timeline,
+    BoneId, BoneSetup, SkeletonClip, SkeletonCurve, SkeletonDataBuilder, SkeletonEventData,
+    SkeletonTimeline, SlotId, SlotSetup,
   };
   use crate::testing::capture_log;
 
   const ROOT: BoneId = BoneId(0);
 
-  fn rotate(degrees: f32) -> Timeline {
-    Timeline::Rotate {
+  fn rotate(degrees: f32) -> SkeletonTimeline {
+    SkeletonTimeline::Rotate {
       bone: ROOT,
-      frames: vec![(0.0, degrees.to_radians(), Curve::Linear)],
+      frames: vec![(0.0, degrees.to_radians(), SkeletonCurve::Linear)],
     }
   }
 
-  fn ticks(times: &[f32]) -> Timeline {
-    Timeline::Event {
+  fn ticks(times: &[f32]) -> SkeletonTimeline {
+    SkeletonTimeline::Event {
       frames: times
         .iter()
-        .map(|&time| (time, 0, EventValues::default()))
+        .map(|&time| (time, 0, SkeletonEventValues::default()))
         .collect(),
     }
   }
 
   /// Timelines keying the body's attachment and the draw order from time 0
-  fn stepped(attachment: &str, order: [u8; 3]) -> Vec<Timeline> {
+  fn stepped(attachment: &str, order: [u8; 3]) -> Vec<SkeletonTimeline> {
     vec![
-      Timeline::Attachment {
+      SkeletonTimeline::Attachment {
         slot: SlotId(0),
         frames: vec![(0.0, Some(Arc::from(attachment)))],
       },
-      Timeline::DrawOrder {
+      SkeletonTimeline::DrawOrder {
         frames: vec![(0.0, Some(order.map(SlotId).to_vec()))],
       },
     ]
   }
 
-  fn clip(name: &str, duration: f32, timelines: Vec<Timeline>) -> Animation {
-    Animation {
+  fn clip(name: &str, duration: f32, timelines: Vec<SkeletonTimeline>) -> SkeletonClip {
+    SkeletonClip {
       name: Arc::from(name),
       duration,
       timelines,
@@ -1730,7 +1769,7 @@ mod tests {
       )
       .slot("front", "root", SlotSetup::default())
       .slot("back", "root", SlotSetup::default())
-      .event(EventData::new("tick"))
+      .event(SkeletonEventData::new("tick"))
       .animation(clip("zero", 1.0, vec![rotate(0.0)]))
       .animation(clip("ninety", 1.0, vec![rotate(90.0)]))
       .animation(clip("thirty", 1.0, vec![rotate(30.0)]))
@@ -1738,19 +1777,19 @@ mod tests {
       .animation(clip(
         "slide",
         1.0,
-        vec![Timeline::TranslateX {
+        vec![SkeletonTimeline::TranslateX {
           bone: ROOT,
-          frames: vec![(0.0, 10.0, Curve::Linear)],
+          frames: vec![(0.0, 10.0, SkeletonCurve::Linear)],
         }],
       ))
       .animation(clip(
         "sweep",
         1.0,
-        vec![Timeline::Rotate {
+        vec![SkeletonTimeline::Rotate {
           bone: ROOT,
           frames: vec![
-            (0.0, (-30.0_f32).to_radians(), Curve::Linear),
-            (1.0, 30.0_f32.to_radians(), Curve::Linear),
+            (0.0, (-30.0_f32).to_radians(), SkeletonCurve::Linear),
+            (1.0, 30.0_f32.to_radians(), SkeletonCurve::Linear),
           ],
         }],
       ))
@@ -1760,7 +1799,7 @@ mod tests {
       .animation(clip(
         "swap",
         1.0,
-        vec![Timeline::Attachment {
+        vec![SkeletonTimeline::Attachment {
           slot: SlotId(0),
           frames: vec![(0.0, Some(Arc::from("fist")))],
         }],
@@ -1769,9 +1808,9 @@ mod tests {
       .animation(clip(
         "shift",
         1.0,
-        vec![Timeline::Translate {
+        vec![SkeletonTimeline::Translate {
           bone: ROOT,
-          frames: vec![(0.0, Vec2::new(10.0, 10.0), Curve::Linear)],
+          frames: vec![(0.0, Vec2::new(10.0, 10.0), SkeletonCurve::Linear)],
         }],
       ))
       .animation(clip("grab", 1.0, stepped("fist", [2, 1, 0])))
@@ -1779,9 +1818,9 @@ mod tests {
       .animation(clip(
         "late",
         1.0,
-        vec![Timeline::Rotate {
+        vec![SkeletonTimeline::Rotate {
           bone: ROOT,
-          frames: vec![(0.5, 30.0_f32.to_radians(), Curve::Linear)],
+          frames: vec![(0.5, 30.0_f32.to_radians(), SkeletonCurve::Linear)],
         }],
       ))
       .animation(clip("minus_sixty", 1.0, vec![rotate(-60.0)]))
@@ -1809,7 +1848,7 @@ mod tests {
       self.events.iter().map(|event| event.time).collect()
     }
 
-    fn kinds(&self) -> Vec<(&str, TrackEventKind)> {
+    fn kinds(&self) -> Vec<(&str, SkeletonTrackEventKind)> {
       self
         .track
         .iter()
@@ -1861,21 +1900,21 @@ mod tests {
       self.state.apply_deforms(&self.data, &mut self.pose, worn);
     }
 
-    fn set(&mut self, track: usize, name: &str, looping: bool) -> TrackEntryId {
+    fn set(&mut self, track: usize, name: &str, looping: bool) -> SkeletonTrackEntryId {
       self
         .state
         .set_animation(track, name, looping)
         .expect("a known animation")
     }
 
-    fn add(&mut self, track: usize, name: &str, looping: bool, delay: f32) -> TrackEntryId {
+    fn add(&mut self, track: usize, name: &str, looping: bool, delay: f32) -> SkeletonTrackEntryId {
       self
         .state
         .add_animation(track, name, looping, delay)
         .expect("a known animation")
     }
 
-    fn entry(&mut self, id: TrackEntryId) -> &mut TrackEntry {
+    fn entry(&mut self, id: SkeletonTrackEntryId) -> &mut SkeletonTrackEntry {
       self.state.entry_mut(id).expect("a live entry")
     }
 
@@ -1939,7 +1978,7 @@ mod tests {
     let mut rig = Rig::new();
     rig.set(0, "ninety", true);
     let add = rig.set(1, "thirty", true);
-    rig.entry(add).mix_blend = MixBlend::Add;
+    rig.entry(add).mix_blend = SkeletonMixBlend::Add;
     rig.step(0.1);
     close(rig.degrees(), 120.0);
     rig.entry(add).alpha = 0.5;
@@ -1989,7 +2028,7 @@ mod tests {
     assert_eq!(rig.state.current(1), None);
     // The empty animation's entry starts, ends and is disposed, and never
     // completes. Its events carry the public name
-    let empty: Vec<TrackEventKind> = first
+    let empty: Vec<SkeletonTrackEventKind> = first
       .track
       .iter()
       .chain(&fired.track)
@@ -1999,9 +2038,9 @@ mod tests {
     assert_eq!(
       empty,
       vec![
-        TrackEventKind::Start,
-        TrackEventKind::End,
-        TrackEventKind::Dispose
+        SkeletonTrackEventKind::Start,
+        SkeletonTrackEventKind::End,
+        SkeletonTrackEventKind::Dispose
       ]
     );
     // On track 0 it fades to the setup pose
@@ -2211,9 +2250,12 @@ mod tests {
     let zero = rig.set(0, "zero", true);
     rig.entry(zero).hold_previous = true;
     rig.entry(ticks).event_threshold = 1.0;
-    let before = rig.state.entry(ticks).map(TrackEntry::track_time);
+    let before = rig.state.entry(ticks).map(SkeletonTrackEntry::track_time);
     assert_eq!(rig.step(0.1).events.len(), 0);
-    assert_eq!(rig.state.entry(ticks).map(TrackEntry::track_time), before);
+    assert_eq!(
+      rig.state.entry(ticks).map(SkeletonTrackEntry::track_time),
+      before
+    );
     // One exception at the default threshold: an entry a frame showed
     // (posed with no step) and replaced before its first step still takes
     // that step, mixing out. It starts there as any entry does, so its key
@@ -2234,7 +2276,7 @@ mod tests {
 
   #[test]
   fn track_events_follow_start_interrupt_end_complete_dispose() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     let mut rig = Rig::new();
     let first = rig.set(0, "short", false);
     assert!(!rig.entry(first).is_complete());
@@ -2306,7 +2348,7 @@ mod tests {
 
   #[test]
   fn zero_length_animations_and_zero_mixes_are_finite() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     let mut rig = Rig::new();
     let instant = rig.set(0, "instant", true);
     let fired = rig.step(0.1);
@@ -2324,7 +2366,7 @@ mod tests {
       rig
         .state
         .entry(instant)
-        .is_some_and(TrackEntry::is_complete)
+        .is_some_and(SkeletonTrackEntry::is_complete)
     );
     // Set again, it completes and fires its key once more
     let again = rig.set(0, "instant", true);
@@ -2366,7 +2408,7 @@ mod tests {
     // The pose and the entry's time are finite after every such step
     let step = |rig: &mut Rig, dt: f32| {
       rig.step(dt);
-      let time = rig.state.entry(ninety).map(TrackEntry::track_time);
+      let time = rig.state.entry(ninety).map(SkeletonTrackEntry::track_time);
       assert!(rig.finite(), "{dt}: {:?}", rig.pose.bones[0]);
       assert!(time.is_some_and(f32::is_finite), "{dt}: {time:?}");
     };
@@ -2529,12 +2571,20 @@ mod tests {
     let fired = rig.step(0.1);
     close(rig.degrees(), 45.0);
     assert_eq!(rig.state.current(1), Some(layer));
-    assert!(fired.kinds().contains(&("ninety", TrackEventKind::Start)));
+    assert!(
+      fired
+        .kinds()
+        .contains(&("ninety", SkeletonTrackEventKind::Start))
+    );
     // The unknown name warns when the data lands, and does nothing but
     // dispose its entry
     assert_eq!(rig.state.current(2), None);
     assert_eq!(capture.containing("dance"), 1);
-    assert!(fired.kinds().contains(&("dance", TrackEventKind::Dispose)));
+    assert!(
+      fired
+        .kinds()
+        .contains(&("dance", SkeletonTrackEventKind::Dispose))
+    );
     assert!(unknown.is_some_and(|id| rig.state.entry(id).is_none()));
     // A kept entry's mix comes from the data when it lands, unless it was
     // set meanwhile
@@ -2558,7 +2608,7 @@ mod tests {
 
   #[test]
   fn new_data_keeps_tracks_by_animation_name() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     // The same skeleton with its animations in another order, and without
     // "slide"
     let reloaded = |data: &SkeletonData| {
@@ -2584,7 +2634,7 @@ mod tests {
     assert_eq!(fired.kinds(), vec![("slide", End), ("slide", Dispose)]);
     assert_eq!(capture.containing("slide"), 1);
     let time = rig.state.current(0).and_then(|id| rig.state.entry(id));
-    close(time.map_or(0.0, TrackEntry::track_time), 0.4);
+    close(time.map_or(0.0, SkeletonTrackEntry::track_time), 0.4);
     // A gone animation that is only mixing out or queued is dropped, and
     // the track plays on
     let mut rig = Rig::new();
@@ -2681,7 +2731,7 @@ mod tests {
     rig.set(0, "ninety", true);
     rig.step(0.1);
     let add = rig.set(0, "thirty", true);
-    rig.entry(add).mix_blend = MixBlend::Add;
+    rig.entry(add).mix_blend = SkeletonMixBlend::Add;
     rig.step(0.1);
     close(rig.degrees(), 45.0 + 15.0);
     // Three in a chain, all keying the rotation: 90 to 30 a quarter done
@@ -2791,7 +2841,7 @@ mod tests {
 
   #[test]
   fn an_entry_replaced_before_it_shows_is_dropped() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     let mut rig = Rig::new();
     rig.set(0, "zero", true);
     rig.step(0.1);
@@ -2836,7 +2886,7 @@ mod tests {
 
   #[test]
   fn an_entry_mixing_out_completes_no_more() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     let mut rig = Rig::new();
     rig.set(0, "short", true);
     assert_eq!(rig.step(0.4).kinds(), vec![("short", Start)]);
@@ -2851,7 +2901,7 @@ mod tests {
 
   #[test]
   fn set_animation_and_clear_drop_what_is_queued() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     let mut rig = Rig::new();
     rig.set(0, "zero", true);
     let queued = rig.add(0, "thirty", true, 5.0);
@@ -2883,7 +2933,7 @@ mod tests {
 
   #[test]
   fn several_queued_entries_can_start_in_one_step() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     let mut rig = Rig::new();
     rig.set(0, "short", false);
     // "ninety" at the end of "short" (0.5 s), "thirty" 0.25 s into it
@@ -2932,7 +2982,7 @@ mod tests {
 
   #[test]
   fn a_later_call_drops_the_calls_kept_for_its_track() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     let kept = "kept until the data lands";
     let mut state = SkeletonAnimation::new();
     // set_animation, over a kept animation and what was queued after it
@@ -2971,7 +3021,7 @@ mod tests {
         ("<empty>", Dispose),
       ]
     );
-    let disposed: Vec<TrackEntryId> = fired
+    let disposed: Vec<SkeletonTrackEntryId> = fired
       .track
       .iter()
       .filter(|event| event.kind == Dispose)
@@ -3093,7 +3143,7 @@ mod tests {
 
   #[test]
   fn a_track_mixes_from_at_most_fifteen_entries() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     // With the clock stopped no mix finishes, so every set_animation adds
     // to the chain
     let names = ["zero", "ninety", "thirty", "half_turn"];
@@ -3175,7 +3225,7 @@ mod tests {
 
   #[test]
   fn an_entry_the_cap_ends_in_a_step_still_fires_that_step_s_keys() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     // "ticks" keys an event every 0.1 s, and fires through its whole
     // mix-out (threshold 1). Fifteen entries replace it, 0.012 s apart, with
     // mixes too long to finish; then a queued entry starts inside a step
@@ -3281,7 +3331,7 @@ mod tests {
   }
 
   /// How many of `fired`'s track events are of `kind`
-  fn told(fired: &Fired, kind: TrackEventKind) -> usize {
+  fn told(fired: &Fired, kind: SkeletonTrackEventKind) -> usize {
     fired
       .track
       .iter()
@@ -3291,7 +3341,7 @@ mod tests {
 
   #[test]
   fn a_track_queues_at_most_sixty_four_entries() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     let capture = capture_log();
     let mut rig = Rig::new();
     rig.step(0.0);
@@ -3335,7 +3385,7 @@ mod tests {
     // on one track the first is current at once, 64 are queued, and the
     // rest are disposed, each handle with it
     let mut state = SkeletonAnimation::new();
-    let kept: Vec<TrackEntryId> = (0..100)
+    let kept: Vec<SkeletonTrackEntryId> = (0..100)
       .filter_map(|_| state.add_animation(0, "ninety", false, 0.0))
       .collect();
     assert_eq!(kept.len(), 100);
@@ -3352,7 +3402,7 @@ mod tests {
 
   #[test]
   fn set_empty_again_while_a_track_fades_out_changes_nothing() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     let mut rig = Rig::new();
     rig.set(0, "ninety", true);
     rig.step(0.1);
@@ -3456,7 +3506,7 @@ mod tests {
 
   #[test]
   fn clear_all_stops_every_track_at_once() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     let mut rig = Rig::new();
     rig.set(0, "zero", true);
     rig.step(0.1);
@@ -3535,7 +3585,7 @@ mod tests {
       fired
         .track
         .iter()
-        .any(|event| Some(event.entry) == last && event.kind == TrackEventKind::Start)
+        .any(|event| Some(event.entry) == last && event.kind == SkeletonTrackEventKind::Start)
     );
     close(rig.degrees(), 45.0);
   }
@@ -3636,7 +3686,7 @@ mod tests {
     let k = (1100..4000_i64)
       .find(|&k| ((k as f32 * 0.9) / 0.9).floor() as i64 == k - 1)
       .expect("a boundary that rounds under");
-    let mut entry = TrackEntry::new(TrackEntryId(0), Arc::from("loop"), true);
+    let mut entry = SkeletonTrackEntry::new(SkeletonTrackEntryId(0), Arc::from("loop"), true);
     entry.duration = 0.9;
     let mut told = Vec::new();
     complete(&entry, 0, 0.5, k as f32 * 0.9, &mut told);
@@ -3691,7 +3741,10 @@ mod tests {
     let fired = rig.step(0.125);
     close(rig.entry(sweep).track_time(), 0.875);
     close(rig.degrees(), 22.5);
-    assert_eq!(fired.kinds(), vec![("sweep", TrackEventKind::Start)]);
+    assert_eq!(
+      fired.kinds(),
+      vec![("sweep", SkeletonTrackEventKind::Start)]
+    );
     // A first step of no length (a stopped clock) leaves it at its start
     let mut rig = Rig::new();
     rig.state.time_scale = 0.0;
@@ -3726,7 +3779,7 @@ mod tests {
 
   #[test]
   fn an_entry_started_part_way_fires_only_the_keys_after_its_start() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     // Keys at 0 and 0.5. Started at 0.25 the key at 0 has passed: the first
     // loop fires the key at 0.5 alone, and each later loop both, whatever
     // the steps
@@ -3819,7 +3872,7 @@ mod tests {
 
   #[test]
   fn a_started_entry_completes_when_its_animation_ends() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     // A looping entry started three quarters in completes a quarter of its
     // duration later, and every duration after that
     let mut rig = Rig::new();
@@ -3849,7 +3902,7 @@ mod tests {
 
   #[test]
   fn a_start_past_the_end_wraps_when_looping_and_holds_at_the_end_otherwise() {
-    use TrackEventKind::*;
+    use SkeletonTrackEventKind::*;
     // Looping, 2.25 s into a 1 s sweep is a quarter in
     let mut rig = Rig::new();
     let sweep = rig.set(0, "sweep", true);
@@ -4067,7 +4120,10 @@ mod tests {
     }
     // Until the data lands the animation's length is not known, so the
     // entry's time reads as the start given
-    assert_eq!(state.entry(sweep).map(TrackEntry::track_time), Some(2.5));
+    assert_eq!(
+      state.entry(sweep).map(SkeletonTrackEntry::track_time),
+      Some(2.5)
+    );
     let mut rig = Rig::new();
     rig.state = state;
     // The data lands: posed before a step, the sweep is at its start,
@@ -4196,31 +4252,34 @@ mod tests {
     // The name is always that of the entry `current` reports
     rig.set(2, "thirty", true);
     let current = rig.state.current(2).and_then(|id| rig.state.entry(id));
-    assert_eq!(rig.state.animation(2), current.map(TrackEntry::animation));
+    assert_eq!(
+      rig.state.animation(2),
+      current.map(SkeletonTrackEntry::animation)
+    );
   }
 
   const WAVE: [f32; 6] = [2.0, -4.0, 6.0, 8.0, -10.0, 12.0];
   const RIPPLE: [f32; 6] = [10.0, 10.0, 0.0, 0.0, -20.0, 4.0];
 
   /// A deform of `attachment` in the banner's slot, keyed at `time`
-  fn deform(attachment: &str, time: f32, offsets: &[f32]) -> Timeline {
-    Timeline::Deform {
+  fn deform(attachment: &str, time: f32, offsets: &[f32]) -> SkeletonTimeline {
+    SkeletonTimeline::Deform {
       slot: SlotId(0),
       attachment: Arc::from(attachment),
-      frames: vec![(time, offsets.to_vec(), Curve::Linear)],
+      frames: vec![(time, offsets.to_vec(), SkeletonCurve::Linear)],
     }
   }
 
   /// A key that sets the banner slot's attachment from time 0
-  fn show(attachment: Option<&str>) -> Timeline {
-    Timeline::Attachment {
+  fn show(attachment: Option<&str>) -> SkeletonTimeline {
+    SkeletonTimeline::Attachment {
       slot: SlotId(0),
       frames: vec![(0.0, attachment.map(Arc::from))],
     }
   }
 
   /// A mesh of `corners` unweighted vertices of region 0: as many positions
-  fn mesh(corners: usize) -> Attachment {
+  fn mesh(corners: usize) -> SkeletonAttachment {
     use crate::core::skeleton::{MeshAttachment, MeshVertices};
     let at: Vec<Vec2> = (0..corners)
       .map(|corner| Vec2::new(corner as f32, (corner * corner) as f32))
@@ -4228,7 +4287,7 @@ mod tests {
     let triangles = (1..corners as u16 - 1)
       .flat_map(|corner| [0, corner, corner + 1])
       .collect();
-    Attachment::Mesh(MeshAttachment::new(
+    SkeletonAttachment::Mesh(MeshAttachment::new(
       0,
       MeshVertices::Unweighted(at.clone()),
       at,
@@ -4241,10 +4300,10 @@ mod tests {
   /// positions) and "badge" (a region). The animations are named for what
   /// they do; the default mix is 0.2 s, and `more` adds to them
   fn banner_with(
-    flag: Attachment,
+    flag: SkeletonAttachment,
     more: impl FnOnce(SkeletonDataBuilder) -> SkeletonDataBuilder,
   ) -> SkeletonData {
-    use crate::core::skeleton::{Region, RegionAttachment};
+    use crate::core::skeleton::{RegionAttachment, SkeletonRegion};
     let skin = SkeletonData::DEFAULT_SKIN;
     let builder = SkeletonData::builder()
       .bone("root", None, BoneSetup::default())
@@ -4256,7 +4315,7 @@ mod tests {
           ..SlotSetup::default()
         },
       )
-      .region(Region {
+      .region(SkeletonRegion {
         name: Arc::from("cloth"),
         image: crate::core::asset::Handle::detached(),
         x: 0,
@@ -4270,7 +4329,7 @@ mod tests {
         skin,
         "banner",
         "badge",
-        Attachment::Region(RegionAttachment::new(0, 4.0, 4.0)),
+        SkeletonAttachment::Region(RegionAttachment::new(0, 4.0, 4.0)),
       )
       // Deforms of the flag, of three positions
       .animation(clip("wave", 1.0, vec![deform("flag", 0.0, &WAVE)]))
@@ -4355,7 +4414,7 @@ mod tests {
     let mut rig = Rig::of(banner());
     rig.set(0, "wave", true);
     let ripple = rig.set(1, "ripple", true);
-    rig.entry(ripple).mix_blend = MixBlend::Add;
+    rig.entry(ripple).mix_blend = SkeletonMixBlend::Add;
     rig.step(0.1);
     close_all(moved(&rig), weighed(WAVE, 1.0, RIPPLE, 1.0));
     rig.entry(ripple).alpha = 0.25;
@@ -4363,12 +4422,12 @@ mod tests {
     close_all(moved(&rig), weighed(WAVE, 1.0, RIPPLE, 0.25));
     // Where a replacing layer of that alpha moves a quarter of the way
     // from the layer below to its own key
-    rig.entry(ripple).mix_blend = MixBlend::Replace;
+    rig.entry(ripple).mix_blend = SkeletonMixBlend::Replace;
     rig.step(0.1);
     close_all(moved(&rig), weighed(WAVE, 0.75, RIPPLE, 0.25));
     // With nothing below, an add adds to the setup shape
     rig.state.clear(0);
-    rig.entry(ripple).mix_blend = MixBlend::Add;
+    rig.entry(ripple).mix_blend = SkeletonMixBlend::Add;
     rig.step(0.1);
     close_all(moved(&rig), weighed(WAVE, 0.0, RIPPLE, 0.25));
   }
@@ -4533,7 +4592,7 @@ mod tests {
     // "flag" is a region
     let log = capture_log();
     use crate::core::skeleton::RegionAttachment;
-    let region = Attachment::Region(RegionAttachment::new(0, 4.0, 4.0));
+    let region = SkeletonAttachment::Region(RegionAttachment::new(0, 4.0, 4.0));
     let mut rig = Rig::of(banner_with(region, |builder| builder));
     rig.set(0, "wave", true);
     for _ in 0..5 {
@@ -4775,9 +4834,11 @@ mod tests {
   /// foot. The animations key them as named; "free" keys nothing. The
   /// default mix is 0.2 s
   fn constrained() -> SkeletonData {
-    use crate::core::skeleton::{ConstraintId, IkSetup, IkValues, TransformMix, TransformSetup};
-    let leg = ConstraintId(0);
-    let level = ConstraintId(1);
+    use crate::core::skeleton::{
+      IkSetup, IkValues, SkeletonConstraintId, TransformConstraintMix, TransformConstraintSetup,
+    };
+    let leg = SkeletonConstraintId(0);
+    let level = SkeletonConstraintId(1);
     let long = |x: f32| BoneSetup {
       x,
       length: 10.0,
@@ -4795,23 +4856,23 @@ mod tests {
       stretch,
       max_stretch: None,
     };
-    let ik_keys = |keys: Vec<(f32, IkValues)>| Timeline::Ik {
+    let ik_keys = |keys: Vec<(f32, IkValues)>| SkeletonTimeline::Ik {
       constraint: leg,
       frames: keys
         .into_iter()
-        .map(|(time, key)| (time, key, Curve::Linear))
+        .map(|(time, key)| (time, key, SkeletonCurve::Linear))
         .collect(),
     };
-    let lean = |rotate: f32, x: f32| Timeline::TransformMix {
+    let lean = |rotate: f32, x: f32| SkeletonTimeline::TransformMix {
       constraint: level,
       frames: vec![(
         0.0,
-        TransformMix {
+        TransformConstraintMix {
           rotate,
           x,
-          ..TransformMix::default()
+          ..TransformConstraintMix::default()
         },
-        Curve::Linear,
+        SkeletonCurve::Linear,
       )],
     };
     SkeletonData::builder()
@@ -4830,7 +4891,12 @@ mod tests {
           ..IkSetup::default()
         },
       )
-      .transform_constraint("level", &["pelvis"], "foot", TransformSetup::default())
+      .transform_constraint(
+        "level",
+        &["pelvis"],
+        "foot",
+        TransformConstraintSetup::default(),
+      )
       .animation(clip(
         "bend",
         1.0,
@@ -4881,7 +4947,7 @@ mod tests {
     }
   }
 
-  fn level(rig: &Rig) -> crate::core::skeleton::TransformMix {
+  fn level(rig: &Rig) -> crate::core::skeleton::TransformConstraintMix {
     match rig.pose.constraints[1] {
       crate::core::skeleton::pose::ConstraintValues::Transform(mix) => mix,
       other => panic!("{other:?}"),
@@ -4983,7 +5049,7 @@ mod tests {
     let mut rig = Rig::of(constrained());
     rig.set(0, "over", true);
     let add = rig.set(1, "over", true);
-    rig.entry(add).mix_blend = MixBlend::Add;
+    rig.entry(add).mix_blend = SkeletonMixBlend::Add;
     let half = rig.set(2, "weak", true);
     rig.entry(half).alpha = 0.5;
     rig.step(0.1);
@@ -5003,19 +5069,21 @@ mod tests {
   #[test]
   fn a_spring_mix_is_clamped_after_the_tracks() {
     use crate::core::skeleton::pose::ConstraintValues;
-    use crate::core::skeleton::{ConstraintId, SpringSetup, SpringValues};
+    use crate::core::skeleton::{
+      SkeletonConstraintId, SpringConstraintSetup, SpringConstraintValues,
+    };
     // A spring of setup mix 0.5 and wind 0; "full" keys a mix of 1 and a
     // wind of 5, "none" a mix of 0
-    let keys = |mix: f32, wind: f32| Timeline::Spring {
-      constraint: ConstraintId(0),
+    let keys = |mix: f32, wind: f32| SkeletonTimeline::Spring {
+      constraint: SkeletonConstraintId(0),
       frames: vec![(
         0.0,
-        SpringValues {
+        SpringConstraintValues {
           mix,
           wind,
           gravity: 0.0,
         },
-        Curve::Linear,
+        SkeletonCurve::Linear,
       )],
     };
     let data = SkeletonData::builder()
@@ -5031,10 +5099,10 @@ mod tests {
       .spring(
         "sway",
         "hair",
-        SpringSetup {
+        SpringConstraintSetup {
           rotate: 1.0,
           mix: 0.5,
-          ..SpringSetup::default()
+          ..SpringConstraintSetup::default()
         },
       )
       .animation(clip("full", 1.0, vec![keys(1.0, 5.0)]))
@@ -5050,7 +5118,7 @@ mod tests {
     let mut rig = Rig::of(data.clone());
     rig.set(0, "full", true);
     let add = rig.set(1, "full", true);
-    rig.entry(add).mix_blend = MixBlend::Add;
+    rig.entry(add).mix_blend = SkeletonMixBlend::Add;
     rig.step(0.1);
     close(sway(&rig).mix, 1.0);
     close(sway(&rig).wind, 10.0);
@@ -5058,7 +5126,7 @@ mod tests {
     let mut rig = Rig::of(data);
     rig.set(0, "none", true);
     let add = rig.set(1, "none", true);
-    rig.entry(add).mix_blend = MixBlend::Add;
+    rig.entry(add).mix_blend = SkeletonMixBlend::Add;
     rig.step(0.1);
     close(sway(&rig).mix, 0.0);
   }

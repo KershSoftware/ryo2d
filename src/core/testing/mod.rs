@@ -101,7 +101,7 @@ use crate::core::audio::{AudioEngine, audio_system};
 use crate::core::ecs::{Entity, World};
 use crate::core::particles::ParticleEmitter;
 use crate::core::particles::ParticleStore;
-use crate::core::skeleton::{Attachment, Part, Parts, Skeleton, SkeletonData};
+use crate::core::skeleton::{Part, Parts, Skeleton, SkeletonAttachment, SkeletonData};
 use crate::core::time::Time;
 
 /// Turns the log's stderr output on or off (for `benches/dev_tools.rs`,
@@ -210,7 +210,7 @@ pub fn skeleton_mesh(world: &World, entity: Entity, slot: &str) -> Vec<Vec2> {
     let seen = (handle.id(), assets.version(handle)?);
     let slot = data.slot(slot)?;
     let shown = skeleton.pose.slot_attachments.get(slot.index())?;
-    let Attachment::Mesh(mesh) = skeleton.skin_attachment(slot, shown.as_deref()?)? else {
+    let SkeletonAttachment::Mesh(mesh) = skeleton.skin_attachment(slot, shown.as_deref()?)? else {
       return None;
     };
     let root = skeleton.flip().under(skeleton.root());

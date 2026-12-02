@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use glam::{Affine2, Mat2, Vec2, Vec4};
 
-use super::attachment::{Attachment, MeshAttachment, MeshVertices};
+use super::attachment::{MeshAttachment, MeshVertices, SkeletonAttachment};
 use super::component::Skeleton;
 use super::data::{BoneId, DataVersion, SkeletonData, SlotBlend, SlotId};
 use crate::core::asset::AssetId;
@@ -179,7 +179,7 @@ impl Skeleton {
       };
       let slot_color = || pose.slot_colors.get(slot.index()).copied();
       match self.skin_attachment(slot, name) {
-        Some(Attachment::Region(shown)) => {
+        Some(SkeletonAttachment::Region(shown)) => {
           let Some(region) = data.regions().get(shown.region) else {
             continue;
           };
@@ -194,7 +194,7 @@ impl Skeleton {
             color: tinted(slot_color().unwrap_or(Vec4::ONE), shown.color),
           }));
         }
-        Some(Attachment::Mesh(mesh)) => {
+        Some(SkeletonAttachment::Mesh(mesh)) => {
           let Some(region) = data.regions().get(mesh.region) else {
             continue;
           };
@@ -528,8 +528,8 @@ mod tests {
   use crate::core::ecs::{Renderable, Transform};
   use crate::core::skeleton::component::{Fired, Flip, Stand};
   use crate::core::skeleton::{
-    BoneOverride, BoneSetup, BoundingBoxAttachment, Influence, PointAttachment, Region,
-    RegionAttachment, SlotSetup, WeightedVertices,
+    BoneOverride, BoneSetup, BoundingBoxAttachment, PointAttachment, RegionAttachment,
+    SkeletonInfluence, SkeletonRegion, SlotSetup, WeightedVertices,
   };
   use crate::testing::asset_world;
 
@@ -654,7 +654,7 @@ mod tests {
       attachment: Some(Arc::from(name)),
       ..SlotSetup::default()
     };
-    let region = |name: &str, x: u32, width: u32| Region {
+    let region = |name: &str, x: u32, width: u32| SkeletonRegion {
       name: Arc::from(name),
       image: image.clone(),
       x,
@@ -693,13 +693,13 @@ mod tests {
         skin,
         "body",
         "body",
-        Attachment::Region(RegionAttachment::new(0, 8.0, 4.0)),
+        SkeletonAttachment::Region(RegionAttachment::new(0, 8.0, 4.0)),
       )
       .attachment(
         skin,
         "sleeve",
         "sleeve",
-        Attachment::Region(RegionAttachment {
+        SkeletonAttachment::Region(RegionAttachment {
           x: 6.0,
           y: 1.0,
           rotation: FRAC_PI_2,
@@ -712,7 +712,7 @@ mod tests {
         skin,
         "hit",
         "hit",
-        Attachment::BoundingBox(BoundingBoxAttachment {
+        SkeletonAttachment::BoundingBox(BoundingBoxAttachment {
           vertices: vec![Vec2::ZERO, Vec2::X, Vec2::Y],
         }),
       )
@@ -720,7 +720,7 @@ mod tests {
         skin,
         "muzzle",
         "muzzle",
-        Attachment::Point(PointAttachment::default()),
+        SkeletonAttachment::Point(PointAttachment::default()),
       )
       .build()
       .expect("a valid skeleton")
@@ -831,8 +831,8 @@ mod tests {
 
   /// The demo's leg: 93 x 164 pixels, its hip at (31, 18) and its ankle at
   /// (64, 158)
-  fn leg() -> Region {
-    Region {
+  fn leg() -> SkeletonRegion {
+    SkeletonRegion {
       name: Arc::from("leg"),
       image: Handle::detached(),
       x: 0,
@@ -845,12 +845,12 @@ mod tests {
   const HIP: Vec2 = Vec2::new(31.0, 18.0);
   const ANKLE: Vec2 = Vec2::new(64.0, 158.0);
 
-  fn pixels(region: &Region) -> Vec2 {
+  fn pixels(region: &SkeletonRegion) -> Vec2 {
     Vec2::new(region.width as f32, region.height as f32)
   }
 
   /// Where pixel `pixel` of `region` lands under `quad`
-  fn pixel_at(quad: Affine2, region: &Region, pixel: Vec2) -> Vec2 {
+  fn pixel_at(quad: Affine2, region: &SkeletonRegion, pixel: Vec2) -> Vec2 {
     quad.transform_point2(pixel / pixels(region) - 0.5)
   }
 
@@ -863,7 +863,7 @@ mod tests {
   /// the pivot to `along` (after the attachment's scale) turned onto the
   /// bone's x axis gives the rotation, and the centre less the pivot
   /// (scaled, then turned by that rotation) gives the offset
-  fn by_centre(placed: &RegionAttachment, region: &Region) -> RegionAttachment {
+  fn by_centre(placed: &RegionAttachment, region: &SkeletonRegion) -> RegionAttachment {
     let pixels = pixels(region);
     let per_pixel = Vec2::new(placed.width, placed.height) / pixels;
     let scale = Vec2::new(placed.scale_x, placed.scale_y);
@@ -1088,7 +1088,7 @@ mod tests {
       attachment: Some(Arc::from(name)),
       ..SlotSetup::default()
     };
-    let region = |name: &str, x: u32, width: u32| Region {
+    let region = |name: &str, x: u32, width: u32| SkeletonRegion {
       name: Arc::from(name),
       image: image.clone(),
       x,
@@ -1097,7 +1097,7 @@ mod tests {
       height: 4,
     };
     let (arm, hand) = (BoneId(1), BoneId(2));
-    let held = Influence::new(hand, 2.0, 2.0, 1.0);
+    let held = SkeletonInfluence::new(hand, 2.0, 2.0, 1.0);
     let sleeve = MeshAttachment {
       color: Color::new(102, 255, 51, 204),
       ..MeshAttachment::new(
@@ -1114,17 +1114,17 @@ mod tests {
       ..MeshAttachment::new(
         1,
         MeshVertices::Weighted(WeightedVertices::new([
-          vec![Influence::new(arm, 4.0, 0.0, 3.0), held],
+          vec![SkeletonInfluence::new(arm, 4.0, 0.0, 3.0), held],
           vec![held],
-          vec![Influence::new(arm, 0.0, 0.0, 1.0)],
-          vec![Influence::new(arm, 4.0, 0.0, 1.0), held],
+          vec![SkeletonInfluence::new(arm, 0.0, 0.0, 1.0)],
+          vec![SkeletonInfluence::new(arm, 4.0, 0.0, 1.0), held],
         ])),
         vec![Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::ONE],
         vec![0, 1, 2, 1, 3, 2],
       )
     };
     let skin = SkeletonData::DEFAULT_SKIN;
-    let part = || Attachment::Region(RegionAttachment::new(0, 8.0, 4.0));
+    let part = || SkeletonAttachment::Region(RegionAttachment::new(0, 8.0, 4.0));
     SkeletonData::builder()
       .bone("root", None, BoneSetup::default())
       .bone(
@@ -1159,8 +1159,8 @@ mod tests {
       .region(region("body", 0, 8))
       .region(region("cloth", 8, 12))
       .attachment(skin, "body", "body", part())
-      .attachment(skin, "sleeve", "sleeve", Attachment::Mesh(sleeve))
-      .attachment(skin, "cape", "cape", Attachment::Mesh(cape))
+      .attachment(skin, "sleeve", "sleeve", SkeletonAttachment::Mesh(sleeve))
+      .attachment(skin, "cape", "cape", SkeletonAttachment::Mesh(cape))
       .attachment(skin, "badge", "badge", part())
       .build()
       .expect("a valid skeleton")

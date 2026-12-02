@@ -4,21 +4,21 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
-use super::animation::{EMPTY_NAME, Target, Timeline};
-use super::attachment::{Attachment, MeshAttachment, MeshVertices};
+use super::animation::{EMPTY_NAME, SkeletonTimeline, Target};
+use super::attachment::{MeshAttachment, MeshVertices, SkeletonAttachment};
 use super::bounds::bone_reaches;
 use super::builder::{PendingConstraint, PendingKind, SkeletonDataBuilder};
 use super::constrain::ConstraintBones;
 use super::constraint::{
-  Constraint, ConstraintId, IkBend, IkConstraint, IkSetup, MAX_CONSTRAINTS, MAX_IK_BONES,
-  SpringConstraint, SpringSetup, TransformConstraint,
+  IkBend, IkConstraint, IkSetup, MAX_CONSTRAINTS, MAX_IK_BONES, SkeletonConstraint,
+  SkeletonConstraintId, SpringConstraint, SpringConstraintSetup, TransformConstraint,
 };
-use super::curve::Curve;
+use super::curve::SkeletonCurve;
 use super::data::{
-  AnimationCatalogue, BoneData, BoneId, Inherit, SkeletonData, SkeletonIndex, SlotData, SlotId,
+  AnimationCatalogue, BoneData, BoneId, BoneInherit, SkeletonData, SkeletonIndex, SlotData, SlotId,
 };
 use super::ik::IkValues;
-use super::skin::Skin;
+use super::skin::SkeletonSkin;
 use crate::core::ecs::Vec2;
 
 /// Why a skeleton could not be built: the item at fault (`bone "arm"`,
@@ -64,8 +64,12 @@ fn finite_vec(item: impl Fn() -> String, name: &str, value: Vec2) -> Result<(), 
   finite(item, &[(name, value.x), (name, value.y)])
 }
 
-fn curve(item: impl Fn() -> String, frame: usize, curve: &Curve) -> Result<(), SkeletonError> {
-  if let Curve::Bezier { cx1, cy1, cx2, cy2 } = *curve {
+fn curve(
+  item: impl Fn() -> String,
+  frame: usize,
+  curve: &SkeletonCurve,
+) -> Result<(), SkeletonError> {
+  if let SkeletonCurve::Bezier { cx1, cy1, cx2, cy2 } = *curve {
     let name = format!("key {frame}'s curve");
     finite(
       &item,
@@ -235,7 +239,7 @@ pub(super) fn build(builder: SkeletonDataBuilder) -> Result<SkeletonData, Skelet
   }
 
   // Skins: unique, the default first whether declared or not
-  let mut skins = vec![Skin::new(
+  let mut skins = vec![SkeletonSkin::new(
     Arc::from(SkeletonData::DEFAULT_SKIN),
     slots.len(),
   )];
@@ -252,7 +256,7 @@ pub(super) fn build(builder: SkeletonDataBuilder) -> Result<SkeletonData, Skelet
       return Err(error(item(), "another skin has the same name"));
     }
     skin_names.insert(name.clone(), skins.len());
-    skins.push(Skin::new(name, slots.len()));
+    skins.push(SkeletonSkin::new(name, slots.len()));
   }
 
   // Attachments: into a skin and slot, unique there, with good values
@@ -270,7 +274,7 @@ pub(super) fn build(builder: SkeletonDataBuilder) -> Result<SkeletonData, Skelet
       return Err(error(item(), format!("{:?} is not a slot", &*pending.slot)));
     };
     match &pending.attachment {
-      Attachment::Region(region) => {
+      SkeletonAttachment::Region(region) => {
         if region.region >= regions.len() {
           return Err(error(
             item(),
@@ -320,7 +324,7 @@ pub(super) fn build(builder: SkeletonDataBuilder) -> Result<SkeletonData, Skelet
           }
         }
       }
-      Attachment::Mesh(mesh) => {
+      SkeletonAttachment::Mesh(mesh) => {
         if mesh.region >= regions.len() {
           return Err(error(
             item(),
@@ -333,13 +337,13 @@ pub(super) fn build(builder: SkeletonDataBuilder) -> Result<SkeletonData, Skelet
         }
         mesh_ok(item, mesh, bones.len())?;
       }
-      Attachment::Point(point) => {
+      SkeletonAttachment::Point(point) => {
         finite(
           item,
           &[("x", point.x), ("y", point.y), ("rotation", point.rotation)],
         )?;
       }
-      Attachment::BoundingBox(bounds) => {
+      SkeletonAttachment::BoundingBox(bounds) => {
         if bounds.vertices.len() < 3 {
           return Err(error(
             item(),
@@ -366,11 +370,11 @@ pub(super) fn build(builder: SkeletonDataBuilder) -> Result<SkeletonData, Skelet
 
   // Constraints: unique, on bones that exist, with settings that can apply
   let mut constraints = Vec::with_capacity(pending_constraints.len());
-  let mut constraint_names: HashMap<Arc<str>, ConstraintId> = HashMap::new();
+  let mut constraint_names: HashMap<Arc<str>, SkeletonConstraintId> = HashMap::new();
   for (index, pending) in pending_constraints.iter().enumerate() {
     let item = || format!("constraint {:?}", &*pending.name);
     let id = match u8::try_from(index) {
-      Ok(index) if usize::from(index) < MAX_CONSTRAINTS => ConstraintId(index),
+      Ok(index) if usize::from(index) < MAX_CONSTRAINTS => SkeletonConstraintId(index),
       _ => {
         return Err(error(
           item(),
@@ -486,7 +490,7 @@ fn constraint_ok(
   pending: &PendingConstraint,
   bones: &[BoneData],
   bone_names: &HashMap<Arc<str>, BoneId>,
-) -> Result<Constraint, SkeletonError> {
+) -> Result<SkeletonConstraint, SkeletonError> {
   let mut ids = Vec::with_capacity(pending.bones.len());
   for name in &pending.bones {
     let Some(&id) = bone_names.get(name) else {
@@ -570,14 +574,14 @@ fn constraint_ok(
     PendingKind::Ik(setup) => {
       // Left out, the bend is the default for the bone count, held so
       let bend = Some(setup.bend_for(ids.len()));
-      Constraint::Ik(IkConstraint {
+      SkeletonConstraint::Ik(IkConstraint {
         name,
         bones: ids,
         target: target.ok_or_else(missing)?,
         setup: IkSetup { bend, ..setup },
       })
     }
-    PendingKind::Transform(setup) => Constraint::Transform(TransformConstraint {
+    PendingKind::Transform(setup) => SkeletonConstraint::Transform(TransformConstraint {
       name,
       bones: ids,
       target: target.ok_or_else(missing)?,
@@ -587,7 +591,7 @@ fn constraint_ok(
       let Some(&bone) = ids.first() else {
         return Err(error(item(), "it has no bone"));
       };
-      Constraint::Spring(SpringConstraint { name, bone, setup })
+      SkeletonConstraint::Spring(SpringConstraint { name, bone, setup })
     }
   })
 }
@@ -599,7 +603,7 @@ fn constraint_ok(
 fn spring_ok(
   item: &impl Fn() -> String,
   ids: &[BoneId],
-  setup: &SpringSetup,
+  setup: &SpringConstraintSetup,
   bones: &[BoneData],
 ) -> Result<(), SkeletonError> {
   let [id] = ids else {
@@ -679,13 +683,16 @@ fn spring_ok(
 /// Checks a spring against the springs listed before it: a strand's
 /// springs go parent first, so the child lags its parent's sprung place. A
 /// spring listed before the spring of an ancestor of its bone fails
-fn spring_order_ok(constraints: &[Constraint], bones: &[BoneData]) -> Result<(), SkeletonError> {
-  let Some(Constraint::Spring(later)) = constraints.last() else {
+fn spring_order_ok(
+  constraints: &[SkeletonConstraint],
+  bones: &[BoneData],
+) -> Result<(), SkeletonError> {
+  let Some(SkeletonConstraint::Spring(later)) = constraints.last() else {
     return Ok(());
   };
   let name_of = |bone: BoneId| bones.get(bone.index()).map_or("", |bone| &*bone.name);
   for earlier in constraints {
-    if let Constraint::Spring(earlier) = earlier
+    if let SkeletonConstraint::Spring(earlier) = earlier
       && descends_from(bones, earlier.bone, later.bone)
     {
       return Err(error(
@@ -748,7 +755,7 @@ fn ik_ok(
   if let Some(bone) = ids
     .iter()
     .filter_map(|&id| bone(id))
-    .find(|bone| bone.inherit != Inherit::Normal)
+    .find(|bone| bone.inherit != BoneInherit::Normal)
   {
     return Err(error(
       item(),
@@ -1006,8 +1013,8 @@ fn mix_duration(item: impl Fn() -> String, duration: f32) -> Result<(), Skeleton
 struct Counts<'a> {
   bones: &'a [BoneData],
   slots: &'a [SlotData],
-  skins: &'a [Skin],
-  constraints: &'a [Constraint],
+  skins: &'a [SkeletonSkin],
+  constraints: &'a [SkeletonConstraint],
   events: usize,
 }
 
@@ -1020,7 +1027,7 @@ struct Counts<'a> {
 /// values and curves are good
 fn timeline_ok<'a>(
   item: impl Fn() -> String,
-  timeline: &'a Timeline,
+  timeline: &'a SkeletonTimeline,
   duration: f32,
   counts: Counts<'_>,
   keyed: &mut HashSet<(Target<'a>, &'static str)>,
@@ -1112,7 +1119,7 @@ fn timeline_ok<'a>(
       ));
     }
   }
-  let shared_times = matches!(timeline, Timeline::Event { .. });
+  let shared_times = matches!(timeline, SkeletonTimeline::Event { .. });
   for (frame, pair) in times.windows(2).enumerate() {
     let ordered = if shared_times {
       pair[0] <= pair[1]
@@ -1141,34 +1148,34 @@ fn timeline_ok<'a>(
   }
 
   match timeline {
-    Timeline::Rotate { frames, .. }
-    | Timeline::TranslateX { frames, .. }
-    | Timeline::TranslateY { frames, .. }
-    | Timeline::ScaleX { frames, .. }
-    | Timeline::ScaleY { frames, .. }
-    | Timeline::ShearX { frames, .. }
-    | Timeline::ShearY { frames, .. } => {
+    SkeletonTimeline::Rotate { frames, .. }
+    | SkeletonTimeline::TranslateX { frames, .. }
+    | SkeletonTimeline::TranslateY { frames, .. }
+    | SkeletonTimeline::ScaleX { frames, .. }
+    | SkeletonTimeline::ScaleY { frames, .. }
+    | SkeletonTimeline::ShearX { frames, .. }
+    | SkeletonTimeline::ShearY { frames, .. } => {
       for (frame, (_, value, key_curve)) in frames.iter().enumerate() {
         finite(&item, &[(&format!("key {frame}'s value"), *value)])?;
         curve(&item, frame, key_curve)?;
       }
     }
-    Timeline::Translate { frames, .. }
-    | Timeline::Scale { frames, .. }
-    | Timeline::Shear { frames, .. } => {
+    SkeletonTimeline::Translate { frames, .. }
+    | SkeletonTimeline::Scale { frames, .. }
+    | SkeletonTimeline::Shear { frames, .. } => {
       for (frame, (_, value, key_curve)) in frames.iter().enumerate() {
         finite_vec(&item, &format!("key {frame}'s value"), *value)?;
         curve(&item, frame, key_curve)?;
       }
     }
-    Timeline::Color { frames, .. } => {
+    SkeletonTimeline::Color { frames, .. } => {
       for (frame, (_, _, key_curve)) in frames.iter().enumerate() {
         curve(&item, frame, key_curve)?;
       }
     }
-    Timeline::Attachment { .. } => {}
-    Timeline::Ik { constraint, frames } => {
-      let Some(Constraint::Ik(ik)) = counts.constraints.get(constraint.index()) else {
+    SkeletonTimeline::Attachment { .. } => {}
+    SkeletonTimeline::Ik { constraint, frames } => {
+      let Some(SkeletonConstraint::Ik(ik)) = counts.constraints.get(constraint.index()) else {
         return Err(other_kind(
           &item,
           counts.constraints,
@@ -1191,8 +1198,9 @@ fn timeline_ok<'a>(
         curve(&item, frame, key_curve)?;
       }
     }
-    Timeline::TransformMix { constraint, frames } => {
-      let Some(Constraint::Transform(_)) = counts.constraints.get(constraint.index()) else {
+    SkeletonTimeline::TransformMix { constraint, frames } => {
+      let Some(SkeletonConstraint::Transform(_)) = counts.constraints.get(constraint.index())
+      else {
         return Err(other_kind(
           &item,
           counts.constraints,
@@ -1216,8 +1224,8 @@ fn timeline_ok<'a>(
         curve(&item, frame, key_curve)?;
       }
     }
-    Timeline::Spring { constraint, frames } => {
-      let Some(Constraint::Spring(_)) = counts.constraints.get(constraint.index()) else {
+    SkeletonTimeline::Spring { constraint, frames } => {
+      let Some(SkeletonConstraint::Spring(_)) = counts.constraints.get(constraint.index()) else {
         return Err(other_kind(
           &item,
           counts.constraints,
@@ -1247,7 +1255,7 @@ fn timeline_ok<'a>(
         curve(&item, frame, key_curve)?;
       }
     }
-    Timeline::Deform { frames, .. } => {
+    SkeletonTimeline::Deform { frames, .. } => {
       // The first key that holds offsets sets the length of the rest
       let mut first: Option<(usize, usize)> = None;
       for (frame, (_, offsets, key_curve)) in frames.iter().enumerate() {
@@ -1279,7 +1287,7 @@ fn timeline_ok<'a>(
         curve(&item, frame, key_curve)?;
       }
     }
-    Timeline::DrawOrder { frames } => {
+    SkeletonTimeline::DrawOrder { frames } => {
       for (frame, (_, order)) in frames.iter().enumerate() {
         let Some(order) = order else { continue };
         let mut seen = vec![false; counts.slots.len()];
@@ -1300,7 +1308,7 @@ fn timeline_ok<'a>(
         }
       }
     }
-    Timeline::Event { frames } => {
+    SkeletonTimeline::Event { frames } => {
       for (frame, (_, event, values)) in frames.iter().enumerate() {
         if *event >= counts.events {
           return Err(error(
@@ -1331,14 +1339,14 @@ fn timeline_ok<'a>(
 /// kind: names the constraint and its kind, then `wants`
 fn other_kind(
   item: &impl Fn() -> String,
-  constraints: &[Constraint],
-  constraint: ConstraintId,
+  constraints: &[SkeletonConstraint],
+  constraint: SkeletonConstraintId,
   wants: &str,
 ) -> SkeletonError {
   let kind = match constraints.get(constraint.index()) {
-    Some(Constraint::Ik(_)) => "an IK constraint",
-    Some(Constraint::Transform(_)) => "a transform constraint",
-    Some(Constraint::Spring(_)) => "a spring constraint",
+    Some(SkeletonConstraint::Ik(_)) => "an IK constraint",
+    Some(SkeletonConstraint::Transform(_)) => "a transform constraint",
+    Some(SkeletonConstraint::Spring(_)) => "a spring constraint",
     None => "not a constraint",
   };
   error(
@@ -1351,7 +1359,10 @@ fn other_kind(
 }
 
 /// A constraint's name, for messages
-fn name_of_constraint(constraints: &[Constraint], constraint: ConstraintId) -> &str {
+fn name_of_constraint(
+  constraints: &[SkeletonConstraint],
+  constraint: SkeletonConstraintId,
+) -> &str {
   constraints
     .get(constraint.index())
     .map_or("", |constraint| constraint.name())
@@ -1361,18 +1372,21 @@ fn name_of_constraint(constraints: &[Constraint], constraint: ConstraintId) -> &
 mod tests {
   use std::sync::Arc;
 
-  use super::super::animation::{Animation, EventValues, Timeline};
+  use super::super::animation::{SkeletonClip, SkeletonEventValues, SkeletonTimeline};
   use super::super::attachment::{
-    Attachment, BoundingBoxAttachment, Influence, MeshAttachment, MeshVertices, PointAttachment,
-    RegionAttachment, WeightedVertices,
+    BoundingBoxAttachment, MeshAttachment, MeshVertices, PointAttachment, RegionAttachment,
+    SkeletonAttachment, SkeletonInfluence, WeightedVertices,
   };
   use super::super::builder::{BoneSetup, SkeletonDataBuilder, SlotSetup};
   use super::super::constraint::{
-    Constraint, ConstraintId, IkBend, IkSetup, MAX_CONSTRAINTS, MAX_IK_BONES, SpringSetup,
-    SpringValues, TransformMix, TransformOffset, TransformSetup,
+    IkBend, IkSetup, MAX_CONSTRAINTS, MAX_IK_BONES, SkeletonConstraint, SkeletonConstraintId,
+    SpringConstraintSetup, SpringConstraintValues, TransformConstraintMix,
+    TransformConstraintOffset, TransformConstraintSetup,
   };
-  use super::super::curve::Curve;
-  use super::super::data::{BoneId, EventData, Inherit, Region, SkeletonData, SlotId};
+  use super::super::curve::SkeletonCurve;
+  use super::super::data::{
+    BoneId, BoneInherit, SkeletonData, SkeletonEventData, SkeletonRegion, SlotId,
+  };
   use super::super::ik::IkValues;
   use crate::core::asset::Handle;
   use crate::core::ecs::Vec2;
@@ -1390,27 +1404,30 @@ mod tests {
     );
   }
 
-  fn animation(name: &str, duration: f32, timelines: Vec<Timeline>) -> Animation {
-    Animation {
+  fn animation(name: &str, duration: f32, timelines: Vec<SkeletonTimeline>) -> SkeletonClip {
+    SkeletonClip {
       name: Arc::from(name),
       duration,
       timelines,
     }
   }
 
-  fn rotate_keys(times: &[f32]) -> Timeline {
-    Timeline::Rotate {
+  fn rotate_keys(times: &[f32]) -> SkeletonTimeline {
+    SkeletonTimeline::Rotate {
       bone: BoneId(1),
-      frames: times.iter().map(|&t| (t, 0.5, Curve::Linear)).collect(),
+      frames: times
+        .iter()
+        .map(|&t| (t, 0.5, SkeletonCurve::Linear))
+        .collect(),
     }
   }
 
   /// "wave": one rotate timeline on the arm, keyed at `times`, 1 s long
-  fn rotate(times: &[f32]) -> Animation {
+  fn rotate(times: &[f32]) -> SkeletonClip {
     animation("wave", 1.0, vec![rotate_keys(times)])
   }
 
-  fn wave(timelines: Vec<Timeline>) -> Animation {
+  fn wave(timelines: Vec<SkeletonTimeline>) -> SkeletonClip {
     animation("wave", 1.0, timelines)
   }
 
@@ -1425,11 +1442,11 @@ mod tests {
     arm()
       .slot("hand", "arm", SlotSetup::default())
       .slot("hat", "root", SlotSetup::default())
-      .event(EventData::new("footstep"))
+      .event(SkeletonEventData::new("footstep"))
   }
 
-  fn region(name: &str, width: u32, height: u32) -> Region {
-    Region {
+  fn region(name: &str, width: u32, height: u32) -> SkeletonRegion {
+    SkeletonRegion {
       name: Arc::from(name),
       image: Handle::detached(),
       x: 0,
@@ -1439,8 +1456,8 @@ mod tests {
     }
   }
 
-  fn point(x: f32) -> Attachment {
-    Attachment::Point(PointAttachment {
+  fn point(x: f32) -> SkeletonAttachment {
+    SkeletonAttachment::Point(PointAttachment {
       x,
       ..PointAttachment::default()
     })
@@ -1452,11 +1469,11 @@ mod tests {
       .animation(animation("run", 1.0, Vec::new()))
   }
 
-  fn event_keys(times: &[f32]) -> Timeline {
-    Timeline::Event {
+  fn event_keys(times: &[f32]) -> SkeletonTimeline {
+    SkeletonTimeline::Event {
       frames: times
         .iter()
-        .map(|&t| (t, 0, EventValues::default()))
+        .map(|&t| (t, 0, SkeletonEventValues::default()))
         .collect(),
     }
   }
@@ -1510,25 +1527,25 @@ mod tests {
   #[test]
   fn per_axis_and_combined_timelines_on_different_properties_build() {
     let timelines = vec![
-      Timeline::TranslateX {
+      SkeletonTimeline::TranslateX {
         bone: BoneId(1),
-        frames: vec![(0.0, 2.0, Curve::Linear)],
+        frames: vec![(0.0, 2.0, SkeletonCurve::Linear)],
       },
-      Timeline::TranslateY {
+      SkeletonTimeline::TranslateY {
         bone: BoneId(1),
-        frames: vec![(0.0, 3.0, Curve::Stepped)],
+        frames: vec![(0.0, 3.0, SkeletonCurve::Stepped)],
       },
-      Timeline::Scale {
+      SkeletonTimeline::Scale {
         bone: BoneId(1),
-        frames: vec![(0.0, Vec2::ONE, Curve::Linear)],
+        frames: vec![(0.0, Vec2::ONE, SkeletonCurve::Linear)],
       },
-      Timeline::ShearX {
+      SkeletonTimeline::ShearX {
         bone: BoneId(1),
-        frames: vec![(0.0, 0.1, Curve::Linear)],
+        frames: vec![(0.0, 0.1, SkeletonCurve::Linear)],
       },
-      Timeline::Rotate {
+      SkeletonTimeline::Rotate {
         bone: BoneId(0),
-        frames: vec![(0.0, 0.1, Curve::Linear)],
+        frames: vec![(0.0, 0.1, SkeletonCurve::Linear)],
       },
       rotate_keys(&[0.0]),
     ];
@@ -1569,7 +1586,7 @@ mod tests {
   #[test]
   fn a_duplicate_event_name_fails() {
     fails(
-      rig().event(EventData::new("footstep")),
+      rig().event(SkeletonEventData::new("footstep")),
       r#"event "footstep""#,
       "same name",
     );
@@ -1682,7 +1699,7 @@ mod tests {
         "red",
         "hat",
         "cap",
-        Attachment::Region(RegionAttachment::new(1, 8.0, 8.0)),
+        SkeletonAttachment::Region(RegionAttachment::new(1, 8.0, 8.0)),
       ),
       r#"skin "red" slot "hat" attachment "cap""#,
       "region 1 is out of range",
@@ -1695,7 +1712,7 @@ mod tests {
       "default",
       "hand",
       "leg",
-      Attachment::Region(RegionAttachment {
+      SkeletonAttachment::Region(RegionAttachment {
         pivot,
         along,
         ..RegionAttachment::new(0, 8.0, 16.0)
@@ -1778,33 +1795,41 @@ mod tests {
     }
   }
 
-  fn weighted(vertices: Vec<Vec<Influence>>) -> MeshAttachment {
+  fn weighted(vertices: Vec<Vec<SkeletonInfluence>>) -> MeshAttachment {
     MeshAttachment {
       vertices: MeshVertices::Weighted(WeightedVertices::new(vertices)),
       ..square()
     }
   }
 
-  fn influence(bone: u8, weight: f32) -> Influence {
-    Influence::new(BoneId(bone), 1.0, 2.0, weight)
+  fn influence(bone: u8, weight: f32) -> SkeletonInfluence {
+    SkeletonInfluence::new(BoneId(bone), 1.0, 2.0, weight)
   }
 
   /// `rig` with a region and `mesh` as the hat's "cape"
   fn with_mesh(mesh: MeshAttachment) -> SkeletonDataBuilder {
-    rig()
-      .region(region("torso", 8, 8))
-      .attachment("default", "hat", "cape", Attachment::Mesh(mesh))
+    rig().region(region("torso", 8, 8)).attachment(
+      "default",
+      "hat",
+      "cape",
+      SkeletonAttachment::Mesh(mesh),
+    )
   }
 
   #[test]
   fn a_valid_mesh_builds_weighted_and_unweighted() {
     let two = |bone| vec![influence(bone, 3.0), influence(1, 1.0)];
     let data = with_mesh(weighted(vec![two(0), two(1), two(0), two(1)]))
-      .attachment("default", "hand", "flag", Attachment::Mesh(square()))
+      .attachment(
+        "default",
+        "hand",
+        "flag",
+        SkeletonAttachment::Mesh(square()),
+      )
       .build()
       .expect("builds");
     let skin = &data.skins()[0];
-    let Some(Attachment::Mesh(cape)) = skin.attachment(SlotId(1), "cape") else {
+    let Some(SkeletonAttachment::Mesh(cape)) = skin.attachment(SlotId(1), "cape") else {
       panic!("no cape");
     };
     assert_eq!((cape.vertex_count(), cape.position_count()), (4, 8));
@@ -1814,7 +1839,7 @@ mod tests {
     let sum: f32 = vertices.influences(0).iter().map(|i| i.weight).sum();
     assert!((sum - 1.0).abs() < 1e-6, "weights are normalised: {sum}");
     assert_eq!(vertices.influences(0)[0].weight, 0.75);
-    let Some(Attachment::Mesh(flag)) = skin.attachment(SlotId(0), "flag") else {
+    let Some(SkeletonAttachment::Mesh(flag)) = skin.attachment(SlotId(0), "flag") else {
       panic!("no flag");
     };
     assert_eq!((flag.vertex_count(), flag.position_count()), (4, 4));
@@ -1985,9 +2010,9 @@ mod tests {
 
   #[test]
   fn a_timeline_on_an_unknown_bone_fails() {
-    let timeline = Timeline::Rotate {
+    let timeline = SkeletonTimeline::Rotate {
       bone: BoneId(9),
-      frames: vec![(0.0, 1.0, Curve::Linear)],
+      frames: vec![(0.0, 1.0, SkeletonCurve::Linear)],
     };
     fails(
       arm().animation(wave(vec![timeline])),
@@ -1998,7 +2023,7 @@ mod tests {
 
   #[test]
   fn a_timeline_on_an_unknown_slot_fails() {
-    let timeline = Timeline::Attachment {
+    let timeline = SkeletonTimeline::Attachment {
       slot: SlotId(2),
       frames: vec![(0.0, None)],
     };
@@ -2011,8 +2036,8 @@ mod tests {
 
   #[test]
   fn an_event_key_for_an_unknown_event_fails() {
-    let timeline = Timeline::Event {
-      frames: vec![(0.0, 1, EventValues::default())],
+    let timeline = SkeletonTimeline::Event {
+      frames: vec![(0.0, 1, SkeletonEventValues::default())],
     };
     fails(
       rig().animation(wave(vec![timeline])),
@@ -2057,20 +2082,23 @@ mod tests {
         "pelvis",
         &["thigh"],
         "foot_target",
-        TransformSetup::default(),
+        TransformConstraintSetup::default(),
       )
       .ik("leg", &["thigh", "shin"], "foot_target", IkSetup::default())
       .build()
       .expect("valid skeleton");
     let names: Vec<&str> = data.constraints().iter().map(|c| &**c.name()).collect();
     assert_eq!(names, ["pelvis", "leg"]);
-    assert_eq!(data.constraint("leg"), Some(ConstraintId(1)));
-    assert_eq!(data.constraint("pelvis").map(ConstraintId::index), Some(0));
+    assert_eq!(data.constraint("leg"), Some(SkeletonConstraintId(1)));
+    assert_eq!(
+      data.constraint("pelvis").map(SkeletonConstraintId::index),
+      Some(0)
+    );
     assert_eq!(data.constraint("nothing"), None);
     let leg = &data.constraints()[1];
     assert_eq!(leg.bones(), [BoneId(1), BoneId(2)]);
     assert_eq!(leg.target(), Some(BoneId(3)));
-    assert!(matches!(leg, Constraint::Ik(_)));
+    assert!(matches!(leg, SkeletonConstraint::Ik(_)));
   }
 
   #[test]
@@ -2080,7 +2108,7 @@ mod tests {
         "leg",
         &["root"],
         "foot_target",
-        TransformSetup::default(),
+        TransformConstraintSetup::default(),
       ),
       r#"constraint "leg""#,
       "another constraint has the same name",
@@ -2100,12 +2128,22 @@ mod tests {
       r#"its target "floor" is not a bone"#,
     );
     fails(
-      limb().transform_constraint("pelvis", &["hips"], "root", TransformSetup::default()),
+      limb().transform_constraint(
+        "pelvis",
+        &["hips"],
+        "root",
+        TransformConstraintSetup::default(),
+      ),
       r#"constraint "pelvis""#,
       r#"its bone "hips" is not a bone"#,
     );
     fails(
-      limb().transform_constraint("pelvis", &["root"], "torso", TransformSetup::default()),
+      limb().transform_constraint(
+        "pelvis",
+        &["root"],
+        "torso",
+        TransformConstraintSetup::default(),
+      ),
       r#"constraint "pelvis""#,
       r#"its target "torso" is not a bone"#,
     );
@@ -2118,7 +2156,7 @@ mod tests {
         "pelvis",
         &["thigh", "shin", "thigh"],
         "foot_target",
-        TransformSetup::default(),
+        TransformConstraintSetup::default(),
       ),
       r#"constraint "pelvis""#,
       r#"it lists bone "thigh" twice"#,
@@ -2129,7 +2167,7 @@ mod tests {
         "pelvis",
         &["shin", "thigh"],
         "foot_target",
-        TransformSetup::default(),
+        TransformConstraintSetup::default(),
       )
       .build()
       .expect("a bone and its descendant in one transform constraint");
@@ -2150,7 +2188,12 @@ mod tests {
       r#"its target "toe" is below its bone "thigh""#,
     );
     fails(
-      limb().transform_constraint("pelvis", &["thigh"], "shin", TransformSetup::default()),
+      limb().transform_constraint(
+        "pelvis",
+        &["thigh"],
+        "shin",
+        TransformConstraintSetup::default(),
+      ),
       r#"constraint "pelvis""#,
       r#"its target "shin" is below its bone "thigh""#,
     );
@@ -2200,11 +2243,11 @@ mod tests {
         .ik("leg", &["thigh", "shin"], "foot_target", IkSetup::default())
     };
     fails(
-      rig(Inherit::NoScale),
+      rig(BoneInherit::NoScale),
       r#"constraint "leg""#,
       r#"bone "shin" does not inherit normally"#,
     );
-    rig(Inherit::Normal).build().expect("valid skeleton");
+    rig(BoneInherit::Normal).build().expect("valid skeleton");
   }
 
   #[test]
@@ -2460,7 +2503,7 @@ mod tests {
     // positive way for one bone and two, the pose's way for a chain
     let built = |builder: SkeletonDataBuilder| match builder.build() {
       Ok(data) => match &data.constraints()[0] {
-        Constraint::Ik(ik) => ik.setup.bend,
+        SkeletonConstraint::Ik(ik) => ik.setup.bend,
         _ => panic!("an IK constraint"),
       },
       Err(error) => panic!("{error}"),
@@ -2574,40 +2617,40 @@ mod tests {
   fn a_transform_constraint_without_bones_or_with_a_value_not_finite_fails() {
     let transform = |setup| limb().transform_constraint("pelvis", &["thigh"], "root", setup);
     fails(
-      limb().transform_constraint("pelvis", &[], "root", TransformSetup::default()),
+      limb().transform_constraint("pelvis", &[], "root", TransformConstraintSetup::default()),
       r#"constraint "pelvis""#,
       "it has no bones",
     );
     fails(
-      transform(TransformSetup {
-        mix: TransformMix {
+      transform(TransformConstraintSetup {
+        mix: TransformConstraintMix {
           rotate: f32::NAN,
-          ..TransformMix::default()
+          ..TransformConstraintMix::default()
         },
-        ..TransformSetup::default()
+        ..TransformConstraintSetup::default()
       }),
       r#"constraint "pelvis""#,
       "mix rotate is NaN, not a finite number",
     );
     fails(
-      transform(TransformSetup {
-        offset: TransformOffset {
+      transform(TransformConstraintSetup {
+        offset: TransformConstraintOffset {
           shear_y: f32::INFINITY,
-          ..TransformOffset::default()
+          ..TransformConstraintOffset::default()
         },
-        ..TransformSetup::default()
+        ..TransformConstraintSetup::default()
       }),
       r#"constraint "pelvis""#,
       "offset shear_y is inf, not a finite number",
     );
     // Mixes outside 0 to 1 are allowed
-    transform(TransformSetup {
-      mix: TransformMix {
+    transform(TransformConstraintSetup {
+      mix: TransformConstraintMix {
         rotate: -1.0,
         x: 2.0,
-        ..TransformMix::default()
+        ..TransformConstraintMix::default()
       },
-      ..TransformSetup::default()
+      ..TransformConstraintSetup::default()
     })
     .build()
     .expect("valid skeleton");
@@ -2621,7 +2664,7 @@ mod tests {
         format!("c{number}"),
         &["thigh"],
         "foot_target",
-        TransformSetup::default(),
+        TransformConstraintSetup::default(),
       );
     }
     let data = most.build().expect("exactly 255 constraints build");
@@ -2632,7 +2675,7 @@ mod tests {
         format!("c{number}"),
         &["thigh"],
         "foot_target",
-        TransformSetup::default(),
+        TransformConstraintSetup::default(),
       );
     }
     fails(
@@ -2680,7 +2723,7 @@ mod tests {
   /// chain "tail" of three bones, a transform constraint "level" and a
   /// one-bone constraint "gaze" on a bone of no length, with the animation
   /// "walk" holding `timelines`
-  fn keyed(timelines: Vec<Timeline>) -> SkeletonDataBuilder {
+  fn keyed(timelines: Vec<SkeletonTimeline>) -> SkeletonDataBuilder {
     let long = BoneSetup {
       length: 5.0,
       ..BoneSetup::default()
@@ -2702,25 +2745,25 @@ mod tests {
         "level",
         &["pelvis"],
         "foot_target",
-        TransformSetup::default(),
+        TransformConstraintSetup::default(),
       )
       .ik("gaze", &["flat"], "foot_target", IkSetup::default())
       .animation(animation("walk", 1.0, timelines))
   }
 
-  const LEG: ConstraintId = ConstraintId(0);
-  const LOOK: ConstraintId = ConstraintId(1);
-  const TAIL: ConstraintId = ConstraintId(2);
-  const LEVEL: ConstraintId = ConstraintId(3);
-  const GAZE: ConstraintId = ConstraintId(4);
+  const LEG: SkeletonConstraintId = SkeletonConstraintId(0);
+  const LOOK: SkeletonConstraintId = SkeletonConstraintId(1);
+  const TAIL: SkeletonConstraintId = SkeletonConstraintId(2);
+  const LEVEL: SkeletonConstraintId = SkeletonConstraintId(3);
+  const GAZE: SkeletonConstraintId = SkeletonConstraintId(4);
 
-  fn ik_keys(constraint: ConstraintId, keys: Vec<IkValues>) -> Timeline {
-    Timeline::Ik {
+  fn ik_keys(constraint: SkeletonConstraintId, keys: Vec<IkValues>) -> SkeletonTimeline {
+    SkeletonTimeline::Ik {
       constraint,
       frames: keys
         .into_iter()
         .enumerate()
-        .map(|(at, key)| (at as f32 * 0.5, key, Curve::Linear))
+        .map(|(at, key)| (at as f32 * 0.5, key, SkeletonCurve::Linear))
         .collect(),
     }
   }
@@ -2731,10 +2774,10 @@ mod tests {
     values
   }
 
-  fn mix_keys(constraint: ConstraintId, mix: TransformMix) -> Timeline {
-    Timeline::TransformMix {
+  fn mix_keys(constraint: SkeletonConstraintId, mix: TransformConstraintMix) -> SkeletonTimeline {
+    SkeletonTimeline::TransformMix {
       constraint,
-      frames: vec![(0.0, mix, Curve::Linear)],
+      frames: vec![(0.0, mix, SkeletonCurve::Linear)],
     }
   }
 
@@ -2744,12 +2787,15 @@ mod tests {
   fn a_constraint_timeline_for_an_unknown_constraint_or_the_other_kind_fails() {
     keyed(vec![
       ik_keys(LEG, vec![ik_value(|_| {})]),
-      mix_keys(LEVEL, TransformMix::ALL),
+      mix_keys(LEVEL, TransformConstraintMix::ALL),
     ])
     .build()
     .expect("each timeline keys a constraint of its kind");
     fails(
-      keyed(vec![ik_keys(ConstraintId(5), vec![ik_value(|_| {})])]),
+      keyed(vec![ik_keys(
+        SkeletonConstraintId(5),
+        vec![ik_value(|_| {})],
+      )]),
       WALK_0_IK,
       "constraint 5 is out of range; there are 5 constraints",
     );
@@ -2759,7 +2805,7 @@ mod tests {
       r#"constraint "level" is a transform constraint; an ik timeline keys an IK constraint"#,
     );
     fails(
-      keyed(vec![mix_keys(LEG, TransformMix::ALL)]),
+      keyed(vec![mix_keys(LEG, TransformConstraintMix::ALL)]),
       r#"animation "walk" timeline 0 (transform mix)"#,
       r#"constraint "leg" is an IK constraint; a transform mix timeline keys a transform constraint"#,
     );
@@ -2778,8 +2824,8 @@ mod tests {
     );
     fails(
       keyed(vec![
-        mix_keys(LEVEL, TransformMix::ALL),
-        mix_keys(LEVEL, TransformMix::default()),
+        mix_keys(LEVEL, TransformConstraintMix::ALL),
+        mix_keys(LEVEL, TransformConstraintMix::default()),
       ]),
       r#"animation "walk" timeline 1 (transform mix)"#,
       r#"another timeline already keys constraint "level"'s values"#,
@@ -2812,10 +2858,10 @@ mod tests {
       ik_keys(TAIL, vec![ik_value(|key| key.mix = 0.5)]),
       mix_keys(
         LEVEL,
-        TransformMix {
+        TransformConstraintMix {
           rotate: -1.0,
           x: 2.0,
-          ..TransformMix::default()
+          ..TransformConstraintMix::default()
         },
       ),
     ])
@@ -2827,7 +2873,7 @@ mod tests {
         vec![ik_value(|_| {}), ik_value(change)],
       )])
     };
-    type Case = (ConstraintId, fn(&mut IkValues), &'static str);
+    type Case = (SkeletonConstraintId, fn(&mut IkValues), &'static str);
     let cases: [Case; 10] = [
       (
         LEG,
@@ -2886,9 +2932,9 @@ mod tests {
     fails(
       keyed(vec![mix_keys(
         LEVEL,
-        TransformMix {
+        TransformConstraintMix {
           shear_y: f32::INFINITY,
-          ..TransformMix::default()
+          ..TransformConstraintMix::default()
         },
       )]),
       r#"animation "walk" timeline 0 (transform mix)"#,
@@ -2896,8 +2942,8 @@ mod tests {
     );
     // Its keys' curves are checked as every timeline's are
     let mut bent = ik_keys(LEG, vec![ik_value(|_| {}), ik_value(|_| {})]);
-    if let Timeline::Ik { frames, .. } = &mut bent {
-      frames[0].2 = Curve::Bezier {
+    if let SkeletonTimeline::Ik { frames, .. } = &mut bent {
+      frames[0].2 = SkeletonCurve::Bezier {
         cx1: 1.5,
         cy1: 0.0,
         cx2: 0.5,
@@ -2959,10 +3005,10 @@ mod tests {
   // Springs
 
   /// A spring that turns its bone
-  fn swing() -> SpringSetup {
-    SpringSetup {
+  fn swing() -> SpringConstraintSetup {
+    SpringConstraintSetup {
       rotate: 1.0,
-      ..SpringSetup::default()
+      ..SpringConstraintSetup::default()
     }
   }
 
@@ -2978,7 +3024,7 @@ mod tests {
     assert_eq!(sway.bones(), &[BoneId(2)]);
     assert_eq!(sway.target(), None);
     match sway {
-      Constraint::Spring(spring) => assert_eq!(spring.setup, swing()),
+      SkeletonConstraint::Spring(spring) => assert_eq!(spring.setup, swing()),
       other => panic!("{other:?}"),
     }
     fails(
@@ -2995,7 +3041,7 @@ mod tests {
 
   #[test]
   fn a_spring_value_not_finite_or_out_of_range_fails() {
-    let with = |change: fn(&mut SpringSetup)| {
+    let with = |change: fn(&mut SpringConstraintSetup)| {
       let mut setup = swing();
       change(&mut setup);
       limb().spring("sway", "shin", setup)
@@ -3095,23 +3141,23 @@ mod tests {
   #[test]
   fn a_spring_that_moves_nothing_fails() {
     fails(
-      limb().spring("sway", "shin", SpringSetup::default()),
+      limb().spring("sway", "shin", SpringConstraintSetup::default()),
       SWAY,
       "it moves nothing; set x, y, rotate or scale_x above 0",
     );
     // Any one amount moves something
     for setup in [
-      SpringSetup {
+      SpringConstraintSetup {
         x: 0.5,
-        ..SpringSetup::default()
+        ..SpringConstraintSetup::default()
       },
-      SpringSetup {
+      SpringConstraintSetup {
         y: 0.5,
-        ..SpringSetup::default()
+        ..SpringConstraintSetup::default()
       },
-      SpringSetup {
+      SpringConstraintSetup {
         scale_x: 0.5,
-        ..SpringSetup::default()
+        ..SpringConstraintSetup::default()
       },
     ] {
       limb()
@@ -3129,9 +3175,9 @@ mod tests {
       limb().spring(
         "sway",
         "foot_target",
-        SpringSetup {
+        SpringConstraintSetup {
           scale_x: 1.0,
-          ..SpringSetup::default()
+          ..SpringConstraintSetup::default()
         },
       ),
       SWAY,
@@ -3142,10 +3188,10 @@ mod tests {
       .spring(
         "sway",
         "foot_target",
-        SpringSetup {
+        SpringConstraintSetup {
           x: 1.0,
           y: 1.0,
-          ..SpringSetup::default()
+          ..SpringConstraintSetup::default()
         },
       )
       .build()
@@ -3213,26 +3259,29 @@ mod tests {
       .expect("two springs on one bone");
   }
 
-  fn spring_keys(constraint: ConstraintId, keys: Vec<SpringValues>) -> Timeline {
-    Timeline::Spring {
+  fn spring_keys(
+    constraint: SkeletonConstraintId,
+    keys: Vec<SpringConstraintValues>,
+  ) -> SkeletonTimeline {
+    SkeletonTimeline::Spring {
       constraint,
       frames: keys
         .into_iter()
         .enumerate()
-        .map(|(at, key)| (at as f32 * 0.5, key, Curve::Linear))
+        .map(|(at, key)| (at as f32 * 0.5, key, SkeletonCurve::Linear))
         .collect(),
     }
   }
 
   #[test]
   fn a_spring_key_out_of_range_or_for_another_kind_fails() {
-    const SPRUNG: ConstraintId = ConstraintId(5);
-    let walk = |timelines: Vec<Timeline>| {
+    const SPRUNG: SkeletonConstraintId = SkeletonConstraintId(5);
+    let walk = |timelines: Vec<SkeletonTimeline>| {
       let mut builder = keyed(Vec::new()).spring("sway", "shin", swing());
       builder.animations.clear();
       builder.animation(animation("walk", 1.0, timelines))
     };
-    let key = |mix: f32, wind: f32, gravity: f32| SpringValues { mix, wind, gravity };
+    let key = |mix: f32, wind: f32, gravity: f32| SpringConstraintValues { mix, wind, gravity };
     const WALK_0_SPRING: &str = r#"animation "walk" timeline 0 (spring)"#;
     walk(vec![spring_keys(
       SPRUNG,
@@ -3283,7 +3332,7 @@ mod tests {
       r#"constraint "sway" is a spring constraint; an ik timeline keys an IK constraint"#,
     );
     fails(
-      walk(vec![mix_keys(SPRUNG, TransformMix::ALL)]),
+      walk(vec![mix_keys(SPRUNG, TransformConstraintMix::ALL)]),
       r#"animation "walk" timeline 0 (transform mix)"#,
       r#"constraint "sway" is a spring constraint; a transform mix timeline keys a transform constraint"#,
     );
@@ -3338,7 +3387,7 @@ mod tests {
 
   #[test]
   fn a_bounding_box_with_two_vertices_fails() {
-    let bounds = Attachment::BoundingBox(BoundingBoxAttachment {
+    let bounds = SkeletonAttachment::BoundingBox(BoundingBoxAttachment {
       vertices: vec![Vec2::ZERO, Vec2::X],
     });
     fails(
@@ -3366,9 +3415,12 @@ mod tests {
 
   #[test]
   fn a_per_axis_frame_out_of_order_fails() {
-    let timeline = Timeline::ScaleY {
+    let timeline = SkeletonTimeline::ScaleY {
       bone: BoneId(1),
-      frames: vec![(0.5, 1.0, Curve::Linear), (0.25, 2.0, Curve::Linear)],
+      frames: vec![
+        (0.5, 1.0, SkeletonCurve::Linear),
+        (0.25, 2.0, SkeletonCurve::Linear),
+      ],
     };
     fails(
       arm().animation(wave(vec![timeline])),
@@ -3409,8 +3461,8 @@ mod tests {
   #[test]
   fn a_bezier_whose_time_runs_backwards_fails() {
     let mut animation = rotate(&[0.0, 1.0]);
-    if let Timeline::Rotate { frames, .. } = &mut animation.timelines[0] {
-      frames[0].2 = Curve::Bezier {
+    if let SkeletonTimeline::Rotate { frames, .. } = &mut animation.timelines[0] {
+      frames[0].2 = SkeletonCurve::Bezier {
         cx1: 0.25,
         cy1: 0.0,
         cx2: 1.5,
@@ -3422,7 +3474,7 @@ mod tests {
 
   #[test]
   fn a_draw_order_key_missing_a_slot_fails() {
-    let timeline = Timeline::DrawOrder {
+    let timeline = SkeletonTimeline::DrawOrder {
       frames: vec![
         (0.0, None),
         (0.5, Some(vec![SlotId(1), SlotId(0)])),
@@ -3445,9 +3497,9 @@ mod tests {
       r#"animation "wave" timeline 1 (rotate)"#,
       "another timeline already keys bone \"arm\"'s rotate",
     );
-    let color = || Timeline::Color {
+    let color = || SkeletonTimeline::Color {
       slot: SlotId(1),
-      frames: vec![(0.0, crate::core::ui::Color::WHITE, Curve::Linear)],
+      frames: vec![(0.0, crate::core::ui::Color::WHITE, SkeletonCurve::Linear)],
     };
     fails(
       rig().animation(wave(vec![color(), color()])),
@@ -3459,13 +3511,13 @@ mod tests {
   #[test]
   fn a_combined_and_a_per_axis_timeline_on_one_bone_fail() {
     let timelines = vec![
-      Timeline::TranslateY {
+      SkeletonTimeline::TranslateY {
         bone: BoneId(1),
-        frames: vec![(0.0, 1.0, Curve::Linear)],
+        frames: vec![(0.0, 1.0, SkeletonCurve::Linear)],
       },
-      Timeline::Translate {
+      SkeletonTimeline::Translate {
         bone: BoneId(1),
-        frames: vec![(0.0, Vec2::ONE, Curve::Linear)],
+        frames: vec![(0.0, Vec2::ONE, SkeletonCurve::Linear)],
       },
     ];
     fails(
@@ -3477,7 +3529,7 @@ mod tests {
 
   #[test]
   fn two_draw_order_or_event_timelines_fail() {
-    let order = || Timeline::DrawOrder {
+    let order = || SkeletonTimeline::DrawOrder {
       frames: vec![(0.0, None)],
     };
     fails(
@@ -3507,13 +3559,13 @@ mod tests {
   }
 
   /// A deform timeline of `attachment` in slot `slot`, keyed linearly
-  fn deform(slot: u8, attachment: &str, keys: &[(f32, &[f32])]) -> Timeline {
-    Timeline::Deform {
+  fn deform(slot: u8, attachment: &str, keys: &[(f32, &[f32])]) -> SkeletonTimeline {
+    SkeletonTimeline::Deform {
       slot: SlotId(slot),
       attachment: Arc::from(attachment),
       frames: keys
         .iter()
-        .map(|(time, offsets)| (*time, offsets.to_vec(), Curve::Linear))
+        .map(|(time, offsets)| (*time, offsets.to_vec(), SkeletonCurve::Linear))
         .collect(),
     }
   }
@@ -3534,13 +3586,13 @@ mod tests {
       flag(1, "flag"),
       flag(1, "pennant"),
       flag(0, "flag"),
-      Timeline::Attachment {
+      SkeletonTimeline::Attachment {
         slot: SlotId(1),
         frames: vec![(0.0, Some(Arc::from("flag")))],
       },
-      Timeline::Color {
+      SkeletonTimeline::Color {
         slot: SlotId(1),
-        frames: vec![(0.0, crate::core::ui::Color::WHITE, Curve::Linear)],
+        frames: vec![(0.0, crate::core::ui::Color::WHITE, SkeletonCurve::Linear)],
       },
     ];
     let data = flagged().animation(wave(beside)).build();
@@ -3591,7 +3643,7 @@ mod tests {
   #[test]
   fn a_deform_timeline_is_checked_as_every_timeline_is() {
     let key: &[f32] = &[1.0, 2.0];
-    let failing = |timeline: Timeline, reason: &str| {
+    let failing = |timeline: SkeletonTimeline, reason: &str| {
       fails(
         flagged().animation(wave(vec![timeline])),
         WAVE_DEFORM,
@@ -3619,8 +3671,8 @@ mod tests {
     }
     // And its curves are good
     let mut curved = deform(1, "flag", &[(0.0, key), (1.0, key)]);
-    if let Timeline::Deform { frames, .. } = &mut curved {
-      frames[0].2 = Curve::Bezier {
+    if let SkeletonTimeline::Deform { frames, .. } = &mut curved {
+      frames[0].2 = SkeletonCurve::Bezier {
         cx1: 0.25,
         cy1: 0.0,
         cx2: 1.5,
@@ -3736,9 +3788,12 @@ mod tests {
 
   #[test]
   fn a_non_finite_key_value_fails() {
-    let timeline = Timeline::Rotate {
+    let timeline = SkeletonTimeline::Rotate {
       bone: BoneId(1),
-      frames: vec![(0.0, 0.0, Curve::Linear), (0.5, f32::NAN, Curve::Linear)],
+      frames: vec![
+        (0.0, 0.0, SkeletonCurve::Linear),
+        (0.5, f32::NAN, SkeletonCurve::Linear),
+      ],
     };
     fails(
       arm().animation(wave(vec![timeline])),
@@ -3759,8 +3814,8 @@ mod tests {
   #[test]
   fn a_non_finite_curve_control_fails() {
     let mut animation = rotate(&[0.0, 1.0]);
-    if let Timeline::Rotate { frames, .. } = &mut animation.timelines[0] {
-      frames[0].2 = Curve::Bezier {
+    if let SkeletonTimeline::Rotate { frames, .. } = &mut animation.timelines[0] {
+      frames[0].2 = SkeletonCurve::Bezier {
         cx1: 0.25,
         cy1: f32::NAN,
         cx2: 0.75,
@@ -3772,13 +3827,13 @@ mod tests {
 
   #[test]
   fn a_non_finite_event_override_fails() {
-    let timeline = Timeline::Event {
+    let timeline = SkeletonTimeline::Event {
       frames: vec![(
         0.0,
         0,
-        EventValues {
+        SkeletonEventValues {
           volume: Some(f32::NAN),
-          ..EventValues::default()
+          ..SkeletonEventValues::default()
         },
       )],
     };
@@ -3791,7 +3846,7 @@ mod tests {
 
   #[test]
   fn a_non_finite_event_default_fails() {
-    let mut event = EventData::new("splash");
+    let mut event = SkeletonEventData::new("splash");
     event.float = f32::NEG_INFINITY;
     fails(rig().event(event), r#"event "splash""#, "float is -inf");
   }

@@ -2,7 +2,7 @@
 name: ryo-ecs-internals
 description: Working on Ryo2D's ECS (bevy_ecs presented as ryo2d::ecs) - kernel re-exports, components, propagation, interpolation, pooling and engine systems.
 metadata:
-  version: 2.4.0
+  version: 2.5.0
 ---
 
 # Ryo2D ECS Internals
@@ -142,7 +142,7 @@ pub fn update_knockback(
 
 - Fixed-step systems integrate with `time.fixed.timestep()`; per-frame systems that must run through pause use `time.real.delta()`.
 - Register in `register_juice_systems` (`systems/mod.rs`), `register_physics_systems` (`physics/sync.rs`), `register_gameplay_systems` (`gameplay/mod.rs`, `FixedSet::Movement`) or `register_engine_systems` (`engine/mod.rs`), with `.in_set(..)` and `.chain()`/`.before()`/`.after()`. Every schedule runs on the single-threaded executor, but declare real access so a parallel executor stays possible.
-- Errors: return `Result<(), SystemError>`; the installed `FallbackErrorHandler` panics in debug and logs in release.
+- Errors: return `Result<(), BevyError>`; the installed `FallbackErrorHandler` panics in debug and logs in release.
 - Profile with `profile_scope!("name")` inside the system.
 
 Test a system through a real `Schedule` with `systems::test_util`:

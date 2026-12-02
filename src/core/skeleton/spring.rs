@@ -7,7 +7,7 @@ use glam::{Mat2, Vec2};
 
 use super::apply::shortest;
 use super::component::invertible;
-use super::constraint::{SpringSetup, SpringValues};
+use super::constraint::{SpringConstraintSetup, SpringConstraintValues};
 use super::pose::BonePose;
 
 /// The most sub-steps a spring takes in one step. Past what they keep
@@ -61,8 +61,8 @@ pub(crate) fn advance(
   point: &mut SpringPoint,
   moved: Vec2,
   h: f32,
-  setup: &SpringSetup,
-  values: &SpringValues,
+  setup: &SpringConstraintSetup,
+  values: &SpringConstraintValues,
 ) {
   if !(h > 0.0 && h.is_finite()) {
     return;
@@ -112,7 +112,7 @@ pub(crate) fn sprung(
   origin: Vec2,
   tip: Vec2,
   offsets: [SpringPoint; 2],
-  setup: &SpringSetup,
+  setup: &SpringConstraintSetup,
   mix: f32,
 ) -> Sprung {
   let [from, to] = offsets.map(|point| point.offset * mix);
@@ -209,8 +209,8 @@ mod tests {
     }
   }
 
-  fn still() -> SpringValues {
-    SpringValues {
+  fn still() -> SpringConstraintValues {
+    SpringConstraintValues {
       mix: 1.0,
       wind: 0.0,
       gravity: 0.0,
@@ -220,13 +220,13 @@ mod tests {
   #[test]
   fn each_step_of_the_spring_model_matches_the_hand_worked_numbers() {
     // h = 0.01 at strength 100: 0.1 of a reach, one sub-step
-    let setup = SpringSetup {
+    let setup = SpringConstraintSetup {
       rotate: 1.0,
       inertia: 0.5,
       strength: 100.0,
       damping: 0.0,
       limit: 500.0,
-      ..SpringSetup::default()
+      ..SpringConstraintSetup::default()
     };
     // The limit: 10 moved in 0.01 is clamped to 500 × 0.01 = 5; inertia
     // leaves half of it behind, -2.5; the pull back gives a speed of
@@ -242,7 +242,7 @@ mod tests {
     close2(point.speed, Vec2::new(0.0, 2.0));
     // Inertia 0 leaves nothing behind
     let mut point = SpringPoint::default();
-    let lightless = SpringSetup {
+    let lightless = SpringConstraintSetup {
       inertia: 0.0,
       ..setup
     };
@@ -250,7 +250,7 @@ mod tests {
     assert_eq!(point, SpringPoint::default());
     // Damping 10 takes the speed down by e^(-0.1)
     let mut point = SpringPoint::default();
-    let damped = SpringSetup {
+    let damped = SpringConstraintSetup {
       damping: 10.0,
       ..setup
     };
@@ -259,7 +259,7 @@ mod tests {
     close2(point.offset, Vec2::new(-2.477_379, 0.0));
     // Wind along the world's x and gravity along its y, down positive
     let mut point = SpringPoint::default();
-    let blown = SpringValues {
+    let blown = SpringConstraintValues {
       mix: 1.0,
       wind: 3.0,
       gravity: 4.0,
@@ -273,7 +273,7 @@ mod tests {
     assert_eq!(sub_steps(0.01, 100.0), (1, 100.0));
     assert_eq!(sub_steps(1.0 / 60.0, 1e6).0, 34);
     assert_eq!(sub_steps(1.0 / 240.0, 1e6).0, 9);
-    let stiff = SpringSetup {
+    let stiff = SpringConstraintSetup {
       strength: 10_000.0,
       ..setup
     };
@@ -290,12 +290,12 @@ mod tests {
     // 5 down from the animated tip at (10, 0). The place follows the
     // origin by x 1 and y 0.5, to (1, 1), and the sprung bone runs from
     // there to (10, 5), that is (9, 4)
-    let amounts = SpringSetup {
+    let amounts = SpringConstraintSetup {
       x: 1.0,
       y: 0.5,
       rotate: 0.5,
       scale_x: 0.5,
-      ..SpringSetup::default()
+      ..SpringConstraintSetup::default()
     };
     let offsets = [
       SpringPoint {
@@ -315,8 +315,8 @@ mod tests {
     // √97 / 10 = 0.9849, so 1 + (0.9849 - 1) × 0.5
     close(change.stretch, 0.992_442_9);
     // Each amount alone
-    let only = |set: fn(&mut SpringSetup)| {
-      let mut setup = SpringSetup::default();
+    let only = |set: fn(&mut SpringConstraintSetup)| {
+      let mut setup = SpringConstraintSetup::default();
       set(&mut setup);
       sprung(Vec2::ZERO, Vec2::new(10.0, 0.0), offsets, &setup, 0.5)
     };
@@ -368,9 +368,9 @@ mod tests {
 
   #[test]
   fn what_is_not_finite_changes_nothing_and_comes_out_at_rest() {
-    let setup = SpringSetup {
+    let setup = SpringConstraintSetup {
       rotate: 1.0,
-      ..SpringSetup::default()
+      ..SpringConstraintSetup::default()
     };
     // Movement that is not finite counts as none
     let start = SpringPoint {
@@ -396,7 +396,7 @@ mod tests {
       offset: Vec2::new(3e38, 0.0),
       speed: Vec2::ZERO,
     };
-    let stiff = SpringSetup {
+    let stiff = SpringConstraintSetup {
       strength: 1e6,
       ..setup
     };
@@ -406,12 +406,12 @@ mod tests {
 
   #[test]
   fn a_bone_of_no_animated_length_neither_turns_nor_stretches() {
-    let every = SpringSetup {
+    let every = SpringConstraintSetup {
       x: 1.0,
       y: 1.0,
       rotate: 1.0,
       scale_x: 1.0,
-      ..SpringSetup::default()
+      ..SpringConstraintSetup::default()
     };
     let offsets = [
       SpringPoint {
@@ -433,7 +433,12 @@ mod tests {
 
   /// Steps a point kicked by `kick` in its first step for `seconds` at
   /// `hz`, the largest offset seen, and where it ends
-  fn kicked(setup: &SpringSetup, hz: f32, seconds: f32, kick: Vec2) -> (f32, SpringPoint) {
+  fn kicked(
+    setup: &SpringConstraintSetup,
+    hz: f32,
+    seconds: f32,
+    kick: Vec2,
+  ) -> (f32, SpringPoint) {
     let mut point = SpringPoint::default();
     let h = 1.0 / hz;
     let mut most: f32 = 0.0;
@@ -455,10 +460,10 @@ mod tests {
     // behind, swings out hardly past it (the sub-steps' own rounding, a few
     // hundredths at most), and is gone within 4 seconds. At 10 and 20 Hz
     // the sub-steps saturate, and it is still stable
-    let stiff = SpringSetup {
+    let stiff = SpringConstraintSetup {
       rotate: 1.0,
       strength: 1e6,
-      ..SpringSetup::default()
+      ..SpringConstraintSetup::default()
     };
     for hz in [10.0, 20.0, 60.0, 240.0] {
       let (most, end) = kicked(&stiff, hz, 4.0, Vec2::new(10.0, 0.0));
@@ -467,7 +472,7 @@ mod tests {
     }
     // Strength 10^30 takes the most sub-steps and no more: bounded, in
     // bounded time, and never a NaN
-    let absurd = SpringSetup {
+    let absurd = SpringConstraintSetup {
       strength: 1e30,
       ..stiff
     };
@@ -490,11 +495,11 @@ mod tests {
 
   #[test]
   fn the_same_steps_give_the_same_spring() {
-    let setup = SpringSetup {
+    let setup = SpringConstraintSetup {
       rotate: 1.0,
-      ..SpringSetup::default()
+      ..SpringConstraintSetup::default()
     };
-    let gusty = SpringValues {
+    let gusty = SpringConstraintValues {
       mix: 1.0,
       wind: 40.0,
       gravity: 98.0,

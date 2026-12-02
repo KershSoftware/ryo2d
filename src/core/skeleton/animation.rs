@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use super::constraint::{ConstraintId, SpringValues, TransformMix};
-use super::curve::Curve;
+use super::constraint::{SkeletonConstraintId, SpringConstraintValues, TransformConstraintMix};
+use super::curve::SkeletonCurve;
 use super::data::{BoneId, SlotId};
 use super::ik::IkValues;
 use crate::core::ecs::Vec2;
@@ -16,12 +16,12 @@ pub(super) const EMPTY_NAME: &str = "<empty>";
 
 /// A key of a value timeline: its time in seconds, its value, and the curve
 /// that eases from it to the next key
-pub type Frame<T> = (f32, T, Curve);
+pub type SkeletonFrame<T> = (f32, T, SkeletonCurve);
 
 /// An event key's values. Each one left `None` takes the event's default
-/// ([`EventData`](super::EventData), and its audio's)
+/// ([`SkeletonEventData`](super::SkeletonEventData), and its audio's)
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct EventValues {
+pub struct SkeletonEventValues {
   pub int: Option<i32>,
   pub float: Option<f32>,
   pub string: Option<Arc<str>>,
@@ -31,56 +31,56 @@ pub struct EventValues {
 
 /// One keyed property of an animation. Keys are in time order
 #[derive(Debug, Clone, PartialEq)]
-pub enum Timeline {
+pub enum SkeletonTimeline {
   /// A bone's rotation, in radians, relative to its setup rotation
   Rotate {
     bone: BoneId,
-    frames: Vec<Frame<f32>>,
+    frames: Vec<SkeletonFrame<f32>>,
   },
   /// A bone's translation, relative to its setup position
   Translate {
     bone: BoneId,
-    frames: Vec<Frame<Vec2>>,
+    frames: Vec<SkeletonFrame<Vec2>>,
   },
   /// A bone's scale, as a factor of its setup scale
   Scale {
     bone: BoneId,
-    frames: Vec<Frame<Vec2>>,
+    frames: Vec<SkeletonFrame<Vec2>>,
   },
   /// A bone's shear, in radians, relative to its setup shear
   Shear {
     bone: BoneId,
-    frames: Vec<Frame<Vec2>>,
+    frames: Vec<SkeletonFrame<Vec2>>,
   },
   /// A bone's x translation alone, relative to its setup x
   TranslateX {
     bone: BoneId,
-    frames: Vec<Frame<f32>>,
+    frames: Vec<SkeletonFrame<f32>>,
   },
   /// A bone's y translation alone, relative to its setup y
   TranslateY {
     bone: BoneId,
-    frames: Vec<Frame<f32>>,
+    frames: Vec<SkeletonFrame<f32>>,
   },
   /// A bone's x scale alone, as a factor of its setup x scale
   ScaleX {
     bone: BoneId,
-    frames: Vec<Frame<f32>>,
+    frames: Vec<SkeletonFrame<f32>>,
   },
   /// A bone's y scale alone, as a factor of its setup y scale
   ScaleY {
     bone: BoneId,
-    frames: Vec<Frame<f32>>,
+    frames: Vec<SkeletonFrame<f32>>,
   },
   /// A bone's x shear alone, in radians, relative to its setup x shear
   ShearX {
     bone: BoneId,
-    frames: Vec<Frame<f32>>,
+    frames: Vec<SkeletonFrame<f32>>,
   },
   /// A bone's y shear alone, in radians, relative to its setup y shear
   ShearY {
     bone: BoneId,
-    frames: Vec<Frame<f32>>,
+    frames: Vec<SkeletonFrame<f32>>,
   },
   /// A slot's attachment by name (`None` hides it); keys are stepped
   Attachment {
@@ -90,7 +90,7 @@ pub enum Timeline {
   /// A slot's colour
   Color {
     slot: SlotId,
-    frames: Vec<Frame<Color>>,
+    frames: Vec<SkeletonFrame<Color>>,
   },
   /// The shape of the mesh a slot shows under the name `attachment`: each
   /// key holds an offset from the setup shape, an x and a y, for each
@@ -111,7 +111,7 @@ pub enum Timeline {
   Deform {
     slot: SlotId,
     attachment: Arc<str>,
-    frames: Vec<Frame<Vec<f32>>>,
+    frames: Vec<SkeletonFrame<Vec<f32>>>,
   },
   /// An IK constraint's values. `mix` and `softness` ease to the next key
   /// by the key's curve; `bend`, `compress` and `stretch` are
@@ -119,21 +119,21 @@ pub enum Timeline {
   /// could not have, and its `mix` is 0 to 1 and its `softness` not
   /// negative, or the data does not build
   Ik {
-    constraint: ConstraintId,
-    frames: Vec<Frame<IkValues>>,
+    constraint: SkeletonConstraintId,
+    frames: Vec<SkeletonFrame<IkValues>>,
   },
   /// A transform constraint's six mixes, each easing to the next key by the
   /// key's curve. A mix may be below 0 or above 1
   TransformMix {
-    constraint: ConstraintId,
-    frames: Vec<Frame<TransformMix>>,
+    constraint: SkeletonConstraintId,
+    frames: Vec<SkeletonFrame<TransformConstraintMix>>,
   },
   /// A spring constraint's `mix`, `wind` and `gravity`, each easing to the
   /// next key by the key's curve. The `mix` is 0 to 1 and `wind` and
   /// `gravity` finite, or the data does not build
   Spring {
-    constraint: ConstraintId,
-    frames: Vec<Frame<SpringValues>>,
+    constraint: SkeletonConstraintId,
+    frames: Vec<SkeletonFrame<SpringConstraintValues>>,
   },
   /// The draw order: every slot once, back to front, or `None` for the
   /// setup order; keys are stepped
@@ -144,7 +144,7 @@ pub enum Timeline {
   /// [`SkeletonData::events`](super::SkeletonData::events), with the
   /// values the key overrides. Several keys may share a time
   Event {
-    frames: Vec<(f32, usize, EventValues)>,
+    frames: Vec<(f32, usize, SkeletonEventValues)>,
   },
 }
 
@@ -157,18 +157,18 @@ pub(super) enum Target<'a> {
   /// keys, so two of one slot for different names key different things
   Attachment(SlotId, &'a str),
   /// A constraint: its timeline keys all its values as one property
-  Constraint(ConstraintId),
+  Constraint(SkeletonConstraintId),
   Skeleton,
 }
 
 /// How many floats each key of a deform timeline holds that is not empty
 /// (every such key is one length in built data); 0 when all are empty
-pub(super) fn deform_width(frames: &[Frame<Vec<f32>>]) -> usize {
+pub(super) fn deform_width(frames: &[SkeletonFrame<Vec<f32>>]) -> usize {
   let lengths = frames.iter().map(|frame| frame.1.len());
   lengths.into_iter().find(|&length| length > 0).unwrap_or(0)
 }
 
-impl Timeline {
+impl SkeletonTimeline {
   /// The kind's name, for messages
   pub fn kind(&self) -> &'static str {
     match self {
@@ -268,7 +268,7 @@ impl Timeline {
 
   /// The keys' times, in order
   pub(super) fn times(&self) -> Vec<f32> {
-    fn of<T>(frames: &[(f32, T, Curve)]) -> Vec<f32> {
+    fn of<T>(frames: &[(f32, T, SkeletonCurve)]) -> Vec<f32> {
       frames.iter().map(|frame| frame.0).collect()
     }
     match self {
@@ -296,8 +296,8 @@ impl Timeline {
 
 /// A named animation: its length in seconds and its timelines
 #[derive(Debug, Clone, PartialEq)]
-pub struct Animation {
+pub struct SkeletonClip {
   pub name: Arc<str>,
   pub duration: f32,
-  pub timelines: Vec<Timeline>,
+  pub timelines: Vec<SkeletonTimeline>,
 }

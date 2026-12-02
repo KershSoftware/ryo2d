@@ -8,7 +8,8 @@ use glam::{Affine2, Vec2};
 
 use super::component::{SetOverride, apply_override, invertible};
 use super::constraint::{
-  Constraint, IkConstraint, SpringConstraint, SpringValues, TransformConstraint, TransformMix,
+  IkConstraint, SkeletonConstraint, SpringConstraint, SpringConstraintValues, TransformConstraint,
+  TransformConstraintMix,
 };
 use super::data::{BoneData, BoneId, BoneSet, SkeletonData};
 use super::ik::{IkValues, KNEE_SWING, Knee, chain, one_bone, two_bones_following};
@@ -44,15 +45,15 @@ impl ConstraintBones {
   /// After an IK or spring constraint its bones and every bone below them
   /// are placed again. After each bone of a transform constraint, the bones below
   /// that bone are, and in a local mode that bone too
-  pub(super) fn of(bones: &[BoneData], constraints: &[Constraint]) -> Self {
+  pub(super) fn of(bones: &[BoneData], constraints: &[SkeletonConstraint]) -> Self {
     let id = |bone: usize| u8::try_from(bone).ok().map(BoneId);
     let mut lists = Self::default();
     let mut changed = BoneSet::default();
     for constraint in constraints {
       let (ik, local) = match constraint {
         // A spring writes its bone's own values, as IK does
-        Constraint::Ik(_) | Constraint::Spring(_) => (true, true),
-        Constraint::Transform(transform) => (false, transform.setup.local),
+        SkeletonConstraint::Ik(_) | SkeletonConstraint::Spring(_) => (true, true),
+        SkeletonConstraint::Transform(transform) => (false, transform.setup.local),
       };
       let mut own = BoneSet::default();
       for bone in constraint.bones() {
@@ -183,7 +184,7 @@ impl Constrained {
       .constraints()
       .iter()
       .filter_map(|constraint| match constraint {
-        Constraint::Ik(ik) if ik.bones.len() > 2 => Some(ik.bones.len()),
+        SkeletonConstraint::Ik(ik) if ik.bones.len() > 2 => Some(ik.bones.len()),
         _ => None,
       });
     let (chain, joints) = match chains.max() {
@@ -197,7 +198,7 @@ impl Constrained {
     let springs = data
       .constraints()
       .iter()
-      .filter(|constraint| matches!(constraint, Constraint::Spring(_)))
+      .filter(|constraint| matches!(constraint, SkeletonConstraint::Spring(_)))
       .count();
     Self {
       animated: changed.iter().filter_map(setup).collect(),
@@ -336,7 +337,7 @@ pub(crate) fn constrain(
   let mut springs = 0;
   for (at, constraint) in data.constraints().iter().enumerate() {
     match (constraint, pose.constraints.get(at).copied()) {
-      (Constraint::Ik(ik), Some(ConstraintValues::Ik(values))) => {
+      (SkeletonConstraint::Ik(ik), Some(ConstraintValues::Ik(values))) => {
         // At a mix of 0, or one that is not a number, it is passed over as
         // under a flat parent: nothing changed, marked or placed again, so
         // its bones are left to the game's overrides
@@ -349,7 +350,7 @@ pub(crate) fn constrain(
         }
         place_listed(pose, data, root, lists.again(at), overrides, &state.changed);
       }
-      (Constraint::Transform(transform), Some(ConstraintValues::Transform(mix))) => {
+      (SkeletonConstraint::Transform(transform), Some(ConstraintValues::Transform(mix))) => {
         // Passed over at every mix 0 as an IK constraint is at a mix of 0
         if !applies(&mix) {
           continue;
@@ -368,7 +369,7 @@ pub(crate) fn constrain(
           );
         }
       }
-      (Constraint::Spring(spring), values) => {
+      (SkeletonConstraint::Spring(spring), values) => {
         let at_spring = springs;
         springs += 1;
         let (Some(ConstraintValues::Spring(values)), Some(motion)) =
@@ -399,7 +400,7 @@ fn lag_after_the_pass(pose: &Pose, data: &SkeletonData, state: &mut Constrained)
     .constraints()
     .iter()
     .filter_map(|constraint| match constraint {
-      Constraint::Spring(spring) => Some(spring.bone.index()),
+      SkeletonConstraint::Spring(spring) => Some(spring.bone.index()),
       _ => None,
     });
   for (bone, motion) in springs.zip(&mut state.springs) {
@@ -426,7 +427,7 @@ fn spring_step(
   data: &SkeletonData,
   root: Affine2,
   spring: &SpringConstraint,
-  values: SpringValues,
+  values: SpringConstraintValues,
   dt: Option<f32>,
   motion: &mut SpringState,
 ) -> Option<Vec2> {
@@ -481,7 +482,7 @@ fn spring_step(
 
 /// Whether a transform constraint at `mix` does anything: each mix a
 /// number, and one of them not 0
-fn applies(mix: &TransformMix) -> bool {
+fn applies(mix: &TransformConstraintMix) -> bool {
   let mixes = [
     mix.rotate,
     mix.x,
@@ -500,7 +501,7 @@ fn copy(
   pose: &mut Pose,
   transform: &TransformConstraint,
   bone: BoneId,
-  mix: &TransformMix,
+  mix: &TransformConstraintMix,
   state: &mut Constrained,
 ) {
   let (setup, target) = (&transform.setup, transform.target.index());
@@ -662,14 +663,15 @@ mod tests {
   use crate::core::asset::{Assets, Handle};
   use crate::core::ecs::World;
   use crate::core::skeleton::apply::shortest;
-  use crate::core::skeleton::component::{Fired, Flip, Space, Stand};
+  use crate::core::skeleton::component::{BoneSpace, Fired, Flip, Stand};
   use crate::core::skeleton::data::DataVersion;
   use crate::core::skeleton::ik::{CHAIN_NEAR, IkValues};
   use crate::core::skeleton::pose::ConstraintValues;
   use crate::core::skeleton::{
-    Animation, BoneOverride, BoneSetup, ConstraintId, Curve, IkSetup, Inherit, Skeleton,
-    SkeletonAnimation, SkeletonDataBuilder, SpringSetup, Timeline, TransformMix, TransformOffset,
-    TransformSetup,
+    BoneInherit, BoneOverride, BoneSetup, IkSetup, Skeleton, SkeletonAnimation, SkeletonClip,
+    SkeletonConstraintId, SkeletonCurve, SkeletonDataBuilder, SkeletonTimeline,
+    SpringConstraintSetup, TransformConstraintMix, TransformConstraintOffset,
+    TransformConstraintSetup,
   };
   use crate::testing::asset_world;
 
@@ -1029,7 +1031,12 @@ mod tests {
         .bone("finger", Some("hand"), at(5.0, 0.0))
         .bone("watch", Some("arm"), at(10.0, 3.0))
         .ik("reach", &["arm"], "goal", IkSetup::default())
-        .transform_constraint("carry", &["hand"], "staff", TransformSetup::default()),
+        .transform_constraint(
+          "carry",
+          &["hand"],
+          "staff",
+          TransformConstraintSetup::default(),
+        ),
     );
     let skeleton = rig.posed(Affine2::IDENTITY, |_| {});
     // The hand, the finger and the watch follow the arm in the same step
@@ -1062,9 +1069,9 @@ mod tests {
     // its bones in bone order, each with the bones below it; in a local
     // mode with itself first, and those bones are changed
     for local in [false, true] {
-      let setup = TransformSetup {
+      let setup = TransformConstraintSetup {
         local,
-        ..TransformSetup::default()
+        ..TransformConstraintSetup::default()
       };
       let data = SkeletonData::builder()
         .bone("root", None, BoneSetup::default())
@@ -1102,9 +1109,9 @@ mod tests {
       .spring(
         "sway",
         "arm",
-        crate::core::skeleton::SpringSetup {
+        crate::core::skeleton::SpringConstraintSetup {
           rotate: 1.0,
-          ..crate::core::skeleton::SpringSetup::default()
+          ..crate::core::skeleton::SpringConstraintSetup::default()
         },
       )
       .build()
@@ -1119,7 +1126,7 @@ mod tests {
   fn put_goal(skeleton: &mut Skeleton, at: Vec2) {
     let put = BoneOverride {
       translation: Some(at),
-      space: Space::World,
+      space: BoneSpace::World,
       ..BoneOverride::default()
     };
     skeleton.override_bone("goal", put);
@@ -1164,7 +1171,7 @@ mod tests {
     let root = Affine2::from_angle_translation(0.4, Vec2::new(100.0, 50.0));
     let held = BoneOverride {
       rotation: Some(0.25),
-      space: Space::World,
+      space: BoneSpace::World,
       ..BoneOverride::default()
     };
     let move_goal = |skeleton: &mut Skeleton, to: Vec2| {
@@ -1224,7 +1231,7 @@ mod tests {
     let root = Affine2::from_angle_translation(0.4, Vec2::new(100.0, 50.0));
     let held = BoneOverride {
       rotation: Some(0.25),
-      space: Space::World,
+      space: BoneSpace::World,
       ..BoneOverride::default()
     };
     let mut skeleton = rig.posed(root, |_| {});
@@ -1319,7 +1326,7 @@ mod tests {
     let skeleton = rig.posed(root, |skeleton| {
       let put = BoneOverride {
         translation: Some(point),
-        space: Space::World,
+        space: BoneSpace::World,
         ..BoneOverride::default()
       };
       skeleton.override_bone("hand", put);
@@ -1434,7 +1441,7 @@ mod tests {
   fn hold_the_eye(skeleton: &mut Skeleton) {
     let held = BoneOverride {
       rotation: Some(0.3),
-      space: Space::World,
+      space: BoneSpace::World,
       ..BoneOverride::default()
     };
     skeleton.override_bone("eye", held);
@@ -1674,20 +1681,20 @@ mod tests {
   /// turns and moves by half the limb's first bone's own values; and an
   /// animation "lift" that turns the limb's first bone by 0.2
   fn leaning() -> Rig {
-    let lift = Animation {
+    let lift = SkeletonClip {
       name: Arc::from("lift"),
       duration: 1.0,
-      timelines: vec![Timeline::Rotate {
+      timelines: vec![SkeletonTimeline::Rotate {
         bone: BoneId(1),
-        frames: vec![(0.0, 0.2, Curve::Linear)],
+        frames: vec![(0.0, 0.2, SkeletonCurve::Linear)],
       }],
     };
     let half = IkSetup {
       mix: 0.5,
       ..IkSetup::default()
     };
-    let pin = TransformSetup {
-      mix: TransformMix {
+    let pin = TransformConstraintSetup {
+      mix: TransformConstraintMix {
         rotate: 0.5,
         x: 0.5,
         y: 0.5,
@@ -1695,17 +1702,17 @@ mod tests {
         scale_y: 0.5,
         shear_y: 0.5,
       },
-      ..TransformSetup::default()
+      ..TransformConstraintSetup::default()
     };
-    let sew = TransformSetup {
-      mix: TransformMix {
+    let sew = TransformConstraintSetup {
+      mix: TransformConstraintMix {
         rotate: 0.5,
         x: 0.5,
-        ..TransformMix::default()
+        ..TransformConstraintMix::default()
       },
       local: true,
       relative: true,
-      ..TransformSetup::default()
+      ..TransformConstraintSetup::default()
     };
     built(
       limb_bones(long(0.0, 10.0), Vec2::new(70.0, 0.0))
@@ -1727,7 +1734,7 @@ mod tests {
     put_goal(skeleton, Vec2::new(130.0, 120.0));
     let aimed = |rotation: f32, mix: f32| BoneOverride {
       rotation: Some(rotation),
-      space: Space::World,
+      space: BoneSpace::World,
       mix,
       ..BoneOverride::default()
     };
@@ -1803,7 +1810,7 @@ mod tests {
 
   #[test]
   fn a_constraint_override_set_or_cleared_between_steps_is_taken_up_when_placed_again() {
-    use crate::core::skeleton::{ConstraintOverride, IkOverride};
+    use crate::core::skeleton::{IkConstraintOverride, SkeletonConstraintOverride};
     // The limb reaches its target at (0, 50) in a step. Turned off by an
     // override between steps, a placing again (the skeleton rides a
     // socket, or is flipped) frees it at once, to the bit as a step with
@@ -1820,9 +1827,9 @@ mod tests {
       (values.as_ptr() as usize, values.capacity())
     };
     let room = kept(&skeleton);
-    let off = ConstraintOverride::Ik(IkOverride {
+    let off = SkeletonConstraintOverride::Ik(IkConstraintOverride {
       mix: Some(0.0),
-      ..IkOverride::default()
+      ..IkConstraintOverride::default()
     });
     skeleton.override_constraint("reach", off);
     skeleton.place_again(rig.data(), Affine2::IDENTITY.into());
@@ -1847,12 +1854,12 @@ mod tests {
   fn a_skeleton_posed_in_the_frame_it_appears_has_its_constraints_applied() {
     // The limb lies straight, its target at its tip, (70, 0). An animation
     // keys the target to (0, 50) from its first moment
-    let beckon = Animation {
+    let beckon = SkeletonClip {
       name: Arc::from("beckon"),
       duration: 1.0,
-      timelines: vec![Timeline::Translate {
+      timelines: vec![SkeletonTimeline::Translate {
         bone: BoneId(4),
-        frames: vec![(0.0, Vec2::new(-70.0, 50.0), Curve::Linear)],
+        frames: vec![(0.0, Vec2::new(-70.0, 50.0), SkeletonCurve::Linear)],
       }],
     };
     let rig = built(
@@ -1898,18 +1905,18 @@ mod tests {
       stretch: true,
       ..IkSetup::default()
     };
-    let level = TransformSetup {
-      mix: TransformMix {
+    let level = TransformConstraintSetup {
+      mix: TransformConstraintMix {
         rotate: 0.5,
         x: -1.0,
-        ..TransformMix::default()
+        ..TransformConstraintMix::default()
       },
-      ..TransformSetup::default()
+      ..TransformConstraintSetup::default()
     };
     let rig = built(
       limb(BoneSetup::default(), Vec2::new(0.0, 50.0), soft)
         .transform_constraint("level", &["hand"], "hips", level)
-        .animation(Animation {
+        .animation(SkeletonClip {
           name: Arc::from("still"),
           duration: 1.0,
           timelines: Vec::new(),
@@ -1933,7 +1940,7 @@ mod tests {
       mix: 0.0,
       ..IkValues::of(&soft, 2)
     });
-    let all = ConstraintValues::Transform(TransformMix::ALL);
+    let all = ConstraintValues::Transform(TransformConstraintMix::ALL);
     skeleton.constrained.values = vec![off, all];
     skeleton.place_again(rig.data(), Affine2::IDENTITY.into());
     assert_eq!(skeleton.pose.constraints, [off, all]);
@@ -2016,15 +2023,15 @@ mod tests {
   }
 
   /// A copy at full mixes for place and rotation, in the mode `local` says
-  fn copy_at(local: bool, mix: TransformMix) -> TransformSetup {
-    TransformSetup {
+  fn copy_at(local: bool, mix: TransformConstraintMix) -> TransformConstraintSetup {
+    TransformConstraintSetup {
       mix,
       local,
-      ..TransformSetup::default()
+      ..TransformConstraintSetup::default()
     }
   }
 
-  const PLACE_AND_TURN: TransformMix = TransformMix {
+  const PLACE_AND_TURN: TransformConstraintMix = TransformConstraintMix {
     rotate: 1.0,
     x: 1.0,
     y: 1.0,
@@ -2087,7 +2094,7 @@ mod tests {
     let skeleton = copying(false, true).posed(Affine2::IDENTITY, |skeleton| {
       let held = BoneOverride {
         rotation: Some(0.2),
-        space: Space::World,
+        space: BoneSpace::World,
         ..BoneOverride::default()
       };
       skeleton.override_bone("hand", held);
@@ -2135,7 +2142,7 @@ mod tests {
       rotation: 0.5,
       ..at(30.0, 5.0)
     };
-    let follow = TransformMix {
+    let follow = TransformConstraintMix {
       rotate: 0.5,
       ..PLACE_AND_TURN
     };
@@ -2190,11 +2197,11 @@ mod tests {
       ..at(30.0, 5.0)
     };
     let modes = [
-      Inherit::Normal,
-      Inherit::OnlyTranslation,
-      Inherit::NoRotationOrReflection,
-      Inherit::NoScale,
-      Inherit::NoScaleOrReflection,
+      BoneInherit::Normal,
+      BoneInherit::OnlyTranslation,
+      BoneInherit::NoRotationOrReflection,
+      BoneInherit::NoScale,
+      BoneInherit::NoScaleOrReflection,
     ];
     for inherit in modes {
       let child = BoneSetup {
@@ -2211,7 +2218,7 @@ mod tests {
             "copy",
             &["child"],
             "post",
-            copy_at(false, TransformMix::ALL),
+            copy_at(false, TransformConstraintMix::ALL),
           ),
       );
       let skeleton = rig.posed(Affine2::IDENTITY, |_| {});
@@ -2239,18 +2246,18 @@ mod tests {
     // own rotation and x "copy" sets to the post's own; and, before or
     // after "copy", "point", which turns the post toward a target 10 below
     // the origin
-    let turn = Animation {
+    let turn = SkeletonClip {
       name: Arc::from("turn"),
       duration: 1.0,
-      timelines: vec![Timeline::Rotate {
+      timelines: vec![SkeletonTimeline::Rotate {
         bone: BoneId(0),
-        frames: vec![(0.0, 0.4, Curve::Linear)],
+        frames: vec![(0.0, 0.4, SkeletonCurve::Linear)],
       }],
     };
-    let copy = TransformMix {
+    let copy = TransformConstraintMix {
       rotate: 1.0,
       x: 1.0,
-      ..TransformMix::default()
+      ..TransformConstraintMix::default()
     };
     let rig = |point: Option<bool>| {
       let bones = SkeletonData::builder()
@@ -2315,9 +2322,9 @@ mod tests {
     // mark's 1.1; then "copy" sets a copier's own rotation to the post's
     // own. A world mode leaves the post's own values as they were, so the
     // copier takes 0.4, not the 1.1 the post is held at
-    let turn = TransformMix {
+    let turn = TransformConstraintMix {
       rotate: 1.0,
-      ..TransformMix::default()
+      ..TransformConstraintMix::default()
     };
     let rig = built(
       SkeletonData::builder()
@@ -2362,9 +2369,9 @@ mod tests {
         rotation: 0.5,
         ..BoneSetup::default()
       };
-      let copy = TransformMix {
+      let copy = TransformConstraintMix {
         rotate: 1.0,
-        ..TransformMix::default()
+        ..TransformConstraintMix::default()
       };
       let bones = SkeletonData::builder()
         .bone("eye", None, long(0.0, 10.0))
@@ -2396,9 +2403,9 @@ mod tests {
         .bone("arm", None, long(0.0, 20.0))
         .bone("goal", None, at(0.0, 30.0))
         .bone("level", None, at(40.0, 0.0));
-      let turn = TransformMix {
+      let turn = TransformConstraintMix {
         rotate: 1.0,
-        ..TransformMix::default()
+        ..TransformConstraintMix::default()
       };
       let reach =
         |bones: SkeletonDataBuilder| bones.ik("reach", &["arm"], "goal", IkSetup::default());
@@ -2429,9 +2436,9 @@ mod tests {
         rotation: 1.0,
         ..at(40.0, 0.0)
       };
-      let copy = TransformMix {
+      let copy = TransformConstraintMix {
         rotate,
-        ..TransformMix::default()
+        ..TransformConstraintMix::default()
       };
       built(
         SkeletonData::builder()
@@ -2457,8 +2464,8 @@ mod tests {
 
     // The mixes are those the pose holds: at a setup's rotate mix of 1,
     // the game's override of every mix 0 passes it over just the same
-    use crate::core::skeleton::{ConstraintOverride, TransformMixOverride};
-    let every = TransformMixOverride {
+    use crate::core::skeleton::{SkeletonConstraintOverride, TransformConstraintOverride};
+    let every = TransformConstraintOverride {
       rotate: Some(0.0),
       x: Some(0.0),
       y: Some(0.0),
@@ -2468,7 +2475,7 @@ mod tests {
     };
     let skeleton = rig(1.0).posed(Affine2::IDENTITY, |skeleton| {
       hold_the_eye(skeleton);
-      skeleton.override_constraint("copy", ConstraintOverride::Transform(every));
+      skeleton.override_constraint("copy", SkeletonConstraintOverride::Transform(every));
     });
     let off = shortest(heading(&skeleton, "eye") - 0.3);
     assert!(off.abs() < 0.001, "at 0 by override: off by {off}");
@@ -2489,17 +2496,17 @@ mod tests {
         rotation: -FRAC_PI_2 + lean,
         ..long(0.0, 20.0)
       };
-      let follow = TransformSetup {
-        mix: TransformMix {
+      let follow = TransformConstraintSetup {
+        mix: TransformConstraintMix {
           rotate: 0.6,
-          ..TransformMix::default()
+          ..TransformConstraintMix::default()
         },
-        offset: TransformOffset {
+        offset: TransformConstraintOffset {
           rotation: FRAC_PI_2,
-          ..TransformOffset::default()
+          ..TransformConstraintOffset::default()
         },
         local: true,
-        ..TransformSetup::default()
+        ..TransformConstraintSetup::default()
       };
       let rig = built(
         SkeletonData::builder()
@@ -2541,9 +2548,9 @@ mod tests {
   }
 
   /// One key of `constraint`'s IK values at time 0
-  fn ik_key(constraint: u8, mix: f32) -> Timeline {
-    Timeline::Ik {
-      constraint: ConstraintId(constraint),
+  fn ik_key(constraint: u8, mix: f32) -> SkeletonTimeline {
+    SkeletonTimeline::Ik {
+      constraint: SkeletonConstraintId(constraint),
       frames: vec![(
         0.0,
         IkValues::of(
@@ -2553,13 +2560,13 @@ mod tests {
           },
           2,
         ),
-        Curve::Linear,
+        SkeletonCurve::Linear,
       )],
     }
   }
 
-  fn clip(name: &str, timelines: Vec<Timeline>) -> Animation {
-    Animation {
+  fn clip(name: &str, timelines: Vec<SkeletonTimeline>) -> SkeletonClip {
+    SkeletonClip {
       name: Arc::from(name),
       duration: 1.0,
       timelines,
@@ -2627,13 +2634,13 @@ mod tests {
     // hand on the target, by the setups. An animation turns the limb's
     // first bone by 0.3; "off" also keys the IK mix and every one of pin's
     // mixes to 0. The game holds the limb's second bone at 1 in the world
-    let turn = Timeline::Rotate {
+    let turn = SkeletonTimeline::Rotate {
       bone: BoneId(1),
-      frames: vec![(0.0, 0.3, Curve::Linear)],
+      frames: vec![(0.0, 0.3, SkeletonCurve::Linear)],
     };
-    let pinned = TransformSetup {
-      mix: TransformMix::ALL,
-      ..TransformSetup::default()
+    let pinned = TransformConstraintSetup {
+      mix: TransformConstraintMix::ALL,
+      ..TransformConstraintSetup::default()
     };
     let goal = Vec2::new(0.0, 50.0);
     let rig = built(
@@ -2645,9 +2652,13 @@ mod tests {
           vec![
             turn.clone(),
             ik_key(0, 0.0),
-            Timeline::TransformMix {
-              constraint: ConstraintId(1),
-              frames: vec![(0.0, TransformMix::default(), Curve::Linear)],
+            SkeletonTimeline::TransformMix {
+              constraint: SkeletonConstraintId(1),
+              frames: vec![(
+                0.0,
+                TransformConstraintMix::default(),
+                SkeletonCurve::Linear,
+              )],
             },
           ],
         )),
@@ -2657,7 +2668,7 @@ mod tests {
     let hold = |skeleton: &mut Skeleton| {
       let aimed = BoneOverride {
         rotation: Some(1.0),
-        space: Space::World,
+        space: BoneSpace::World,
         ..BoneOverride::default()
       };
       skeleton.override_bone("lower", aimed);
@@ -2687,7 +2698,7 @@ mod tests {
 
   /// A tail 40 long hanging straight down from a root at the skeleton's
   /// origin, swayed by the spring "sway" set up as `setup`
-  fn tail(setup: SpringSetup) -> SkeletonDataBuilder {
+  fn tail(setup: SpringConstraintSetup) -> SkeletonDataBuilder {
     let down = BoneSetup {
       rotation: FRAC_PI_2,
       length: 40.0,
@@ -2700,10 +2711,10 @@ mod tests {
   }
 
   /// A spring that turns its bone, as the setup's defaults have it
-  fn swinging() -> SpringSetup {
-    SpringSetup {
+  fn swinging() -> SpringConstraintSetup {
+    SpringConstraintSetup {
       rotate: 1.0,
-      ..SpringSetup::default()
+      ..SpringConstraintSetup::default()
     }
   }
 
@@ -2883,18 +2894,20 @@ mod tests {
 
   #[test]
   fn a_keyed_gust_and_an_overridden_mix_reach_a_spring() {
-    use crate::core::skeleton::{ConstraintOverride, SpringOverride, SpringValues};
+    use crate::core::skeleton::{
+      SkeletonConstraintOverride, SpringConstraintOverride, SpringConstraintValues,
+    };
     // "gust" keys a wind of 600 to the right
-    let gust = Timeline::Spring {
-      constraint: ConstraintId(0),
+    let gust = SkeletonTimeline::Spring {
+      constraint: SkeletonConstraintId(0),
       frames: vec![(
         0.0,
-        SpringValues {
+        SpringConstraintValues {
           mix: 1.0,
           wind: 600.0,
           gravity: 0.0,
         },
-        Curve::Linear,
+        SkeletonCurve::Linear,
       )],
     };
     let rig = built(tail(swinging()).animation(clip("gust", vec![gust])));
@@ -2908,9 +2921,9 @@ mod tests {
     assert!(heading(&skeleton, "tail") < FRAC_PI_2 - 1e-3);
     // An overridden mix of 0 leaves the tail as animated in that step
     let mix = |mix: f32| {
-      ConstraintOverride::Spring(SpringOverride {
+      SkeletonConstraintOverride::Spring(SpringConstraintOverride {
         mix: Some(mix),
-        ..SpringOverride::default()
+        ..SpringConstraintOverride::default()
       })
     };
     skeleton.override_constraint("sway", mix(0.0));

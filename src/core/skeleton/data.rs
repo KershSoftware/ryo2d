@@ -4,12 +4,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::animation::Animation;
+use super::animation::SkeletonClip;
 use super::bounds::BoneReaches;
 use super::builder::SkeletonDataBuilder;
 use super::constrain::ConstraintBones;
-use super::constraint::{Constraint, ConstraintId};
-use super::skin::Skin;
+use super::constraint::{SkeletonConstraint, SkeletonConstraintId};
+use super::skin::SkeletonSkin;
 use crate::core::asset::{Asset, AssetId, Handle};
 use crate::core::graphics::Image;
 use crate::core::ui::Color;
@@ -59,7 +59,7 @@ impl SlotId {
 
 /// Which of its parent's transform a bone takes on (Spine's five modes)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum Inherit {
+pub enum BoneInherit {
   /// The parent's full transform: translation, rotation, scale, shear and
   /// reflection
   #[default]
@@ -93,7 +93,7 @@ pub struct BoneData {
   pub shear_x: f32,
   /// Radians
   pub shear_y: f32,
-  pub inherit: Inherit,
+  pub inherit: BoneInherit,
 }
 
 /// How a slot's attachment blends with what is drawn under it
@@ -123,7 +123,7 @@ pub struct SlotData {
 /// A named pixel rectangle of an image: one part of an atlas, or a whole
 /// image for one part
 #[derive(Debug, Clone, PartialEq)]
-pub struct Region {
+pub struct SkeletonRegion {
   pub name: Arc<str>,
   pub image: Handle<Image>,
   pub x: u32,
@@ -135,7 +135,7 @@ pub struct Region {
 /// An event a skeleton's animations can fire, with its default values. An
 /// event key can override them
 #[derive(Debug, Clone, PartialEq)]
-pub struct EventData {
+pub struct SkeletonEventData {
   pub name: Arc<str>,
   pub int: i32,
   pub float: f32,
@@ -143,10 +143,10 @@ pub struct EventData {
   /// A sound to play when the event fires: the engine plays it for a
   /// skeleton with a [`SkeletonSounds`](super::SkeletonSounds), and a game
   /// may play it itself from the `SkeletonEvent`
-  pub audio: Option<EventAudio>,
+  pub audio: Option<SkeletonEventAudio>,
 }
 
-impl EventData {
+impl SkeletonEventData {
   /// An event with zero values, an empty string and no audio
   pub fn new(name: impl Into<Arc<str>>) -> Self {
     Self {
@@ -162,7 +162,7 @@ impl EventData {
 /// The sound an event names: a path (a string, not a loaded asset), with its
 /// volume and stereo balance
 #[derive(Debug, Clone, PartialEq)]
-pub struct EventAudio {
+pub struct SkeletonEventAudio {
   pub path: Arc<str>,
   pub volume: f32,
   /// -1 (left) to 1 (right)
@@ -176,10 +176,10 @@ pub struct EventAudio {
 pub struct SkeletonData {
   pub(super) bones: Vec<BoneData>,
   pub(super) slots: Vec<SlotData>,
-  pub(super) regions: Vec<Region>,
-  pub(super) constraints: Vec<Constraint>,
-  pub(super) animations: Vec<Animation>,
-  pub(super) events: Vec<EventData>,
+  pub(super) regions: Vec<SkeletonRegion>,
+  pub(super) constraints: Vec<SkeletonConstraint>,
+  pub(super) animations: Vec<SkeletonClip>,
+  pub(super) events: Vec<SkeletonEventData>,
   /// The names and the skins, shared with every skeleton entity that uses
   /// this data
   pub(super) index: Arc<SkeletonIndex>,
@@ -197,10 +197,10 @@ pub struct SkeletonData {
 pub(crate) struct SkeletonIndex {
   pub(super) bone_names: HashMap<Arc<str>, BoneId>,
   pub(super) slot_names: HashMap<Arc<str>, SlotId>,
-  pub(super) constraint_names: HashMap<Arc<str>, ConstraintId>,
+  pub(super) constraint_names: HashMap<Arc<str>, SkeletonConstraintId>,
   pub(super) skin_names: HashMap<Arc<str>, usize>,
   /// The default skin is always first
-  pub(super) skins: Vec<Skin>,
+  pub(super) skins: Vec<SkeletonSkin>,
   /// Each slot's bone, by slot index
   pub(super) slot_bones: Vec<BoneId>,
   /// The bones each constraint moves, for a step's constraint pass
@@ -282,38 +282,38 @@ impl SkeletonData {
   }
 
   /// The image regions, which region attachments index
-  pub fn regions(&self) -> &[Region] {
+  pub fn regions(&self) -> &[SkeletonRegion] {
     &self.regions
   }
 
   /// Every skin, the default skin first
-  pub fn skins(&self) -> &[Skin] {
+  pub fn skins(&self) -> &[SkeletonSkin] {
     &self.index.skins
   }
 
   /// The skin named [`SkeletonData::DEFAULT_SKIN`], which every skeleton has
   /// (it may be empty)
-  pub fn default_skin(&self) -> &Skin {
+  pub fn default_skin(&self) -> &SkeletonSkin {
     &self.index.skins[0]
   }
 
   /// The skin called `name`
-  pub fn skin(&self, name: &str) -> Option<&Skin> {
+  pub fn skin(&self, name: &str) -> Option<&SkeletonSkin> {
     let index = &self.index;
     index.skin_names.get(name).map(|&skin| &index.skins[skin])
   }
 
   /// The constraints, in the order they apply
-  pub fn constraints(&self) -> &[Constraint] {
+  pub fn constraints(&self) -> &[SkeletonConstraint] {
     &self.constraints
   }
 
-  pub fn animations(&self) -> &[Animation] {
+  pub fn animations(&self) -> &[SkeletonClip] {
     &self.animations
   }
 
   /// The events the animations fire, which event keys index
-  pub fn events(&self) -> &[EventData] {
+  pub fn events(&self) -> &[SkeletonEventData] {
     &self.events
   }
 
@@ -328,12 +328,12 @@ impl SkeletonData {
   }
 
   /// The constraint called `name`
-  pub fn constraint(&self, name: &str) -> Option<ConstraintId> {
+  pub fn constraint(&self, name: &str) -> Option<SkeletonConstraintId> {
     self.index.constraint_names.get(name).copied()
   }
 
   /// The animation called `name`
-  pub fn animation(&self, name: &str) -> Option<&Animation> {
+  pub fn animation(&self, name: &str) -> Option<&SkeletonClip> {
     self
       .catalogue
       .index(name)

@@ -107,8 +107,8 @@ pub use collision::{
 };
 pub(crate) use draw::ParticleDrawer;
 pub use effect::{
-  Align, Burst, DrawOrder, EmitShape, Flipbook, FrameMode, NoiseForce, ParticleEffect, Space,
-  SubEmitter,
+  Burst, DrawOrder, EmitShape, Flipbook, FrameMode, NoiseForce, ParticleAlign, ParticleEffect,
+  Space, SubEmitter,
 };
 pub use emitter::{EmitterFinished, ParticleEmitter};
 pub(crate) use scope::register_scene_scope;

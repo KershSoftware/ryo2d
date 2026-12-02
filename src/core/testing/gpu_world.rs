@@ -1772,7 +1772,7 @@ fn two_cameras_share_one_atlas() {
 /// image, one of another, a second of that one that adds light, and a
 /// third of the first image
 fn banded_skeleton(world: &mut World) -> Handle<SkeletonData> {
-  use crate::core::skeleton::{Attachment, Region, RegionAttachment};
+  use crate::core::skeleton::{RegionAttachment, SkeletonAttachment, SkeletonRegion};
   use std::sync::Arc;
   let mut images = world.resource_mut::<Assets<Image>>();
   let first = images.add(Image::solid_rect(16, 8, 220, 30, 40, 255));
@@ -1786,7 +1786,7 @@ fn banded_skeleton(world: &mut World) -> Handle<SkeletonData> {
   ];
   let mut builder = SkeletonData::builder()
     .bone("root", None, BoneSetup::default())
-    .region(Region {
+    .region(SkeletonRegion {
       name: Arc::from("left"),
       image: first.clone(),
       x: 0,
@@ -1794,7 +1794,7 @@ fn banded_skeleton(world: &mut World) -> Handle<SkeletonData> {
       width: 8,
       height: 8,
     })
-    .region(Region {
+    .region(SkeletonRegion {
       name: Arc::from("right"),
       image: first,
       x: 8,
@@ -1802,7 +1802,7 @@ fn banded_skeleton(world: &mut World) -> Handle<SkeletonData> {
       width: 8,
       height: 8,
     })
-    .region(Region {
+    .region(SkeletonRegion {
       name: Arc::from("other"),
       image: second,
       x: 0,
@@ -1824,7 +1824,7 @@ fn banded_skeleton(world: &mut World) -> Handle<SkeletonData> {
       SkeletonData::DEFAULT_SKIN,
       name,
       name,
-      Attachment::Region(shown),
+      SkeletonAttachment::Region(shown),
     );
   }
   let data = builder.build().expect("a valid skeleton");
@@ -1835,12 +1835,14 @@ fn banded_skeleton(world: &mut World) -> Handle<SkeletonData> {
 /// image, a mesh of it, a third region of it, then a mesh and a region of
 /// another image. Each part is 8 px square, 10 px right of the one before
 fn meshed_skeleton(world: &mut World) -> Handle<SkeletonData> {
-  use crate::core::skeleton::{Attachment, MeshAttachment, MeshVertices, Region, RegionAttachment};
+  use crate::core::skeleton::{
+    MeshAttachment, MeshVertices, RegionAttachment, SkeletonAttachment, SkeletonRegion,
+  };
   use std::sync::Arc;
   let mut images = world.resource_mut::<Assets<Image>>();
   let first = images.add(Image::solid_rect(8, 8, 220, 30, 40, 255));
   let second = images.add(Image::solid_rect(8, 8, 40, 200, 60, 255));
-  let region = |name: &str, image: Handle<Image>| Region {
+  let region = |name: &str, image: Handle<Image>| SkeletonRegion {
     name: Arc::from(name),
     image,
     x: 0,
@@ -1869,14 +1871,14 @@ fn meshed_skeleton(world: &mut World) -> Handle<SkeletonData> {
     let shown = if mesh {
       let corners = [(-4.0, -4.0), (4.0, -4.0), (-4.0, 4.0), (4.0, 4.0)];
       let corners = corners.map(|(dx, dy)| Vec2::new(x + dx, dy)).to_vec();
-      Attachment::Mesh(MeshAttachment::new(
+      SkeletonAttachment::Mesh(MeshAttachment::new(
         region,
         MeshVertices::Unweighted(corners),
         vec![Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::ONE],
         vec![0, 1, 2, 1, 3, 2],
       ))
     } else {
-      Attachment::Region(RegionAttachment {
+      SkeletonAttachment::Region(RegionAttachment {
         x,
         ..RegionAttachment::new(region, 8.0, 8.0)
       })
@@ -2211,7 +2213,9 @@ fn a_skeleton_is_walked_for_the_cameras_on_its_layers_texture_cameras_too() {
 
 #[test]
 fn a_culled_skeleton_is_still_stepped() {
-  use crate::core::skeleton::{Attachment, Region, RegionAttachment, SpringSetup};
+  use crate::core::skeleton::{
+    RegionAttachment, SkeletonAttachment, SkeletonRegion, SpringConstraintSetup,
+  };
   use std::sync::Arc;
   let scene = Fixture { setup: |_| {} };
   let Some(mut engine) = engine(EngineBuilder::new().resolution(120, 90).start_scene(scene)) else {
@@ -2247,7 +2251,7 @@ fn a_culled_skeleton_is_still_stepped() {
       },
     )
     .slot("square", "root", shows)
-    .region(Region {
+    .region(SkeletonRegion {
       name: Arc::from("white"),
       image: white,
       x: 0,
@@ -2259,14 +2263,14 @@ fn a_culled_skeleton_is_still_stepped() {
       SkeletonData::DEFAULT_SKIN,
       "square",
       "square",
-      Attachment::Region(RegionAttachment::new(0, 16.0, 16.0)),
+      SkeletonAttachment::Region(RegionAttachment::new(0, 16.0, 16.0)),
     )
     .spring(
       "sway",
       "arm",
-      SpringSetup {
+      SpringConstraintSetup {
         rotate: 1.0,
-        ..SpringSetup::default()
+        ..SpringConstraintSetup::default()
       },
     )
     .event(SkeletonEventData::new("tick"))

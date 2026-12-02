@@ -225,34 +225,29 @@ pub mod prelude {
 
   // Particles
   pub use crate::core::particles::{
-    Align as ParticleAlign, AttractorType, Burst, CollisionConfig, CollisionResponse, ColorRange,
-    Curve, CurveKey, DEFAULT_PARTICLE_BUDGET, DrawOrder, EmitShape, EmitterFinished, Flipbook,
-    FrameMode, Gradient, GradientKey, MIN_BOUNCE_EVENT_SPEED, NoiseForce, ParticleAttractor,
+    AttractorType, Burst, CollisionConfig, CollisionResponse, ColorRange, Curve, CurveKey,
+    DEFAULT_PARTICLE_BUDGET, DrawOrder, EmitShape, EmitterFinished, Flipbook, FrameMode, Gradient,
+    GradientKey, MIN_BOUNCE_EVENT_SPEED, NoiseForce, ParticleAlign, ParticleAttractor,
     ParticleCollision, ParticleEffect, ParticleEmitter, Particles, ParticlesView, Space,
     SubEmitter, ValueRange,
   };
 
-  // Skeletons (the module's short, generic names are prefixed here, so they
-  // stay distinct from particles' Curve, the UI's Skin, sprites' Animation
-  // and any other part of the prelude)
+  // Skeletons (each name says it is the skeleton's, so it stays distinct from
+  // particles' Curve, the UI's Skin, sprites' Animation and any other part of
+  // the prelude)
   pub use crate::core::skeleton::{
-    Animation as SkeletonClip, Attachment as SkeletonAttachment, BoneData, BoneId, BoneOverride,
-    BoneSetup, BoneSocket, BoundingBoxAttachment, Constraint as SkeletonConstraint,
-    ConstraintId as SkeletonConstraintId, ConstraintOverride as SkeletonConstraintOverride,
-    Curve as SkeletonCurve, EventAudio as SkeletonEventAudio, EventData as SkeletonEventData,
-    EventValues as SkeletonEventValues, IkBend, IkConstraint, IkOverride as IkConstraintOverride,
-    IkSetup, IkValues, Influence as SkeletonInfluence, Inherit as BoneInherit, MeshAttachment,
-    MeshVertices, MixBlend as SkeletonMixBlend, PointAttachment, Region as SkeletonRegion,
-    RegionAttachment, Skeleton, SkeletonAnimation, SkeletonData, SkeletonDataBuilder,
-    SkeletonError, SkeletonEvent, SkeletonSounds, SkeletonTrackEvent, Skin as SkeletonSkin,
-    SlotBlend, SlotData, SlotId, SlotSetup, Space as BoneSpace, SpringConstraint,
-    SpringOverride as SpringConstraintOverride, SpringSetup as SpringConstraintSetup,
-    SpringValues as SpringConstraintValues, Timeline as SkeletonTimeline,
-    TrackEntry as SkeletonTrackEntry, TrackEntryId as SkeletonTrackEntryId,
-    TrackEventKind as SkeletonTrackEventKind, TransformConstraint,
-    TransformMix as TransformConstraintMix, TransformMixOverride as TransformConstraintOverride,
-    TransformOffset as TransformConstraintOffset, TransformSetup as TransformConstraintSetup,
-    WeightedVertices,
+    BoneData, BoneId, BoneInherit, BoneOverride, BoneSetup, BoneSocket, BoneSpace,
+    BoundingBoxAttachment, IkBend, IkConstraint, IkConstraintOverride, IkSetup, IkValues,
+    MeshAttachment, MeshVertices, PointAttachment, RegionAttachment, Skeleton, SkeletonAnimation,
+    SkeletonAttachment, SkeletonClip, SkeletonConstraint, SkeletonConstraintId,
+    SkeletonConstraintOverride, SkeletonCurve, SkeletonData, SkeletonDataBuilder, SkeletonError,
+    SkeletonEvent, SkeletonEventAudio, SkeletonEventData, SkeletonEventValues, SkeletonFrame,
+    SkeletonInfluence, SkeletonMixBlend, SkeletonRegion, SkeletonSkin, SkeletonSounds,
+    SkeletonTimeline, SkeletonTrackEntry, SkeletonTrackEntryId, SkeletonTrackEvent,
+    SkeletonTrackEventKind, SlotBlend, SlotData, SlotId, SlotSetup, SpringConstraint,
+    SpringConstraintOverride, SpringConstraintSetup, SpringConstraintValues, TransformConstraint,
+    TransformConstraintMix, TransformConstraintOffset, TransformConstraintOverride,
+    TransformConstraintSetup, WeightedVertices,
   };
 
   // Tilemaps
@@ -294,15 +289,13 @@ pub mod prelude {
 
   // UI
   pub use crate::core::render::UiResolution;
-  /// A widget's resolved look (the render pipeline's `Look` keeps its name)
-  pub use crate::core::ui::Look as UiLook;
   pub use crate::core::ui::{
     Align, Anchor, BindValue, Color, Edges, FocusRing, Justify, Length, ListResponse, LookPatch,
     Looks, Metrics, NodesView, Painter, Palette, Rect, Response, Sense, Sizes, Skin, TextLook,
     TextRole, TextRoles, Theme, ThemeError, ThemeFont, ThemeSound, ThemeSoundSource, TweenColor,
     TweenFloat, TweenRect, TweenVec2, UiArg, UiArgs, UiChecked, UiContext, UiDisabled, UiEvent,
     UiEventKind, UiFile, UiFileError, UiFileIssue, UiHidden, UiId, UiImage, UiIndex, UiInput,
-    UiInteraction, UiLabel, UiListBind, UiListRow, UiName, UiNode, UiNodeKind, UiOptions,
+    UiInteraction, UiLabel, UiListBind, UiListRow, UiLook, UiName, UiNode, UiNodeKind, UiOptions,
     UiReloaded, UiRoot, UiSlot, UiSounds, UiText, UiTextValue, UiTheme, UiTooltip, UiTween,
     UiTweenLoop, UiValue, Variant, WidgetKind, WidgetLooks, WidgetState,
   };

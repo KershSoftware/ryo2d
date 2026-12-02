@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use super::data::{EventAudio, SkeletonData};
-use super::state::{FiredEvent, FiredTrackEvent, TrackEntryId, TrackEventKind};
+use super::data::{SkeletonData, SkeletonEventAudio};
+use super::state::{FiredEvent, FiredTrackEvent, SkeletonTrackEntryId, SkeletonTrackEventKind};
 use crate::core::ecs::{Entity, Message};
 
 /// An event key that a skeleton's animation crossed in a fixed step. A
@@ -33,7 +33,7 @@ pub struct SkeletonEvent {
   /// gives them. The engine plays it for a skeleton with a
   /// [`SkeletonSounds`](super::SkeletonSounds); otherwise the game does, if
   /// it wants it
-  pub audio: Option<EventAudio>,
+  pub audio: Option<SkeletonEventAudio>,
   /// The key's time in its animation, in seconds
   pub time: f32,
 }
@@ -44,7 +44,7 @@ impl SkeletonEvent {
   pub(crate) fn new(entity: Entity, data: &SkeletonData, fired: FiredEvent) -> Option<Self> {
     let event = data.events().get(fired.event)?;
     let values = fired.values;
-    let audio = event.audio.as_ref().map(|audio| EventAudio {
+    let audio = event.audio.as_ref().map(|audio| SkeletonEventAudio {
       path: audio.path.clone(),
       volume: values.volume.unwrap_or(audio.volume),
       balance: values.balance.unwrap_or(audio.balance),
@@ -80,10 +80,10 @@ pub struct SkeletonTrackEvent {
   /// The entry's handle, as `set_animation` and `add_animation` gave it.
   /// It is unique within `entity`'s own animation state only, so compare
   /// `entity` as well: another skeleton's entry can have the same handle
-  pub entry: TrackEntryId,
+  pub entry: SkeletonTrackEntryId,
   /// The entry's animation's name
   pub animation: Arc<str>,
-  pub kind: TrackEventKind,
+  pub kind: SkeletonTrackEventKind,
 }
 
 impl SkeletonTrackEvent {

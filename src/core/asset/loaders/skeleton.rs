@@ -13,11 +13,12 @@ use crate::core::asset::{AssetError, AssetLoader, Assets, CheckContext, Handle, 
 use crate::core::ecs::Vec2;
 use crate::core::graphics::Image;
 use crate::core::skeleton::{
-  Animation, Attachment, BoneSetup, BoundingBoxAttachment, ConstraintId, Curve, EventAudio,
-  EventData, EventValues, Frame, IkBend, IkSetup, IkValues, Influence, Inherit, MeshAttachment,
-  MeshVertices, PointAttachment, Region, RegionAttachment, SkeletonData, SkeletonError, SlotBlend,
-  SlotId, SlotSetup, SpringSetup, SpringValues, Timeline, TransformMix, TransformOffset,
-  TransformSetup, WeightedVertices,
+  BoneInherit, BoneSetup, BoundingBoxAttachment, IkBend, IkSetup, IkValues, MeshAttachment,
+  MeshVertices, PointAttachment, RegionAttachment, SkeletonAttachment, SkeletonClip,
+  SkeletonConstraintId, SkeletonCurve, SkeletonData, SkeletonError, SkeletonEventAudio,
+  SkeletonEventData, SkeletonEventValues, SkeletonFrame, SkeletonInfluence, SkeletonRegion,
+  SkeletonTimeline, SlotBlend, SlotId, SlotSetup, SpringConstraintSetup, SpringConstraintValues,
+  TransformConstraintMix, TransformConstraintOffset, TransformConstraintSetup, WeightedVertices,
 };
 use crate::core::ui::Color;
 
@@ -356,12 +357,12 @@ enum CurveFile {
   Bezier(f32, f32, f32, f32),
 }
 
-impl From<CurveFile> for Curve {
+impl From<CurveFile> for SkeletonCurve {
   fn from(curve: CurveFile) -> Self {
     match curve {
-      CurveFile::Linear => Curve::Linear,
-      CurveFile::Stepped => Curve::Stepped,
-      CurveFile::Bezier(cx1, cy1, cx2, cy2) => Curve::Bezier { cx1, cy1, cx2, cy2 },
+      CurveFile::Linear => SkeletonCurve::Linear,
+      CurveFile::Stepped => SkeletonCurve::Stepped,
+      CurveFile::Bezier(cx1, cy1, cx2, cy2) => SkeletonCurve::Bezier { cx1, cy1, cx2, cy2 },
     }
   }
 }
@@ -530,7 +531,7 @@ enum ConstraintFile {
     #[serde(default)]
     relative: bool,
   },
-  /// Each setting left out is `SpringSetup::default()`'s
+  /// Each setting left out is `SpringConstraintSetup::default()`'s
   Spring {
     name: String,
     bone: String,
@@ -571,8 +572,8 @@ struct TransformMixFile {
 }
 
 impl TransformMixFile {
-  fn mix(&self) -> TransformMix {
-    TransformMix {
+  fn mix(&self) -> TransformConstraintMix {
+    TransformConstraintMix {
       rotate: self.rotate,
       x: self.x,
       y: self.y,
@@ -592,8 +593,8 @@ impl ConstraintFile {
 
   /// A spring's setup, each setting left out the default's; the default
   /// setup for another kind
-  fn spring_setup(&self) -> SpringSetup {
-    let base = SpringSetup::default();
+  fn spring_setup(&self) -> SpringConstraintSetup {
+    let base = SpringConstraintSetup::default();
     match self {
       Self::Spring {
         x,
@@ -608,7 +609,7 @@ impl ConstraintFile {
         limit,
         mix,
         ..
-      } => SpringSetup {
+      } => SpringConstraintSetup {
         x: x.unwrap_or(base.x),
         y: y.unwrap_or(base.y),
         rotate: rotate.unwrap_or(base.rotate),
@@ -948,7 +949,7 @@ struct SkeletonFile {
 }
 
 /// A key list as frames, its values converted
-fn frames<T, U>(keys: &[Key<T>], convert: impl Fn(&T) -> U) -> Vec<Frame<U>> {
+fn frames<T, U>(keys: &[Key<T>], convert: impl Fn(&T) -> U) -> Vec<SkeletonFrame<U>> {
   keys
     .iter()
     .map(|key| (key.time, convert(&key.value), key.curve.into()))
@@ -985,7 +986,7 @@ impl SkeletonFile {
         )
       })?;
       let (x, y, width, height) = region.rect;
-      builder = builder.region(Region {
+      builder = builder.region(SkeletonRegion {
         name: Arc::from(name.as_str()),
         image: image.clone(),
         x,
@@ -1008,11 +1009,11 @@ impl SkeletonFile {
           shear_x: bone.shear_x.to_radians(),
           shear_y: bone.shear_y.to_radians(),
           inherit: match bone.inherit {
-            InheritFile::Normal => Inherit::Normal,
-            InheritFile::OnlyTranslation => Inherit::OnlyTranslation,
-            InheritFile::NoRotationOrReflection => Inherit::NoRotationOrReflection,
-            InheritFile::NoScale => Inherit::NoScale,
-            InheritFile::NoScaleOrReflection => Inherit::NoScaleOrReflection,
+            InheritFile::Normal => BoneInherit::Normal,
+            InheritFile::OnlyTranslation => BoneInherit::OnlyTranslation,
+            InheritFile::NoRotationOrReflection => BoneInherit::NoRotationOrReflection,
+            InheritFile::NoScale => BoneInherit::NoScale,
+            InheritFile::NoScaleOrReflection => BoneInherit::NoScaleOrReflection,
           },
         },
       );
@@ -1072,9 +1073,9 @@ impl SkeletonFile {
           name.as_str(),
           &bones.iter().map(String::as_str).collect::<Vec<_>>(),
           target,
-          TransformSetup {
+          TransformConstraintSetup {
             mix: mix.mix(),
-            offset: TransformOffset {
+            offset: TransformConstraintOffset {
               rotation: offset.rotation.to_radians(),
               x: offset.x,
               y: offset.y,
@@ -1106,12 +1107,12 @@ impl SkeletonFile {
       }
     }
     for (name, event) in &self.events.0 {
-      builder = builder.event(EventData {
+      builder = builder.event(SkeletonEventData {
         name: Arc::from(name.as_str()),
         int: event.int,
         float: event.float,
         string: Arc::from(event.string.as_str()),
-        audio: event.audio.as_ref().map(|audio| EventAudio {
+        audio: event.audio.as_ref().map(|audio| SkeletonEventAudio {
           path: Arc::from(audio.path.as_str()),
           volume: audio.volume,
           balance: audio.balance,
@@ -1135,7 +1136,7 @@ impl SkeletonFile {
     builder: &crate::core::skeleton::SkeletonDataBuilder,
     item: &str,
     file: &AttachmentFile,
-  ) -> Result<Attachment, SkeletonError> {
+  ) -> Result<SkeletonAttachment, SkeletonError> {
     Ok(match file {
       AttachmentFile::Region {
         region,
@@ -1154,7 +1155,7 @@ impl SkeletonFile {
           .region_index(region)
           .ok_or_else(|| problem(item, format!("region {region:?} is not in `regions`")))?;
         let (_, _, w, h) = self.regions.0[index].1.rect;
-        Attachment::Region(RegionAttachment {
+        SkeletonAttachment::Region(RegionAttachment {
           region: index,
           x: *x,
           y: *y,
@@ -1189,14 +1190,14 @@ impl SkeletonFile {
                 let bone = builder
                   .bone_id(bone)
                   .ok_or_else(|| problem(item, format!("bone {bone:?} is not in `bones`")))?;
-                influences.push(Influence::new(bone, *x, *y, *weight));
+                influences.push(SkeletonInfluence::new(bone, *x, *y, *weight));
               }
               weighted.push(influences);
             }
             MeshVertices::Weighted(WeightedVertices::new(weighted))
           }
         };
-        Attachment::Mesh(MeshAttachment {
+        SkeletonAttachment::Mesh(MeshAttachment {
           region: index,
           uvs: uvs.clone(),
           triangles: triangles.clone(),
@@ -1205,14 +1206,16 @@ impl SkeletonFile {
           color: color.0,
         })
       }
-      AttachmentFile::Point { x, y, rotation } => Attachment::Point(PointAttachment {
+      AttachmentFile::Point { x, y, rotation } => SkeletonAttachment::Point(PointAttachment {
         x: *x,
         y: *y,
         rotation: rotation.to_radians(),
       }),
-      AttachmentFile::BoundingBox { vertices } => Attachment::BoundingBox(BoundingBoxAttachment {
-        vertices: vertices.clone(),
-      }),
+      AttachmentFile::BoundingBox { vertices } => {
+        SkeletonAttachment::BoundingBox(BoundingBoxAttachment {
+          vertices: vertices.clone(),
+        })
+      }
     })
   }
 
@@ -1224,7 +1227,7 @@ impl SkeletonFile {
     builder: &crate::core::skeleton::SkeletonDataBuilder,
     name: &str,
     file: &AnimationFile,
-  ) -> Result<Animation, SkeletonError> {
+  ) -> Result<SkeletonClip, SkeletonError> {
     let item = format!("animation {name:?}");
     let mut timelines = Vec::new();
     for (bone_name, t) in &file.bones.0 {
@@ -1234,44 +1237,56 @@ impl SkeletonFile {
           format!("bones: {bone_name:?} is not a bone (or is past the 255th)"),
         )
       })?;
-      let mut push = |timeline: Option<Timeline>| timelines.extend(timeline);
-      push(t.rotate.as_ref().map(|keys| Timeline::Rotate {
+      let mut push = |timeline: Option<SkeletonTimeline>| timelines.extend(timeline);
+      push(t.rotate.as_ref().map(|keys| SkeletonTimeline::Rotate {
         bone,
         frames: frames(keys, radians),
       }));
-      push(t.translate.as_ref().map(|keys| Timeline::Translate {
+      push(
+        t.translate
+          .as_ref()
+          .map(|keys| SkeletonTimeline::Translate {
+            bone,
+            frames: frames(keys, vec_same),
+          }),
+      );
+      push(t.scale.as_ref().map(|keys| SkeletonTimeline::Scale {
         bone,
         frames: frames(keys, vec_same),
       }));
-      push(t.scale.as_ref().map(|keys| Timeline::Scale {
-        bone,
-        frames: frames(keys, vec_same),
-      }));
-      push(t.shear.as_ref().map(|keys| Timeline::Shear {
+      push(t.shear.as_ref().map(|keys| SkeletonTimeline::Shear {
         bone,
         frames: frames(keys, vec_radians),
       }));
-      push(t.translate_x.as_ref().map(|keys| Timeline::TranslateX {
+      push(
+        t.translate_x
+          .as_ref()
+          .map(|keys| SkeletonTimeline::TranslateX {
+            bone,
+            frames: frames(keys, same),
+          }),
+      );
+      push(
+        t.translate_y
+          .as_ref()
+          .map(|keys| SkeletonTimeline::TranslateY {
+            bone,
+            frames: frames(keys, same),
+          }),
+      );
+      push(t.scale_x.as_ref().map(|keys| SkeletonTimeline::ScaleX {
         bone,
         frames: frames(keys, same),
       }));
-      push(t.translate_y.as_ref().map(|keys| Timeline::TranslateY {
+      push(t.scale_y.as_ref().map(|keys| SkeletonTimeline::ScaleY {
         bone,
         frames: frames(keys, same),
       }));
-      push(t.scale_x.as_ref().map(|keys| Timeline::ScaleX {
-        bone,
-        frames: frames(keys, same),
-      }));
-      push(t.scale_y.as_ref().map(|keys| Timeline::ScaleY {
-        bone,
-        frames: frames(keys, same),
-      }));
-      push(t.shear_x.as_ref().map(|keys| Timeline::ShearX {
+      push(t.shear_x.as_ref().map(|keys| SkeletonTimeline::ShearX {
         bone,
         frames: frames(keys, radians),
       }));
-      push(t.shear_y.as_ref().map(|keys| Timeline::ShearY {
+      push(t.shear_y.as_ref().map(|keys| SkeletonTimeline::ShearY {
         bone,
         frames: frames(keys, radians),
       }));
@@ -1284,7 +1299,7 @@ impl SkeletonFile {
         )
       })?;
       if let Some(keys) = &t.attachment {
-        timelines.push(Timeline::Attachment {
+        timelines.push(SkeletonTimeline::Attachment {
           slot,
           frames: keys
             .iter()
@@ -1293,13 +1308,13 @@ impl SkeletonFile {
         });
       }
       if let Some(keys) = &t.color {
-        timelines.push(Timeline::Color {
+        timelines.push(SkeletonTimeline::Color {
           slot,
           frames: frames(keys, |color| color.0),
         });
       }
       for (attachment, keys) in &t.deform.0 {
-        timelines.push(Timeline::Deform {
+        timelines.push(SkeletonTimeline::Deform {
           slot,
           attachment: Arc::from(attachment.as_str()),
           frames: frames(keys, Vec::clone),
@@ -1318,7 +1333,7 @@ impl SkeletonFile {
       let Some((constraint, setup)) = below.and_then(|(index, setup)| {
         u8::try_from(index)
           .ok()
-          .map(|index| (ConstraintId(index), setup))
+          .map(|index| (SkeletonConstraintId(index), setup))
       }) else {
         return Err(problem(
           &item,
@@ -1350,7 +1365,7 @@ impl SkeletonFile {
             IkValues::of(&IkSetup::default(), 1)
           }
         };
-        timelines.push(Timeline::Ik {
+        timelines.push(SkeletonTimeline::Ik {
           constraint,
           frames: frames(keys, |key| IkValues {
             mix: key.mix.unwrap_or(setup.mix),
@@ -1365,11 +1380,13 @@ impl SkeletonFile {
       if let Some(keys) = &t.transform {
         let setup = match setup {
           ConstraintFile::Transform { mix, .. } => mix.mix(),
-          ConstraintFile::Ik { .. } | ConstraintFile::Spring { .. } => TransformMix::default(),
+          ConstraintFile::Ik { .. } | ConstraintFile::Spring { .. } => {
+            TransformConstraintMix::default()
+          }
         };
-        timelines.push(Timeline::TransformMix {
+        timelines.push(SkeletonTimeline::TransformMix {
           constraint,
-          frames: frames(keys, |key| TransformMix {
+          frames: frames(keys, |key| TransformConstraintMix {
             rotate: key.rotate.unwrap_or(setup.rotate),
             x: key.x.unwrap_or(setup.x),
             y: key.y.unwrap_or(setup.y),
@@ -1381,10 +1398,10 @@ impl SkeletonFile {
       }
       if let Some(keys) = &t.spring {
         // Keys for another kind fail as validation refuses them
-        let setup = SpringValues::of(&setup.spring_setup());
-        timelines.push(Timeline::Spring {
+        let setup = SpringConstraintValues::of(&setup.spring_setup());
+        timelines.push(SkeletonTimeline::Spring {
           constraint,
-          frames: frames(keys, |key| SpringValues {
+          frames: frames(keys, |key| SpringConstraintValues {
             mix: key.mix.unwrap_or(setup.mix),
             wind: key.wind.unwrap_or(setup.wind),
             gravity: key.gravity.unwrap_or(setup.gravity),
@@ -1414,7 +1431,7 @@ impl SkeletonFile {
         };
         frames.push((*time, order));
       }
-      timelines.push(Timeline::DrawOrder { frames });
+      timelines.push(SkeletonTimeline::DrawOrder { frames });
     }
     if let Some(keys) = &file.events {
       let mut frames = Vec::with_capacity(keys.len());
@@ -1432,7 +1449,7 @@ impl SkeletonFile {
         frames.push((
           key.time,
           event,
-          EventValues {
+          SkeletonEventValues {
             int: values.int,
             float: values.float,
             string: values.string.as_deref().map(Arc::from),
@@ -1441,9 +1458,9 @@ impl SkeletonFile {
           },
         ));
       }
-      timelines.push(Timeline::Event { frames });
+      timelines.push(SkeletonTimeline::Event { frames });
     }
-    Ok(Animation {
+    Ok(SkeletonClip {
       name: Arc::from(name),
       duration: file.duration,
       timelines,
@@ -1462,11 +1479,12 @@ mod tests {
   use crate::core::ecs::{Affine2, Vec2};
   use crate::core::graphics::Image;
   use crate::core::skeleton::{
-    Animation, Attachment, BoneId, BoneSetup, BoundingBoxAttachment, ConstraintId, Curve,
-    EventAudio, EventData, EventValues, IkBend, IkSetup, IkValues, Influence, Inherit,
-    MeshAttachment, MeshVertices, PointAttachment, Region, RegionAttachment, SkeletonData,
-    SlotBlend, SlotId, SlotSetup, SpringSetup, SpringValues, Timeline, TransformMix,
-    TransformOffset, TransformSetup, WeightedVertices,
+    BoneId, BoneInherit, BoneSetup, BoundingBoxAttachment, IkBend, IkSetup, IkValues,
+    MeshAttachment, MeshVertices, PointAttachment, RegionAttachment, SkeletonAttachment,
+    SkeletonClip, SkeletonConstraintId, SkeletonCurve, SkeletonData, SkeletonEventAudio,
+    SkeletonEventData, SkeletonEventValues, SkeletonInfluence, SkeletonRegion, SkeletonTimeline,
+    SlotBlend, SlotId, SlotSetup, SpringConstraintSetup, SpringConstraintValues,
+    TransformConstraintMix, TransformConstraintOffset, TransformConstraintSetup, WeightedVertices,
   };
   use crate::core::ui::Color;
 
@@ -1572,7 +1590,7 @@ mod tests {
     // The attachment sizes itself from its region
     let slot = data.slot("torso").expect("a torso slot");
     match data.default_skin().attachment(slot, "torso") {
-      Some(Attachment::Region(region)) => {
+      Some(SkeletonAttachment::Region(region)) => {
         assert_eq!((region.region, region.y), (1, -20.0));
         assert_eq!((region.width, region.height), (48.0, 80.0));
       }
@@ -1587,12 +1605,12 @@ mod tests {
     let idle = data.animation("idle").expect("idle");
     assert_eq!(idle.duration, 1.0);
     match &idle.timelines[0] {
-      Timeline::Rotate { bone, frames } => {
+      SkeletonTimeline::Rotate { bone, frames } => {
         assert_eq!(*bone, BoneId(2));
-        assert_eq!(frames[0].2, Curve::Linear);
+        assert_eq!(frames[0].2, SkeletonCurve::Linear);
         assert_eq!(
           frames[1].2,
-          Curve::Bezier {
+          SkeletonCurve::Bezier {
             cx1: 0.25,
             cy1: 0.0,
             cx2: 0.75,
@@ -1656,27 +1674,31 @@ mod tests {
     assert_eq!(bone.shear_y, -std::f32::consts::FRAC_PI_6);
     let slot = SlotId(0);
     match data.default_skin().attachment(slot, "a") {
-      Some(Attachment::Region(region)) => assert_eq!(region.rotation, std::f32::consts::PI),
+      Some(SkeletonAttachment::Region(region)) => assert_eq!(region.rotation, std::f32::consts::PI),
       other => panic!("{other:?}"),
     }
     match data.default_skin().attachment(slot, "p") {
-      Some(Attachment::Point(point)) => assert_eq!(point.rotation, std::f32::consts::FRAC_PI_2),
+      Some(SkeletonAttachment::Point(point)) => {
+        assert_eq!(point.rotation, std::f32::consts::FRAC_PI_2)
+      }
       other => panic!("{other:?}"),
     }
     let timelines = &data.animation("a").expect("a").timelines;
     match &timelines[0] {
-      Timeline::Rotate { frames, .. } => assert_eq!(frames[0].1, std::f32::consts::PI),
+      SkeletonTimeline::Rotate { frames, .. } => assert_eq!(frames[0].1, std::f32::consts::PI),
       other => panic!("{other:?}"),
     }
     match &timelines[1] {
-      Timeline::Shear { frames, .. } => assert_eq!(
+      SkeletonTimeline::Shear { frames, .. } => assert_eq!(
         frames[0].1,
         Vec2::new(std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2)
       ),
       other => panic!("{other:?}"),
     }
     match &timelines[2] {
-      Timeline::ShearX { frames, .. } => assert_eq!(frames[0].1, std::f32::consts::FRAC_PI_6),
+      SkeletonTimeline::ShearX { frames, .. } => {
+        assert_eq!(frames[0].1, std::f32::consts::FRAC_PI_6)
+      }
       other => panic!("{other:?}"),
     }
   }
@@ -1804,8 +1826,8 @@ mod tests {
     Color::rgb(r, g, b)
   }
 
-  fn animation(name: &str, duration: f32, timelines: Vec<Timeline>) -> Animation {
-    Animation {
+  fn animation(name: &str, duration: f32, timelines: Vec<SkeletonTimeline>) -> SkeletonClip {
+    SkeletonClip {
       name: Arc::from(name),
       duration,
       timelines,
@@ -1830,14 +1852,15 @@ mod tests {
     parts: crate::core::asset::Handle<Image>,
     extra: crate::core::asset::Handle<Image>,
   ) -> SkeletonData {
-    let region = |name: &str, image: &crate::core::asset::Handle<Image>, x, y, w, h| Region {
-      name: Arc::from(name),
-      image: image.clone(),
-      x,
-      y,
-      width: w,
-      height: h,
-    };
+    let region =
+      |name: &str, image: &crate::core::asset::Handle<Image>, x, y, w, h| SkeletonRegion {
+        name: Arc::from(name),
+        image: image.clone(),
+        x,
+        y,
+        width: w,
+        height: h,
+      };
     let origin = || BoneSetup::default();
     let builder = SkeletonData::builder()
       .region(region("head", &parts, 0, 0, 64, 64))
@@ -1856,14 +1879,14 @@ mod tests {
           scale_y: 0.5,
           shear_x: deg(45.0),
           shear_y: deg(-30.0),
-          inherit: Inherit::NoScale,
+          inherit: BoneInherit::NoScale,
         },
       )
       .bone(
         "head",
         Some("torso"),
         BoneSetup {
-          inherit: Inherit::OnlyTranslation,
+          inherit: BoneInherit::OnlyTranslation,
           ..origin()
         },
       )
@@ -1871,7 +1894,7 @@ mod tests {
         "arm",
         Some("torso"),
         BoneSetup {
-          inherit: Inherit::NoRotationOrReflection,
+          inherit: BoneInherit::NoRotationOrReflection,
           ..origin()
         },
       )
@@ -1879,7 +1902,7 @@ mod tests {
         "leg",
         Some("root"),
         BoneSetup {
-          inherit: Inherit::NoScaleOrReflection,
+          inherit: BoneInherit::NoScaleOrReflection,
           ..origin()
         },
       )
@@ -1973,8 +1996,8 @@ mod tests {
         "copy",
         &["head", "arm"],
         "aim",
-        TransformSetup {
-          mix: TransformMix {
+        TransformConstraintSetup {
+          mix: TransformConstraintMix {
             rotate: 0.5,
             x: 0.25,
             y: -0.5,
@@ -1982,7 +2005,7 @@ mod tests {
             scale_y: 2.0,
             shear_y: 0.1,
           },
-          offset: TransformOffset {
+          offset: TransformConstraintOffset {
             rotation: deg(45.0),
             x: 1.0,
             y: 2.0,
@@ -1997,7 +2020,7 @@ mod tests {
       .spring(
         "hair",
         "hair_1",
-        SpringSetup {
+        SpringConstraintSetup {
           x: 0.25,
           y: 0.5,
           rotate: 1.0,
@@ -2014,16 +2037,16 @@ mod tests {
       .spring(
         "tip",
         "hair_2",
-        SpringSetup {
+        SpringConstraintSetup {
           rotate: 0.5,
-          ..SpringSetup::default()
+          ..SpringConstraintSetup::default()
         },
       )
       .attachment(
         "default",
         "torso",
         "torso",
-        Attachment::Region(RegionAttachment {
+        SkeletonAttachment::Region(RegionAttachment {
           y: -20.0,
           ..RegionAttachment::new(1, 48.0, 80.0)
         }),
@@ -2032,7 +2055,7 @@ mod tests {
         "default",
         "head",
         "head",
-        Attachment::Region(RegionAttachment {
+        SkeletonAttachment::Region(RegionAttachment {
           region: 0,
           x: 1.0,
           y: -24.0,
@@ -2050,7 +2073,7 @@ mod tests {
         "default",
         "gear",
         "muzzle",
-        Attachment::Point(PointAttachment {
+        SkeletonAttachment::Point(PointAttachment {
           x: 3.0,
           y: 4.0,
           rotation: deg(90.0),
@@ -2060,7 +2083,7 @@ mod tests {
         "default",
         "gear",
         "hit",
-        Attachment::BoundingBox(BoundingBoxAttachment {
+        SkeletonAttachment::BoundingBox(BoundingBoxAttachment {
           vertices: vec![
             Vec2::new(0.0, 0.0),
             Vec2::new(10.0, 0.0),
@@ -2072,19 +2095,19 @@ mod tests {
         "default",
         "gear",
         "cape",
-        Attachment::Mesh(MeshAttachment {
+        SkeletonAttachment::Mesh(MeshAttachment {
           hull: 4,
           color: Color::new(128, 128, 128, 128),
           ..MeshAttachment::new(
             1,
             MeshVertices::Weighted(WeightedVertices::new([
-              vec![Influence::new(BoneId(1), -20.0, 0.0, 1.0)],
-              vec![Influence::new(BoneId(1), 20.0, 0.0, 1.0)],
+              vec![SkeletonInfluence::new(BoneId(1), -20.0, 0.0, 1.0)],
+              vec![SkeletonInfluence::new(BoneId(1), 20.0, 0.0, 1.0)],
               vec![
-                Influence::new(BoneId(3), 20.0, 0.0, 0.75),
-                Influence::new(BoneId(1), 20.0, 60.0, 0.25),
+                SkeletonInfluence::new(BoneId(3), 20.0, 0.0, 0.75),
+                SkeletonInfluence::new(BoneId(1), 20.0, 60.0, 0.25),
               ],
-              vec![Influence::new(BoneId(3), -20.0, 0.0, 1.0)],
+              vec![SkeletonInfluence::new(BoneId(3), -20.0, 0.0, 1.0)],
             ])),
             unit_square(),
             vec![0, 1, 2, 0, 2, 3],
@@ -2095,7 +2118,7 @@ mod tests {
         "default",
         "glow",
         "flag",
-        Attachment::Mesh(MeshAttachment::new(
+        SkeletonAttachment::Mesh(MeshAttachment::new(
           0,
           MeshVertices::Unweighted(vec![
             Vec2::new(0.0, 0.0),
@@ -2111,20 +2134,20 @@ mod tests {
         "red",
         "gear",
         "gear",
-        Attachment::Region(RegionAttachment::new(2, 16.0, 16.0)),
+        SkeletonAttachment::Region(RegionAttachment::new(2, 16.0, 16.0)),
       )
-      .event(EventData {
+      .event(SkeletonEventData {
         int: 1,
         float: 2.5,
         string: Arc::from("left"),
-        audio: Some(EventAudio {
+        audio: Some(SkeletonEventAudio {
           path: Arc::from("audio/step.ogg"),
           volume: 0.8,
           balance: -0.5,
         }),
-        ..EventData::new("step")
+        ..SkeletonEventData::new("step")
       })
-      .event(EventData::new("hit"));
+      .event(SkeletonEventData::new("hit"));
     let bone = |name: &str| builder.bone_id(name).expect("a bone");
     let (torso, head) = (bone("torso"), bone("head"));
     let head_slot = builder.slot_id("head").expect("a slot");
@@ -2137,8 +2160,8 @@ mod tests {
       builder.event_index("step").expect("event"),
       builder.event_index("hit").expect("event"),
     );
-    let linear = Curve::Linear;
-    let copy_mix = TransformMix {
+    let linear = SkeletonCurve::Linear;
+    let copy_mix = TransformConstraintMix {
       rotate: 0.5,
       x: 0.25,
       y: -0.5,
@@ -2158,15 +2181,15 @@ mod tests {
       "walk",
       1.0,
       vec![
-        Timeline::Rotate {
+        SkeletonTimeline::Rotate {
           bone: torso,
           frames: vec![
             (0.0, 0.0, linear),
-            (0.5, deg(90.0), Curve::Stepped),
+            (0.5, deg(90.0), SkeletonCurve::Stepped),
             (
               1.0,
               0.0,
-              Curve::Bezier {
+              SkeletonCurve::Bezier {
                 cx1: 0.25,
                 cy1: 0.1,
                 cx2: 0.75,
@@ -2175,63 +2198,63 @@ mod tests {
             ),
           ],
         },
-        Timeline::Translate {
+        SkeletonTimeline::Translate {
           bone: torso,
           frames: vec![
             (0.0, Vec2::new(0.0, 0.0), linear),
             (1.0, Vec2::new(4.0, -2.0), linear),
           ],
         },
-        Timeline::Scale {
+        SkeletonTimeline::Scale {
           bone: torso,
           frames: vec![
             (0.0, Vec2::new(1.0, 1.0), linear),
-            (1.0, Vec2::new(1.5, 1.5), Curve::Stepped),
+            (1.0, Vec2::new(1.5, 1.5), SkeletonCurve::Stepped),
           ],
         },
-        Timeline::Shear {
+        SkeletonTimeline::Shear {
           bone: torso,
           frames: vec![
             (0.0, Vec2::new(0.0, 0.0), linear),
             (1.0, Vec2::new(deg(90.0), deg(-90.0)), linear),
           ],
         },
-        Timeline::TranslateX {
+        SkeletonTimeline::TranslateX {
           bone: head,
           frames: vec![(0.0, 0.0, linear), (1.0, 3.0, linear)],
         },
-        Timeline::TranslateY {
+        SkeletonTimeline::TranslateY {
           bone: head,
           frames: vec![(0.0, 0.0, linear), (1.0, -3.0, linear)],
         },
-        Timeline::ScaleX {
+        SkeletonTimeline::ScaleX {
           bone: head,
           frames: vec![(0.0, 1.0, linear), (1.0, 2.0, linear)],
         },
-        Timeline::ScaleY {
+        SkeletonTimeline::ScaleY {
           bone: head,
           frames: vec![(0.0, 1.0, linear), (1.0, 0.5, linear)],
         },
-        Timeline::ShearX {
+        SkeletonTimeline::ShearX {
           bone: head,
           frames: vec![(0.0, 0.0, linear), (1.0, deg(180.0), linear)],
         },
-        Timeline::ShearY {
+        SkeletonTimeline::ShearY {
           bone: head,
           frames: vec![(0.0, 0.0, linear), (1.0, deg(-180.0), linear)],
         },
-        Timeline::Attachment {
+        SkeletonTimeline::Attachment {
           slot: head_slot,
           frames: vec![(0.0, Some(Arc::from("head"))), (0.5, None)],
         },
-        Timeline::Color {
+        SkeletonTimeline::Color {
           slot: head_slot,
           frames: vec![
             (0.0, rgb(255, 255, 255), linear),
-            (1.0, Color::new(255, 0, 0, 0), Curve::Stepped),
+            (1.0, Color::new(255, 0, 0, 0), SkeletonCurve::Stepped),
           ],
         },
-        Timeline::Deform {
+        SkeletonTimeline::Deform {
           slot: glow_slot,
           attachment: Arc::from("flag"),
           frames: vec![
@@ -2239,7 +2262,7 @@ mod tests {
             (
               0.5,
               vec![0.0, -6.0, 0.0, -6.0, 0.0, 6.0, 0.0, 6.0],
-              Curve::Bezier {
+              SkeletonCurve::Bezier {
                 cx1: 0.25,
                 cy1: 0.0,
                 cx2: 0.75,
@@ -2252,28 +2275,28 @@ mod tests {
         // The keys' left-out values are the setups': "copy" mixes rotate
         // 0.5, x 0.25, y -0.5, scale 1 and 2, shear 0.1; "limb" a mix of
         // 0.75, softness 2.5, bent the negative way, stretching
-        Timeline::TransformMix {
-          constraint: ConstraintId(1),
+        SkeletonTimeline::TransformMix {
+          constraint: SkeletonConstraintId(1),
           frames: vec![
             (
               0.25,
-              TransformMix {
+              TransformConstraintMix {
                 rotate: -1.0,
                 shear_y: 3.0,
                 ..copy_mix
               },
-              Curve::Bezier {
+              SkeletonCurve::Bezier {
                 cx1: 0.25,
                 cy1: 0.0,
                 cx2: 0.75,
                 cy2: 1.0,
               },
             ),
-            (1.0, TransformMix { x: 2.0, ..copy_mix }, linear),
+            (1.0, TransformConstraintMix { x: 2.0, ..copy_mix }, linear),
           ],
         },
-        Timeline::Ik {
-          constraint: ConstraintId(0),
+        SkeletonTimeline::Ik {
+          constraint: SkeletonConstraintId(0),
           frames: vec![
             (0.0, IkValues { mix: 0.5, ..limb }, linear),
             (
@@ -2284,7 +2307,7 @@ mod tests {
                 stretch: false,
                 ..limb
               },
-              Curve::Stepped,
+              SkeletonCurve::Stepped,
             ),
             (
               1.0,
@@ -2299,12 +2322,12 @@ mod tests {
         },
         // "hair" keys leave out values of its setup: mix 0.8, wind -4,
         // gravity 9.5
-        Timeline::Spring {
-          constraint: ConstraintId(2),
+        SkeletonTimeline::Spring {
+          constraint: SkeletonConstraintId(2),
           frames: vec![
             (
               0.0,
-              SpringValues {
+              SpringConstraintValues {
                 mix: 0.8,
                 wind: 10.0,
                 gravity: 9.5,
@@ -2313,12 +2336,12 @@ mod tests {
             ),
             (
               0.5,
-              SpringValues {
+              SpringConstraintValues {
                 mix: 0.5,
                 wind: -4.0,
                 gravity: -2.0,
               },
-              Curve::Bezier {
+              SkeletonCurve::Bezier {
                 cx1: 0.25,
                 cy1: 0.0,
                 cx2: 0.75,
@@ -2327,7 +2350,7 @@ mod tests {
             ),
             (
               1.0,
-              SpringValues {
+              SpringConstraintValues {
                 mix: 1.0,
                 wind: 0.0,
                 gravity: 0.0,
@@ -2336,17 +2359,17 @@ mod tests {
             ),
           ],
         },
-        Timeline::DrawOrder {
+        SkeletonTimeline::DrawOrder {
           frames: vec![(0.25, Some(slot_ids)), (0.75, None)],
         },
-        Timeline::Event {
+        SkeletonTimeline::Event {
           frames: vec![
-            (0.5, step, EventValues::default()),
-            (0.5, hit, EventValues::default()),
+            (0.5, step, SkeletonEventValues::default()),
+            (0.5, hit, SkeletonEventValues::default()),
             (
               0.75,
               step,
-              EventValues {
+              SkeletonEventValues {
                 int: Some(9),
                 float: Some(0.5),
                 string: Some(Arc::from("right")),
@@ -2499,14 +2522,14 @@ mod tests {
         "level",
         &["pelvis"],
         "torso",
-        TransformSetup {
-          mix: TransformMix {
+        TransformConstraintSetup {
+          mix: TransformConstraintMix {
             rotate: 0.6,
-            ..TransformMix::default()
+            ..TransformConstraintMix::default()
           },
-          offset: TransformOffset {
+          offset: TransformConstraintOffset {
             rotation: deg(90.0),
-            ..TransformOffset::default()
+            ..TransformConstraintOffset::default()
           },
           local: true,
           relative: false,
@@ -2523,7 +2546,9 @@ mod tests {
   fn the_bend_setting_loads_keys_and_overrides() {
     use glam::Affine2;
 
-    use crate::core::skeleton::{Constraint, ConstraintOverride, IkOverride, Skeleton};
+    use crate::core::skeleton::{
+      IkConstraintOverride, Skeleton, SkeletonConstraint, SkeletonConstraintOverride,
+    };
     // Two bones bent the negative way, a chain and one bone leaving it out;
     // keys that leave it out and keys that set it
     let mut world = registry_over(files(
@@ -2568,7 +2593,7 @@ mod tests {
         .and_then(|id| data.constraints().get(id.index()))
     };
     let bend = |name: &str| match found(name) {
-      Some(Constraint::Ik(ik)) => ik.setup.bend,
+      Some(SkeletonConstraint::Ik(ik)) => ik.setup.bend,
       other => panic!("{name}: {other:?}"),
     };
     assert_eq!(bend("leg"), Some(IkBend::Negative));
@@ -2582,7 +2607,9 @@ mod tests {
       .timelines
       .iter()
       .filter_map(|timeline| match timeline {
-        Timeline::Ik { frames, .. } => Some(frames.iter().map(|frame| frame.1.bend).collect()),
+        SkeletonTimeline::Ik { frames, .. } => {
+          Some(frames.iter().map(|frame| frame.1.bend).collect())
+        }
         _ => None,
       })
       .collect();
@@ -2607,9 +2634,9 @@ mod tests {
     };
     assert_eq!(sides(&mut skeleton), (1.0, 1.0));
     let bent = |bend| {
-      ConstraintOverride::Ik(IkOverride {
+      SkeletonConstraintOverride::Ik(IkConstraintOverride {
         bend: Some(bend),
-        ..IkOverride::default()
+        ..IkConstraintOverride::default()
       })
     };
     skeleton.override_constraint("leg", bent(IkBend::Positive));
@@ -2676,10 +2703,10 @@ mod tests {
       softness: 3.0,
       ..IkSetup::default()
     };
-    let pelvis = TransformMix {
+    let pelvis = TransformConstraintMix {
       rotate: 0.5,
       x: 0.1,
-      ..TransformMix::default()
+      ..TransformConstraintMix::default()
     };
     let torso = builder.bone_id("torso").expect("a bone");
     let setup = IkValues::of(&leg, 2);
@@ -2687,14 +2714,14 @@ mod tests {
       "walk",
       0.5,
       vec![
-        Timeline::Rotate {
+        SkeletonTimeline::Rotate {
           bone: torso,
-          frames: vec![(0.0, deg(10.0), Curve::Linear)],
+          frames: vec![(0.0, deg(10.0), SkeletonCurve::Linear)],
         },
-        Timeline::Ik {
-          constraint: ConstraintId(0),
+        SkeletonTimeline::Ik {
+          constraint: SkeletonConstraintId(0),
           frames: vec![
-            (0.0, IkValues { mix: 1.0, ..setup }, Curve::Linear),
+            (0.0, IkValues { mix: 1.0, ..setup }, SkeletonCurve::Linear),
             (
               0.3,
               IkValues {
@@ -2702,7 +2729,7 @@ mod tests {
                 bend: IkBend::Negative,
                 ..setup
               },
-              Curve::Bezier {
+              SkeletonCurve::Bezier {
                 cx1: 0.3,
                 cy1: 0.0,
                 cx2: 0.7,
@@ -2711,25 +2738,25 @@ mod tests {
             ),
           ],
         },
-        Timeline::TransformMix {
-          constraint: ConstraintId(1),
+        SkeletonTimeline::TransformMix {
+          constraint: SkeletonConstraintId(1),
           frames: vec![
             (
               0.0,
-              TransformMix {
+              TransformConstraintMix {
                 rotate: 0.6,
                 ..pelvis
               },
-              Curve::Linear,
+              SkeletonCurve::Linear,
             ),
             (
               0.5,
-              TransformMix {
+              TransformConstraintMix {
                 rotate: 0.9,
                 x: 0.2,
                 ..pelvis
               },
-              Curve::Linear,
+              SkeletonCurve::Linear,
             ),
           ],
         },
@@ -2741,9 +2768,9 @@ mod tests {
         "pelvis",
         &["pelvis"],
         "torso",
-        TransformSetup {
+        TransformConstraintSetup {
           mix: pelvis,
-          ..TransformSetup::default()
+          ..TransformConstraintSetup::default()
         },
       )
       .animation(walk)
@@ -2753,7 +2780,7 @@ mod tests {
     assert_eq!(data.constraints(), expected.constraints());
     // The leg's second key keeps the setup's softness, which it leaves out
     match &data.animation("walk").expect("walk").timelines[1] {
-      Timeline::Ik { frames, .. } => assert_eq!(frames[1].1.softness, 3.0),
+      SkeletonTimeline::Ik { frames, .. } => assert_eq!(frames[1].1.softness, 3.0),
       other => panic!("{other:?}"),
     }
   }
@@ -2797,7 +2824,7 @@ mod tests {
       "##,
     ));
     let skin = &data.skins()[0];
-    let Some(Attachment::Mesh(cape)) = skin.attachment(SlotId(0), "cape") else {
+    let Some(SkeletonAttachment::Mesh(cape)) = skin.attachment(SlotId(0), "cape") else {
       panic!("no cape");
     };
     assert_eq!((cape.region, cape.hull), (0, 3));
@@ -2811,16 +2838,16 @@ mod tests {
     assert_eq!(
       vertices.influences(1),
       [
-        Influence::new(BoneId(0), 20.0, 0.0, 0.75),
-        Influence::new(BoneId(1), 0.0, 10.0, 0.25),
+        SkeletonInfluence::new(BoneId(0), 20.0, 0.0, 0.75),
+        SkeletonInfluence::new(BoneId(1), 0.0, 10.0, 0.25),
       ]
     );
     assert_eq!(
       vertices.influences(2),
-      [Influence::new(BoneId(1), 5.0, 6.0, 1.0)],
+      [SkeletonInfluence::new(BoneId(1), 5.0, 6.0, 1.0)],
       "weights are normalised"
     );
-    let Some(Attachment::Mesh(flag)) = skin.attachment(SlotId(0), "flag") else {
+    let Some(SkeletonAttachment::Mesh(flag)) = skin.attachment(SlotId(0), "flag") else {
       panic!("no flag");
     };
     assert_eq!((flag.hull, flag.color), (0, Color::WHITE));
@@ -2894,7 +2921,7 @@ mod tests {
         },
       )
       .slot("spare", "pole", SlotSetup::default())
-      .region(Region {
+      .region(SkeletonRegion {
         name: Arc::from("r"),
         image,
         x: 0,
@@ -2906,7 +2933,7 @@ mod tests {
         "default",
         "banner",
         "flag",
-        Attachment::Mesh(MeshAttachment::new(
+        SkeletonAttachment::Mesh(MeshAttachment::new(
           0,
           MeshVertices::Unweighted(vec![
             Vec2::new(0.0, 0.0),
@@ -2922,24 +2949,24 @@ mod tests {
         "default",
         "banner",
         "pennant",
-        Attachment::Region(RegionAttachment::new(0, 64.0, 64.0)),
+        SkeletonAttachment::Region(RegionAttachment::new(0, 64.0, 64.0)),
       )
       .attachment(
         "default",
         "spare",
         "flag",
-        Attachment::Point(PointAttachment::default()),
+        SkeletonAttachment::Point(PointAttachment::default()),
       );
     let (banner, spare) = (
       builder.slot_id("banner").expect("a slot"),
       builder.slot_id("spare").expect("a slot"),
     );
-    let deform = |slot: SlotId, attachment: &str, frames| Timeline::Deform {
+    let deform = |slot: SlotId, attachment: &str, frames| SkeletonTimeline::Deform {
       slot,
       attachment: Arc::from(attachment),
       frames,
     };
-    let ease = Curve::Bezier {
+    let ease = SkeletonCurve::Bezier {
       cx1: 0.25,
       cy1: 0.0,
       cx2: 0.75,
@@ -2949,7 +2976,7 @@ mod tests {
       "wave",
       1.0,
       vec![
-        Timeline::Attachment {
+        SkeletonTimeline::Attachment {
           slot: banner,
           frames: vec![(0.0, Some(Arc::from("flag")))],
         },
@@ -2957,17 +2984,21 @@ mod tests {
           banner,
           "flag",
           vec![
-            (0.0, Vec::new(), Curve::Linear),
+            (0.0, Vec::new(), SkeletonCurve::Linear),
             (0.5, vec![0.0, -6.0, 0.0, -6.0, 0.0, 6.0, 0.0, 6.0], ease),
-            (1.0, Vec::new(), Curve::Linear),
+            (1.0, Vec::new(), SkeletonCurve::Linear),
           ],
         ),
         deform(
           banner,
           "pennant",
-          vec![(0.25, vec![1.5, 2.0, 3.0, -4.25], Curve::Stepped)],
+          vec![(0.25, vec![1.5, 2.0, 3.0, -4.25], SkeletonCurve::Stepped)],
         ),
-        deform(spare, "flag", vec![(0.0, Vec::new(), Curve::Linear)]),
+        deform(
+          spare,
+          "flag",
+          vec![(0.0, Vec::new(), SkeletonCurve::Linear)],
+        ),
       ],
     );
     let expected = builder.animation(wave).build().expect("a valid skeleton");
@@ -3212,13 +3243,13 @@ mod tests {
       length,
       ..BoneSetup::default()
     };
-    let tip = SpringSetup {
+    let tip = SpringConstraintSetup {
       x: 0.5,
       y: 0.5,
       wind: 3.0,
-      ..SpringSetup::default()
+      ..SpringConstraintSetup::default()
     };
-    let setup = SpringValues::of(&tip);
+    let setup = SpringConstraintValues::of(&tip);
     let expected = SkeletonData::builder()
       .bone("root", None, BoneSetup::default())
       .bone("hair_1", Some("root"), long(0.0, 10.0))
@@ -3227,10 +3258,10 @@ mod tests {
       .spring(
         "root_sway",
         "hair_1",
-        SpringSetup {
+        SpringConstraintSetup {
           rotate: 1.0,
           strength: 120.0,
-          ..SpringSetup::default()
+          ..SpringConstraintSetup::default()
         },
       )
       .ik("look", &["hair_2"], "aim", IkSetup::default())
@@ -3238,20 +3269,24 @@ mod tests {
       .animation(animation(
         "gust",
         1.0,
-        vec![Timeline::Spring {
-          constraint: ConstraintId(2),
+        vec![SkeletonTimeline::Spring {
+          constraint: SkeletonConstraintId(2),
           frames: vec![
-            (0.0, SpringValues { mix: 0.25, ..setup }, Curve::Linear),
+            (
+              0.0,
+              SpringConstraintValues { mix: 0.25, ..setup },
+              SkeletonCurve::Linear,
+            ),
             (
               0.5,
-              SpringValues {
+              SpringConstraintValues {
                 wind: 40.0,
                 gravity: 10.0,
                 ..setup
               },
-              Curve::Stepped,
+              SkeletonCurve::Stepped,
             ),
-            (1.0, setup, Curve::Linear),
+            (1.0, setup, SkeletonCurve::Linear),
           ],
         }],
       ))
@@ -3411,7 +3446,8 @@ mod tests {
         Vec2::new(13.0, 21.0),
       ),
     ] {
-      let Some(Attachment::Region(shown)) = data.skins()[0].attachment(SlotId(0), name) else {
+      let Some(SkeletonAttachment::Region(shown)) = data.skins()[0].attachment(SlotId(0), name)
+      else {
         panic!("no {name}");
       };
       assert_eq!((shown.pivot, shown.along), (None, None), "{name}");
@@ -3447,7 +3483,7 @@ mod tests {
     let mut assets = AssetsView::new(&mut world);
     let parts = assets.load_now::<Image>("hero.png").expect("parts");
     let expected = SkeletonData::builder()
-      .region(Region {
+      .region(SkeletonRegion {
         name: Arc::from("leg"),
         image: parts,
         x: 8,
@@ -3461,7 +3497,7 @@ mod tests {
         "default",
         "s",
         "thigh",
-        Attachment::Region(RegionAttachment {
+        SkeletonAttachment::Region(RegionAttachment {
           x: 2.0,
           rotation: deg(10.0),
           scale_y: -1.0,
@@ -3474,7 +3510,7 @@ mod tests {
         "default",
         "s",
         "shin",
-        Attachment::Region(RegionAttachment {
+        SkeletonAttachment::Region(RegionAttachment {
           pivot: Some(Vec2::new(4.0, 0.0)),
           ..RegionAttachment::new(0, 16.0, 32.0)
         }),
@@ -3483,7 +3519,7 @@ mod tests {
         "default",
         "s",
         "foot",
-        Attachment::Region(RegionAttachment {
+        SkeletonAttachment::Region(RegionAttachment {
           along: Some(Vec2::new(8.0, 8.0)),
           ..RegionAttachment::new(0, 8.0, 16.0)
         }),
@@ -3533,7 +3569,8 @@ mod tests {
     assert_eq!(data.mix("walk", "run"), 0.2);
     assert_eq!(data.constraints().len(), 3);
     // Its torso is placed by its neck pixel and its hip pixel
-    let Some(Attachment::Region(torso)) = data.skins()[0].attachment(SlotId(0), "torso") else {
+    let Some(SkeletonAttachment::Region(torso)) = data.skins()[0].attachment(SlotId(0), "torso")
+    else {
       panic!("no torso");
     };
     assert_eq!(
@@ -3541,11 +3578,11 @@ mod tests {
       (Some(Vec2::new(24.0, 4.0)), Some(Vec2::new(24.0, 76.0)))
     );
     match &data.constraints()[2] {
-      crate::core::skeleton::Constraint::Spring(spring) => assert_eq!(
+      crate::core::skeleton::SkeletonConstraint::Spring(spring) => assert_eq!(
         spring.setup,
-        SpringSetup {
+        SpringConstraintSetup {
           rotate: 1.0,
-          ..SpringSetup::default()
+          ..SpringConstraintSetup::default()
         }
       ),
       other => panic!("{other:?}"),
@@ -3556,7 +3593,7 @@ mod tests {
       .timelines
       .iter()
       .filter_map(|timeline| match timeline {
-        Timeline::Deform {
+        SkeletonTimeline::Deform {
           attachment, frames, ..
         } => Some((&**attachment, frames.len(), frames[1].1.len())),
         _ => None,
@@ -3569,14 +3606,14 @@ mod tests {
       .timelines
       .iter()
       .filter_map(|timeline| match timeline {
-        Timeline::Ik { constraint, frames } => {
+        SkeletonTimeline::Ik { constraint, frames } => {
           let key = frames[1].1;
           Some((constraint.0, frames.len(), key.mix, key.stretch))
         }
-        Timeline::TransformMix { constraint, frames } => {
+        SkeletonTimeline::TransformMix { constraint, frames } => {
           Some((constraint.0, frames.len(), frames[1].1.rotate, false))
         }
-        Timeline::Spring { constraint, frames } => {
+        SkeletonTimeline::Spring { constraint, frames } => {
           Some((constraint.0, frames.len(), frames[1].1.mix, false))
         }
         _ => None,

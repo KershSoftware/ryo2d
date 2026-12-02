@@ -15,10 +15,11 @@ use crate::core::ecs::{
 use crate::core::graphics::sprite_gpu::effect_padding;
 use crate::core::graphics::{Camera2d, CameraView, Image, SpriteInstance};
 use crate::core::skeleton::{
-  Animation, Attachment, BoneId, BoneOverride, BoneSetup, BoundingBoxAttachment, Carrier, Curve,
-  Drawn, Influence, MeshAttachment, MeshVertices, MixBlend, Part, Parts, PointAttachment, Region,
-  RegionAttachment, Skeleton, SkeletonAnimation, SkeletonData, SkeletonDataBuilder, SlotId,
-  SlotSetup, Space, Timeline, WeightedVertices,
+  BoneId, BoneOverride, BoneSetup, BoneSpace, BoundingBoxAttachment, Carrier, Drawn,
+  MeshAttachment, MeshVertices, Part, Parts, PointAttachment, RegionAttachment, Skeleton,
+  SkeletonAnimation, SkeletonAttachment, SkeletonClip, SkeletonCurve, SkeletonData,
+  SkeletonDataBuilder, SkeletonInfluence, SkeletonMixBlend, SkeletonRegion, SkeletonTimeline,
+  SlotId, SlotSetup, WeightedVertices,
 };
 use crate::core::ui::Color;
 use crate::testing::asset_world;
@@ -35,7 +36,7 @@ const CAPE: SlotId = SlotId(2);
 const BOOT: SlotId = SlotId(4);
 
 /// A curve that overshoots both ends of its span
-const OVERSHOOT: Curve = Curve::Bezier {
+const OVERSHOOT: SkeletonCurve = SkeletonCurve::Bezier {
   cx1: 0.3,
   cy1: 1.6,
   cx2: 0.7,
@@ -51,7 +52,7 @@ const OVERSHOOT: Curve = Curve::Bezier {
 /// meshes past their keys (an overshooting curve), and "pulse" deforms them
 /// again, to be added over it
 fn rig(image: &Handle<Image>) -> SkeletonData {
-  let region = |name: &str, [x, y, width, height]: [u32; 4]| Region {
+  let region = |name: &str, [x, y, width, height]: [u32; 4]| SkeletonRegion {
     name: Arc::from(name),
     image: image.clone(),
     x,
@@ -92,8 +93,8 @@ fn rig(image: &Handle<Image>) -> SkeletonData {
   // (the hand stands 20 along the arm)
   let corner = |x: f32, y: f32, arm: f32| {
     vec![
-      Influence::new(ARM, x, y, arm),
-      Influence::new(HAND, x - 20.0, y, 1.0 - arm),
+      SkeletonInfluence::new(ARM, x, y, arm),
+      SkeletonInfluence::new(HAND, x - 20.0, y, 1.0 - arm),
     ]
   };
   let cape = MeshAttachment::new(
@@ -120,61 +121,62 @@ fn rig(image: &Handle<Image>) -> SkeletonData {
   let cape_key: Vec<f32> = (0..16).map(|at| [9.0, -7.0, 4.0, 11.0][at % 4]).collect();
   let boot_key = vec![-6.0, 8.0, 10.0, -3.0, 2.0, 9.0];
   let none = |width: usize| vec![0.0; width];
-  let deform = |slot: SlotId, name: &str, key: &[f32], curve: Curve| Timeline::Deform {
-    slot,
-    attachment: Arc::from(name),
-    frames: vec![
-      (0.0, none(key.len()), curve),
-      (0.5, key.to_vec(), curve),
-      (1.0, none(key.len()), Curve::Linear),
-    ],
-  };
-  let wave = Animation {
+  let deform =
+    |slot: SlotId, name: &str, key: &[f32], curve: SkeletonCurve| SkeletonTimeline::Deform {
+      slot,
+      attachment: Arc::from(name),
+      frames: vec![
+        (0.0, none(key.len()), curve),
+        (0.5, key.to_vec(), curve),
+        (1.0, none(key.len()), SkeletonCurve::Linear),
+      ],
+    };
+  let wave = SkeletonClip {
     name: Arc::from("wave"),
     duration: 1.0,
     timelines: vec![
-      Timeline::Rotate {
+      SkeletonTimeline::Rotate {
         bone: ARM,
         frames: vec![
           (0.0, 0.0, OVERSHOOT),
-          (0.5, 2.2, Curve::Linear),
-          (1.0, 0.0, Curve::Linear),
+          (0.5, 2.2, SkeletonCurve::Linear),
+          (1.0, 0.0, SkeletonCurve::Linear),
         ],
       },
-      Timeline::Scale {
+      SkeletonTimeline::Scale {
         bone: HAND,
         frames: vec![
           (0.0, Vec2::ONE, OVERSHOOT),
-          (0.5, Vec2::new(1.6, 0.5), Curve::Linear),
-          (1.0, Vec2::ONE, Curve::Linear),
+          (0.5, Vec2::new(1.6, 0.5), SkeletonCurve::Linear),
+          (1.0, Vec2::ONE, SkeletonCurve::Linear),
         ],
       },
-      Timeline::Shear {
+      SkeletonTimeline::Shear {
         bone: HAND,
         frames: vec![
-          (0.0, Vec2::ZERO, Curve::Linear),
-          (0.5, Vec2::new(0.5, -0.3), Curve::Linear),
-          (1.0, Vec2::ZERO, Curve::Linear),
+          (0.0, Vec2::ZERO, SkeletonCurve::Linear),
+          (0.5, Vec2::new(0.5, -0.3), SkeletonCurve::Linear),
+          (1.0, Vec2::ZERO, SkeletonCurve::Linear),
         ],
       },
-      Timeline::Translate {
+      SkeletonTimeline::Translate {
         bone: ROOT,
         frames: vec![
-          (0.0, Vec2::ZERO, Curve::Linear),
-          (0.5, Vec2::new(6.0, -4.0), Curve::Linear),
-          (1.0, Vec2::ZERO, Curve::Linear),
+          (0.0, Vec2::ZERO, SkeletonCurve::Linear),
+          (0.5, Vec2::new(6.0, -4.0), SkeletonCurve::Linear),
+          (1.0, Vec2::ZERO, SkeletonCurve::Linear),
         ],
       },
       deform(CAPE, "cape", &cape_key, OVERSHOOT),
       deform(BOOT, "boot", &boot_key, OVERSHOOT),
     ],
   };
-  let pulse = Animation {
+  let pulse = SkeletonClip {
     name: Arc::from("pulse"),
     duration: 1.0,
     timelines: vec![
-      deform(CAPE, "cape", &cape_key, Curve::Linear),
-      deform(BOOT, "boot", &boot_key, Curve::Linear),
+      deform(CAPE, "cape", &cape_key, SkeletonCurve::Linear),
+      deform(BOOT, "boot", &boot_key, SkeletonCurve::Linear),
     ],
   };
   SkeletonData::builder()
@@ -216,17 +218,17 @@ fn rig(image: &Handle<Image>) -> SkeletonData {
     .region(region("limb", [16, 0, 16, 8]))
     .region(region("cloth", [0, 16, 32, 16]))
     .skin("big")
-    .attachment(skin, "body", "body", Attachment::Region(body))
-    .attachment("big", "body", "body", Attachment::Region(big))
-    .attachment(skin, "arm", "arm", Attachment::Region(limb))
-    .attachment(skin, "cape", "cape", Attachment::Mesh(cape))
-    .attachment(skin, "hand", "hand", Attachment::Region(hand))
-    .attachment(skin, "boot", "boot", Attachment::Mesh(boot))
+    .attachment(skin, "body", "body", SkeletonAttachment::Region(body))
+    .attachment("big", "body", "body", SkeletonAttachment::Region(big))
+    .attachment(skin, "arm", "arm", SkeletonAttachment::Region(limb))
+    .attachment(skin, "cape", "cape", SkeletonAttachment::Mesh(cape))
+    .attachment(skin, "hand", "hand", SkeletonAttachment::Region(hand))
+    .attachment(skin, "boot", "boot", SkeletonAttachment::Mesh(boot))
     .attachment(
       skin,
       "hit",
       "hit",
-      Attachment::BoundingBox(BoundingBoxAttachment {
+      SkeletonAttachment::BoundingBox(BoundingBoxAttachment {
         vertices: vec![Vec2::new(-5.0, -20.0), Vec2::new(5.0, -20.0), Vec2::ZERO],
       }),
     )
@@ -234,7 +236,7 @@ fn rig(image: &Handle<Image>) -> SkeletonData {
       skin,
       "muzzle",
       "muzzle",
-      Attachment::Point(PointAttachment {
+      SkeletonAttachment::Point(PointAttachment {
         x: 6.0,
         y: 0.0,
         rotation: 0.0,
@@ -318,8 +320,8 @@ fn part_boxes(parts: &Parts<'_>, renderable: &Renderable, drawn: &Drawn) -> Vec<
 
 /// The region of 2 x 2 pixels drawn `width` by `height` at `(x, y)`, so an
 /// effect's padding of a few texels grows it far
-fn dot(x: f32, y: f32, width: f32, height: f32) -> Attachment {
-  Attachment::Region(RegionAttachment {
+fn dot(x: f32, y: f32, width: f32, height: f32) -> SkeletonAttachment {
+  SkeletonAttachment::Region(RegionAttachment {
     x,
     y,
     ..RegionAttachment::new(0, width, height)
@@ -338,7 +340,7 @@ fn shows(name: &str) -> SlotSetup {
 fn one_bone(image: &Handle<Image>) -> SkeletonDataBuilder {
   SkeletonData::builder()
     .bone("root", None, BoneSetup::default())
-    .region(Region {
+    .region(SkeletonRegion {
       name: Arc::from("dot"),
       image: image.clone(),
       x: 0,
@@ -381,27 +383,27 @@ fn flag(image: &Handle<Image>) -> SkeletonData {
   let sail = MeshAttachment::new(
     0,
     MeshVertices::Weighted(WeightedVertices::new([
-      vec![Influence::new(ROOT, 0.0, -5.0, 1.0)],
-      vec![Influence::new(FAR, 10.0, 5.0, 1.0)],
+      vec![SkeletonInfluence::new(ROOT, 0.0, -5.0, 1.0)],
+      vec![SkeletonInfluence::new(FAR, 10.0, 5.0, 1.0)],
       vec![
-        Influence::new(ROOT, 0.0, 5.0, 0.5),
-        Influence::new(FAR, 0.0, 5.0, 0.5),
+        SkeletonInfluence::new(ROOT, 0.0, 5.0, 0.5),
+        SkeletonInfluence::new(FAR, 0.0, 5.0, 0.5),
       ],
     ])),
     vec![Vec2::ZERO, Vec2::X, Vec2::Y],
     vec![0, 1, 2],
   );
   let key = vec![-40.0, 45.0, 60.0, -10.0, 5.0, 50.0];
-  let wave = Animation {
+  let wave = SkeletonClip {
     name: Arc::from("wave"),
     duration: 1.0,
-    timelines: vec![Timeline::Deform {
+    timelines: vec![SkeletonTimeline::Deform {
       slot: SlotId(0),
       attachment: Arc::from("flag"),
       frames: vec![
-        (0.0, vec![0.0; 6], Curve::Linear),
-        (0.5, key, Curve::Linear),
-        (1.0, vec![0.0; 6], Curve::Linear),
+        (0.0, vec![0.0; 6], SkeletonCurve::Linear),
+        (0.5, key, SkeletonCurve::Linear),
+        (1.0, vec![0.0; 6], SkeletonCurve::Linear),
       ],
     }],
   };
@@ -417,8 +419,8 @@ fn flag(image: &Handle<Image>) -> SkeletonData {
     )
     .slot("flag", "root", shows("flag"))
     .slot("sail", "root", shows("sail"))
-    .attachment(skin, "flag", "flag", Attachment::Mesh(flag))
-    .attachment(skin, "sail", "sail", Attachment::Mesh(sail))
+    .attachment(skin, "flag", "flag", SkeletonAttachment::Mesh(flag))
+    .attachment(skin, "sail", "sail", SkeletonAttachment::Mesh(sail))
     .animation(wave)
     .build()
     .expect("a valid skeleton")
@@ -427,15 +429,15 @@ fn flag(image: &Handle<Image>) -> SkeletonData {
 /// A small patch on a root that "wave" moves 90 across and back in a
 /// second: far between two steps
 fn dash(image: &Handle<Image>) -> SkeletonData {
-  let wave = Animation {
+  let wave = SkeletonClip {
     name: Arc::from("wave"),
     duration: 1.0,
-    timelines: vec![Timeline::Translate {
+    timelines: vec![SkeletonTimeline::Translate {
       bone: ROOT,
       frames: vec![
-        (0.0, Vec2::ZERO, Curve::Linear),
-        (0.5, Vec2::new(90.0, -60.0), Curve::Linear),
-        (1.0, Vec2::ZERO, Curve::Linear),
+        (0.0, Vec2::ZERO, SkeletonCurve::Linear),
+        (0.5, Vec2::new(90.0, -60.0), SkeletonCurve::Linear),
+        (1.0, Vec2::ZERO, SkeletonCurve::Linear),
       ],
     }],
   };
@@ -509,7 +511,7 @@ fn pinned(image: &Handle<Image>) -> SkeletonData {
 /// box
 fn walk(
   build: fn(&Handle<Image>) -> SkeletonData,
-  tracks: &[(&str, MixBlend, f32)],
+  tracks: &[(&str, SkeletonMixBlend, f32)],
   skins: &[&str],
   dt: f32,
 ) {
@@ -528,7 +530,7 @@ fn walk(
   // A bone it has called "pin" is held at a place in the world
   let pin = BoneOverride {
     translation: Some(Vec2::new(-30.0, 70.0)),
-    space: Space::World,
+    space: BoneSpace::World,
     ..BoneOverride::default()
   };
   if data.bone("pin").is_some() {
@@ -680,7 +682,7 @@ fn walk(
 
 #[test]
 fn a_skeleton_showing_any_part_is_never_culled() {
-  let (replace, add) = (MixBlend::Replace, MixBlend::Add);
+  let (replace, add) = (SkeletonMixBlend::Replace, SkeletonMixBlend::Add);
   // Pivoted and mirrored regions, weighted and unweighted meshes deformed
   // past their keys by an overshooting curve and an added layer, bones
   // turned, scaled, sheared and moved, and two skins

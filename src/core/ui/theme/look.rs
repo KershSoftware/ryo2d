@@ -1,4 +1,4 @@
-//! How a widget looks: a [`Look`] per kind and state, patches that change
+//! How a widget looks: a [`UiLook`] per kind and state, patches that change
 //! only what they name, and the named variants that extend a kind
 
 use std::collections::BTreeSet;
@@ -68,7 +68,7 @@ pub enum WidgetState {
 /// A resolved look: everything a widget needs to draw itself in one state
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Look {
+pub struct UiLook {
   /// The fill; with a skin, the tint on its sprite (white keeps its colours)
   pub fill: Color,
   pub border: Color,
@@ -85,9 +85,9 @@ pub struct Look {
   pub skin: Option<Arc<str>>,
 }
 
-impl Default for Look {
-  fn default() -> Look {
-    Look {
+impl Default for UiLook {
+  fn default() -> UiLook {
+    UiLook {
       fill: Color::TRANSPARENT,
       border: Color::TRANSPARENT,
       border_width: 0.0,
@@ -146,7 +146,7 @@ impl LookPatch {
   }
 
   /// Replace what `look` has with what this patch names
-  pub(crate) fn apply(&self, look: &mut Look) {
+  pub(crate) fn apply(&self, look: &mut UiLook) {
     if let Some(fill) = self.fill {
       look.fill = fill;
     }
@@ -176,7 +176,7 @@ impl LookPatch {
 
 /// Apply the patches `state` calls for to `look`: hovered for hovered and
 /// pressed, then pressed for pressed; focused and disabled their own
-fn apply_state(look: &mut Look, state: WidgetState, patches: [&LookPatch; 4]) {
+fn apply_state(look: &mut UiLook, state: WidgetState, patches: [&LookPatch; 4]) {
   let [hovered, pressed, focused, disabled] = patches;
   match state {
     WidgetState::Normal => {}
@@ -194,7 +194,7 @@ fn apply_state(look: &mut Look, state: WidgetState, patches: [&LookPatch; 4]) {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Looks {
-  pub normal: Look,
+  pub normal: UiLook,
   pub hovered: LookPatch,
   /// Applied over `hovered`
   pub pressed: LookPatch,
@@ -205,7 +205,7 @@ pub struct Looks {
 
 impl Looks {
   /// The look in `state`: `normal` with the state's patch over it
-  pub fn resolve(&self, state: WidgetState) -> Look {
+  pub fn resolve(&self, state: WidgetState) -> UiLook {
     let mut look = self.normal.clone();
     apply_state(
       &mut look,
@@ -332,7 +332,7 @@ impl Theme {
   /// the state (hovered, pressed and focused over the kind's resolved state;
   /// disabled is the variant's own patch, or the kind's disabled patch when
   /// the variant has none). An unknown variant name warns once and gives the plain look.
-  pub fn look(&self, kind: WidgetKind, variant: Option<&str>, state: WidgetState) -> Look {
+  pub fn look(&self, kind: WidgetKind, variant: Option<&str>, state: WidgetState) -> UiLook {
     let mut look = self.widgets.get(kind).resolve(state);
     let Some(name) = variant else {
       return look;
@@ -378,11 +378,11 @@ mod tests {
 
   fn looks() -> Looks {
     Looks {
-      normal: Look {
+      normal: UiLook {
         fill: Color::rgb(10, 10, 10),
         border: Color::rgb(20, 20, 20),
         text: Color::WHITE,
-        ..Look::default()
+        ..UiLook::default()
       },
       hovered: LookPatch::default().fill(Color::rgb(30, 30, 30)),
       pressed: LookPatch::default().border(Color::rgb(90, 90, 90)),

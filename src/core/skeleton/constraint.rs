@@ -10,9 +10,9 @@ use super::data::BoneId;
 
 /// A constraint's place in [`SkeletonData::constraints`](super::SkeletonData::constraints)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ConstraintId(pub u8);
+pub struct SkeletonConstraintId(pub u8);
 
-impl ConstraintId {
+impl SkeletonConstraintId {
   pub fn index(self) -> usize {
     usize::from(self.0)
   }
@@ -27,13 +27,13 @@ pub const MAX_IK_BONES: usize = 16;
 /// A rule that moves bones after animation. A skeleton's constraints apply
 /// in the order its data lists them
 #[derive(Debug, Clone, PartialEq)]
-pub enum Constraint {
+pub enum SkeletonConstraint {
   Ik(IkConstraint),
   Transform(TransformConstraint),
   Spring(SpringConstraint),
 }
 
-impl Constraint {
+impl SkeletonConstraint {
   pub fn name(&self) -> &Arc<str> {
     match self {
       Self::Ik(ik) => &ik.name,
@@ -180,19 +180,19 @@ pub struct TransformConstraint {
   /// At least one bone
   pub bones: Vec<BoneId>,
   pub target: BoneId,
-  pub setup: TransformSetup,
+  pub setup: TransformConstraintSetup,
 }
 
 /// A transform constraint's settings. The default is every mix and offset
 /// 0, in the world mode: at every mix 0 the constraint does nothing, so
-/// set the mixes wanted, or [`TransformMix::ALL`] to copy every property
+/// set the mixes wanted, or [`TransformConstraintMix::ALL`] to copy every property
 /// fully
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct TransformSetup {
+pub struct TransformConstraintSetup {
   /// How far each property moves toward the target's (all 0 by default)
-  pub mix: TransformMix,
+  pub mix: TransformConstraintMix,
   /// Added to the target's values
-  pub offset: TransformOffset,
+  pub offset: TransformConstraintOffset,
   /// Work on the bones' own values, not their transforms in the
   /// skeleton's space
   pub local: bool,
@@ -203,7 +203,7 @@ pub struct TransformSetup {
 /// How far each property moves toward the target's: 0 leaves it alone and
 /// 1 applies it fully. A mix may be below 0 or above 1
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct TransformMix {
+pub struct TransformConstraintMix {
   pub rotate: f32,
   pub x: f32,
   pub y: f32,
@@ -212,7 +212,7 @@ pub struct TransformMix {
   pub shear_y: f32,
 }
 
-impl TransformMix {
+impl TransformConstraintMix {
   /// Every property fully
   pub const ALL: Self = Self {
     rotate: 1.0,
@@ -226,7 +226,7 @@ impl TransformMix {
 
 /// Added to the target's values before they are copied
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct TransformOffset {
+pub struct TransformConstraintOffset {
   /// Radians
   pub rotation: f32,
   pub x: f32,
@@ -243,14 +243,14 @@ pub struct TransformOffset {
 pub struct SpringConstraint {
   pub name: Arc<str>,
   pub bone: BoneId,
-  pub setup: SpringSetup,
+  pub setup: SpringConstraintSetup,
 }
 
 /// A spring constraint's settings. The amounts (`x`, `y`, `rotate`,
 /// `scale_x`) are all 0 by default, so set the ones wanted: a spring that
 /// moves nothing does not build
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SpringSetup {
+pub struct SpringConstraintSetup {
   /// How far the bone's place follows its origin's lag along the world's
   /// x, 0 to 1
   pub x: f32,
@@ -283,7 +283,7 @@ pub struct SpringSetup {
   pub mix: f32,
 }
 
-impl Default for SpringSetup {
+impl Default for SpringConstraintSetup {
   fn default() -> Self {
     Self {
       x: 0.0,
@@ -304,16 +304,16 @@ impl Default for SpringSetup {
 /// A spring constraint's values that animations key and the game
 /// overrides; the rest are its setup's
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SpringValues {
+pub struct SpringConstraintValues {
   /// 0 to 1
   pub mix: f32,
   pub wind: f32,
   pub gravity: f32,
 }
 
-impl SpringValues {
+impl SpringConstraintValues {
   /// The values a spring starts each step with: its setup's
-  pub fn of(setup: &SpringSetup) -> Self {
+  pub fn of(setup: &SpringConstraintSetup) -> Self {
     Self {
       mix: setup.mix,
       wind: setup.wind,
@@ -322,8 +322,8 @@ impl SpringValues {
   }
 }
 
-impl Default for SpringValues {
+impl Default for SpringConstraintValues {
   fn default() -> Self {
-    Self::of(&SpringSetup::default())
+    Self::of(&SpringConstraintSetup::default())
   }
 }

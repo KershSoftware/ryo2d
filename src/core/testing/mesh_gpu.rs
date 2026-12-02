@@ -559,7 +559,7 @@ fn two_meshes_with_different_effects_draw_in_order_each_with_its_own() {
 
 #[test]
 fn a_mesh_of_a_rectangle_draws_as_a_region_quad_of_it() {
-  use crate::core::skeleton::{Attachment, Region, RegionAttachment};
+  use crate::core::skeleton::{RegionAttachment, SkeletonAttachment, SkeletonRegion};
   use std::sync::Arc;
   // An odd rectangle of a packed image, so its UVs are no round fractions
   const RECT: [u32; 4] = [13, 5, 16, 12];
@@ -599,7 +599,7 @@ fn a_mesh_of_a_rectangle_draws_as_a_region_quad_of_it() {
     };
     let data = SkeletonData::builder()
       .bone("root", None, BoneSetup::default())
-      .region(Region {
+      .region(SkeletonRegion {
         name: Arc::from("part"),
         image: packed.clone(),
         x: RECT[0],
@@ -612,7 +612,7 @@ fn a_mesh_of_a_rectangle_draws_as_a_region_quad_of_it() {
         SkeletonData::DEFAULT_SKIN,
         "part",
         "part",
-        Attachment::Region(RegionAttachment::new(0, size.x, size.y)),
+        SkeletonAttachment::Region(RegionAttachment::new(0, size.x, size.y)),
       )
       .build()
       .expect("a valid skeleton");

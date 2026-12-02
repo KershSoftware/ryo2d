@@ -16,7 +16,7 @@ use crate::core::graphics::{Camera2d, CameraClear, CameraMut, Image, RenderLayer
 use crate::core::render::{DebugDraw, Tonemap};
 use crate::core::scene::{Scene, SceneAction, SceneContext};
 use crate::core::skeleton::{
-  Attachment, Part, Parts, Skeleton, SkeletonAnimation, SkeletonData, SkeletonError, SlotId,
+  Part, Parts, Skeleton, SkeletonAnimation, SkeletonAttachment, SkeletonData, SkeletonError, SlotId,
 };
 use crate::core::text::TextStyle;
 use crate::core::time::Time;
@@ -678,12 +678,12 @@ fn pose_bounds(world: &World, entity: Entity, bones: bool) -> Option<Bounds> {
         continue;
       };
       match skeleton.skin_attachment(SlotId(slot), name) {
-        Some(Attachment::BoundingBox(shape)) => {
+        Some(SkeletonAttachment::BoundingBox(shape)) => {
           for &corner in &shape.vertices {
             bounds.add(space.transform_point2(corner));
           }
         }
-        Some(Attachment::Point(point)) => {
+        Some(SkeletonAttachment::Point(point)) => {
           bounds.add(space.transform_point2(Vec2::new(point.x, point.y)));
         }
         _ => {}

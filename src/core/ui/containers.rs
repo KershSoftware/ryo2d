@@ -11,7 +11,7 @@ use super::immediate::UiContext;
 use super::layout::{Align, Edges, Flow, Justify, Length, Tracks, UiStyle};
 use super::memory::Flags;
 use super::response::Response;
-use super::theme::{Look, WidgetKind, WidgetState};
+use super::theme::{UiLook, WidgetKind, WidgetState};
 use super::tree::{DrawKind, RecordSpec};
 use super::widgets::drag::{DragOpts, drag_builders};
 use super::{Anchor, Color, Rect, UiId};
@@ -437,9 +437,9 @@ impl<'u, 'a> Container<'u, 'a> {
     if let Some(fill) = background {
       ui.push_look_box(
         node,
-        &Look {
+        &UiLook {
           fill,
-          ..Look::default()
+          ..UiLook::default()
         },
       );
     }

@@ -186,7 +186,7 @@ pub enum FrameMode {
 /// How a particle turns.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub enum Align {
+pub enum ParticleAlign {
   /// By its own rotation and spin
   #[default]
   None,
@@ -339,7 +339,7 @@ pub struct ParticleEffect {
   /// The image as a sprite sheet the particle plays through, if any
   pub frames: Option<Flipbook>,
   /// How a particle turns
-  pub align: Align,
+  pub align: ParticleAlign,
   /// Collision with the world, if any
   pub collision: Option<CollisionConfig>,
   /// The effect each particle plays where its life ends or a `Die`
@@ -433,7 +433,7 @@ impl ParticleEffect {
       z: 0,
       draw_order: DrawOrder::NewestOnTop,
       frames: None,
-      align: Align::None,
+      align: ParticleAlign::None,
       collision: None,
       on_death: None,
       on_collision: None,
@@ -648,7 +648,7 @@ impl ParticleEffect {
   }
 
   /// Sets how particles turn.
-  pub fn with_align(mut self, align: Align) -> Self {
+  pub fn with_align(mut self, align: ParticleAlign) -> Self {
     self.align = align;
     self
   }
@@ -805,7 +805,7 @@ impl ParticleEffect {
         report("frames", !finite(fps) || fps <= 0.0, "fps must be above 0");
       }
     }
-    if let Align::Velocity { stretch } = self.align {
+    if let ParticleAlign::Velocity { stretch } = self.align {
       report("align", !finite(stretch), "stretch is not a number");
       report("align", stretch < 0.0, "stretch is negative");
     }
@@ -949,7 +949,7 @@ impl ParticleEffect {
         frames.mode = FrameMode::OverLife;
       }
     }
-    if let Align::Velocity { stretch } = &mut fx.align {
+    if let ParticleAlign::Velocity { stretch } = &mut fx.align {
       *stretch = non_negative(*stretch, 0.0);
     }
     fx.emission = non_negative(fx.emission, 1.0);
@@ -1101,7 +1101,7 @@ mod tests {
       assert!(clean.frames.is_some_and(|book| book.frames() >= 1));
     }
     for stretch in [-1.0, f32::NAN] {
-      let fx = ParticleEffect::new(image()).with_align(Align::Velocity { stretch });
+      let fx = ParticleEffect::new(image()).with_align(ParticleAlign::Velocity { stretch });
       assert!(starts_with(&fx.problems(), "align:"));
       assert!(fx.sanitized().problems().is_empty());
     }

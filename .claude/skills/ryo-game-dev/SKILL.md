@@ -2,7 +2,7 @@
 name: ryo-game-dev
 description: Building games with Ryo2D - scenes, entities, queries, systems, resources, messages, time and input, logging (info!, warn!, warn_once! and the log file), a scene's console commands, and headless tests.
 metadata:
-  version: 2.16.0
+  version: 2.17.0
 ---
 
 # Ryo2D Game Developer
@@ -225,7 +225,7 @@ ctx
 | `ctx.add_systems(phase, systems)` | `Phase::FixedUpdate`, `Phase::Update` (others return `SceneScheduleError`) | While the scene is active (or below an `updates_below` scene) |
 | `EngineBuilder::add_systems(phase, systems)` | Any `Phase` | The whole run |
 
-Scene systems run inside `FixedSet::Game` (after the scene's `update`, before physics) and `UpdateSet::Game`, and nowhere else. Builder systems go there too, one `add_systems` call at a time, unless the call names a set or another call's system to order against (`.in_set(FixedSet::Juice)`, `.after(FixedSet::Physics)`, `.after(other_system)`); then it keeps exactly that order. Inside a `Game` set a scene's systems run first, then the builder's, in both phases; a builder system that must run before a scene's names an earlier place (`.before(FixedSet::Game)`, `.before(UpdateSet::Game)`). Systems may return `Result<(), SystemError>`; an error panics in debug builds and is logged in release. The frame's phases are described in `ryo-engine-dev`.
+Scene systems run inside `FixedSet::Game` (after the scene's `update`, before physics) and `UpdateSet::Game`, and nowhere else. Builder systems go there too, one `add_systems` call at a time, unless the call names a set or another call's system to order against (`.in_set(FixedSet::Juice)`, `.after(FixedSet::Physics)`, `.after(other_system)`); then it keeps exactly that order. Inside a `Game` set a scene's systems run first, then the builder's, in both phases; a builder system that must run before a scene's names an earlier place (`.before(FixedSet::Game)`, `.before(UpdateSet::Game)`). Systems may return `Result<(), BevyError>`; an error panics in debug builds and is logged in release. The frame's phases are described in `ryo-engine-dev`.
 
 `ctx.add_systems` refuses a call, and adds none of its systems, in two cases:
 

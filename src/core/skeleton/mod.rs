@@ -47,27 +47,27 @@ mod system;
 mod transform_constraint;
 mod validate;
 
-pub use animation::{Animation, EventValues, Frame, Timeline};
-pub use apply::MixBlend;
+pub use animation::{SkeletonClip, SkeletonEventValues, SkeletonFrame, SkeletonTimeline};
+pub use apply::SkeletonMixBlend;
 pub use attachment::{
-  Attachment, BoundingBoxAttachment, Influence, MeshAttachment, MeshVertices, PointAttachment,
-  RegionAttachment, WeightedVertices,
+  BoundingBoxAttachment, MeshAttachment, MeshVertices, PointAttachment, RegionAttachment,
+  SkeletonAttachment, SkeletonInfluence, WeightedVertices,
 };
 pub(crate) use bounds::Bounds;
 pub use builder::{BoneSetup, SkeletonDataBuilder, SlotSetup};
 pub use component::{
-  BoneOverride, ConstraintOverride, IkOverride, Skeleton, Space, SpringOverride,
-  TransformMixOverride,
+  BoneOverride, BoneSpace, IkConstraintOverride, Skeleton, SkeletonConstraintOverride,
+  SpringConstraintOverride, TransformConstraintOverride,
 };
 pub use constraint::{
-  Constraint, ConstraintId, IkBend, IkConstraint, IkSetup, MAX_CONSTRAINTS, MAX_IK_BONES,
-  SpringConstraint, SpringSetup, SpringValues, TransformConstraint, TransformMix, TransformOffset,
-  TransformSetup,
+  IkBend, IkConstraint, IkSetup, MAX_CONSTRAINTS, MAX_IK_BONES, SkeletonConstraint,
+  SkeletonConstraintId, SpringConstraint, SpringConstraintSetup, SpringConstraintValues,
+  TransformConstraint, TransformConstraintMix, TransformConstraintOffset, TransformConstraintSetup,
 };
-pub use curve::Curve;
+pub use curve::SkeletonCurve;
 pub use data::{
-  BoneData, BoneId, EventAudio, EventData, Inherit, Region, SkeletonData, SlotBlend, SlotData,
-  SlotId,
+  BoneData, BoneId, BoneInherit, SkeletonData, SkeletonEventAudio, SkeletonEventData,
+  SkeletonRegion, SlotBlend, SlotData, SlotId,
 };
 #[cfg(test)]
 pub(crate) use draw::bones_drawn;
@@ -77,11 +77,13 @@ pub use ik::IkValues;
 pub(crate) use scope::{SkeletonStore, register_scene_scope};
 #[cfg(test)]
 pub(crate) use scope::{hold_scenes, in_scene};
-pub use skin::Skin;
+pub use skin::SkeletonSkin;
 pub use socket::BoneSocket;
 pub(crate) use socket::skip_sockets;
 pub use sounds::SkeletonSounds;
 pub(crate) use sounds::play_skeleton_sounds;
-pub use state::{SkeletonAnimation, TrackEntry, TrackEntryId, TrackEventKind};
+pub use state::{
+  SkeletonAnimation, SkeletonTrackEntry, SkeletonTrackEntryId, SkeletonTrackEventKind,
+};
 pub(crate) use system::{pose_new_skeletons, update_skeletons};
 pub use validate::SkeletonError;
