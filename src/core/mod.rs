@@ -96,7 +96,9 @@ mod tests {
           let source = std::fs::read_to_string(&path).unwrap();
           for (number, line) in source.lines().enumerate() {
             let code = line.trim_start();
-            if !code.starts_with("//") && names.iter().any(|name| code.contains(name)) {
+            if !code.starts_with("//")
+              && (names.iter().any(|name| code.contains(name)) || names_the_module(code))
+            {
               offenders.push(format!("{}:{}", path.display(), number + 1));
             }
           }
@@ -111,5 +113,45 @@ mod tests {
       offenders.is_empty(),
       "networking named outside its module: {offenders:#?}"
     );
+  }
+
+  /// Whether a line names the module `network` in a path, however it is
+  /// reached: `super::network::X`, `crate::core::{network, ..}`, or a line of a
+  /// group split over lines (`network::X,`)
+  fn names_the_module(code: &str) -> bool {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    code.match_indices("network").any(|(at, word)| {
+      let before = &code[..at];
+      let rest = &code[at + word.len()..];
+      let after = rest.trim_start();
+      let whole = !before.ends_with(is_word) && !rest.starts_with(is_word);
+      whole
+        && (before.trim_end().ends_with("::")
+          || before.trim_end().ends_with('{')
+          || ["::", ",", "}", ";"]
+            .iter()
+            .any(|next| after.starts_with(next)))
+    })
+  }
+
+  #[test]
+  fn a_path_through_the_networking_module_is_seen_however_it_is_written() {
+    for named in [
+      "use super::network::NetworkClient;",
+      "use crate::core::{audio, network};",
+      "use crate::core::{network, audio};",
+      "use crate::core::{network::rpc::Rpc, audio};",
+      "  network::NetworkClient,",
+      "let client = super::super::network::NetworkClient::new();",
+    ] {
+      assert!(names_the_module(named), "not seen: {named}");
+    }
+    for unnamed in [
+      "let networked = true;",
+      "info!(\"the network is down\");",
+      "fn network_time() {}",
+    ] {
+      assert!(!names_the_module(unnamed), "seen: {unnamed}");
+    }
   }
 }

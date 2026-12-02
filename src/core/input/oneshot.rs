@@ -922,6 +922,7 @@ mod tests {
     assert_eq!(input.left_stick(), (0.0, 0.0));
     assert_eq!(input.left_stick_x(), 0.0);
     assert_eq!(input.right_stick(), (0.0, 0.0));
+    assert_eq!(input.right_stick_x(), 0.0);
     assert_eq!(input.right_stick_y(), 0.0);
     assert_eq!(input.left_trigger(), 0.0);
   }

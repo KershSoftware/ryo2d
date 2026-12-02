@@ -364,6 +364,10 @@ impl Input {
     self.stick_of(Stick::Right, false)
   }
 
+  pub fn right_stick_x(&self) -> f32 {
+    self.right_stick().0
+  }
+
   pub fn right_stick_y(&self) -> f32 {
     self.right_stick().1
   }

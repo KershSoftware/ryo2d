@@ -54,7 +54,7 @@ pub fn run_cli(args: Vec<String>) -> ExitCode {
 fn run_with(args: &[String]) -> u8 {
   // The installed CLI is a build without tools, which writes no log file:
   // the engine's warnings (Ryo.toml's) go to the terminal
-  ryo2d::tooling::set_stderr(true);
+  ryo2d::logging::set_stderr(true);
   let cli = match Cli::try_parse_from(args) {
     Ok(cli) => cli,
     Err(error) => {
@@ -98,7 +98,7 @@ fn discover_workspace() -> CliResult<Workspace> {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use ryo2d::tooling::{set_stderr, stderr_on};
+  use ryo2d::logging::{set_stderr, stderr_on};
   use std::sync::Mutex;
 
   /// The log's stderr switch is the process's: tests that read it take turns

@@ -1,8 +1,14 @@
-//! The public surface: what `ryo2d::prelude` exports, read from the source.
+//! The public surface and the tests of its rules, read from the source.
 //!
-//! `prelude_exports` reads the `pub use` lists of the prelude in `src/lib.rs`,
-//! following its globs into the engine's modules, so the tests here can hold
-//! rules about the names a game writes.
+//! The file holds three readers and the tests built on them:
+//!
+//! - the prelude's reader (`prelude_exports`, `module_exports`): the `pub use`
+//!   lists of a module of `src/lib.rs`, following the prelude's globs into the
+//!   engine's modules, for the rules about the names a game writes;
+//! - the repository scanner (`collect_scanned_files`, `blank_string_literals`):
+//!   the files outside the engine, for the rules about what they may name;
+//! - the skill reader (`code_identifiers`): the names a skill writes in code,
+//!   for the rule that the `ryo-api` skill names every export.
 
 use std::path::Path;
 
@@ -25,22 +31,24 @@ fn repo_file(path: &str) -> String {
 
 /// Every name `ryo2d::prelude` exports, read from the source
 fn prelude_exports() -> Vec<Export> {
+  module_exports("prelude")
+}
+
+/// Every name the module `name` of `src/lib.rs` exports, read from the source
+fn module_exports(name: &str) -> Vec<Export> {
   let tokens = tokenize(&repo_file("src/lib.rs"));
   let start = tokens
     .windows(4)
-    .position(|w| w == ["pub", "mod", "prelude", "{"])
-    .expect("src/lib.rs has no `pub mod prelude {`");
+    .position(|w| w == ["pub", "mod", name, "{"])
+    .unwrap_or_else(|| panic!("src/lib.rs has no `pub mod {name} {{`"));
   let mut reader = Reader {
     tokens: &tokens,
     at: start + 4,
+    file: "src/lib.rs",
   };
   let mut exports = Vec::new();
   read_items(&mut reader, Scope::Prelude, None, &mut exports);
-  assert_eq!(
-    reader.next().as_deref(),
-    Some("}"),
-    "the prelude's closing brace"
-  );
+  reader.expect("}");
   exports
 }
 
@@ -58,6 +66,8 @@ enum Scope<'a> {
 struct Reader<'a> {
   tokens: &'a [String],
   at: usize,
+  /// The file being read, for the messages
+  file: &'a str,
 }
 
 impl Reader<'_> {
@@ -73,7 +83,13 @@ impl Reader<'_> {
 
   fn expect(&mut self, wanted: &str) {
     let found = self.next();
-    assert_eq!(found.as_deref(), Some(wanted), "reading the prelude");
+    assert_eq!(
+      found.as_deref(),
+      Some(wanted),
+      "reading {} at token {}: expected `{wanted}`",
+      self.file,
+      self.at - 1
+    );
   }
 
   /// Skips one bracketed group, the opening bracket next
@@ -144,16 +160,35 @@ fn read_items(reader: &mut Reader, scope: Scope, module: Option<&str>, out: &mut
             let name = reader.next().expect("a module's name");
             out.push(export(&name, &name, module));
             if reader.peek() == Some("{") {
-              assert!(
-                matches!(scope, Scope::Prelude) && module.is_none(),
-                "a module inside a module of the prelude: {name}"
-              );
+              match scope {
+                Scope::Prelude => assert!(
+                  module.is_none(),
+                  "{}: `pub mod {name} {{ .. }}` inside the prelude's module `{}`: the reader \
+                   follows one level of modules",
+                  reader.file,
+                  module.unwrap_or_default()
+                ),
+                Scope::ModuleRoot(_) | Scope::ModuleChild => panic!(
+                  "{}: an inline `pub mod {name} {{ .. }}`, which the prelude's glob exports and \
+                   the reader does not follow",
+                  reader.file
+                ),
+              }
               reader.next();
               read_items(reader, scope, Some(&name), out);
               reader.expect("}");
             } else {
               reader.expect(";");
             }
+          }
+          // An item defined here, which a glob of this file exports too
+          Some("fn" | "struct" | "enum" | "trait" | "type" | "const" | "static" | "union") => {
+            if reader.next().as_deref() == Some("const") && reader.peek() == Some("fn") {
+              reader.next();
+            }
+            let name = reader.next().expect("an item's name");
+            out.push(export(&name, &name, module));
+            reader.skip_item();
           }
           _ => reader.skip_item(),
         }
@@ -234,12 +269,16 @@ fn follow_glob(path: &[String], scope: Scope, module: Option<&str>, out: &mut Ve
   let mut reader = Reader {
     tokens: &tokens,
     at: 0,
+    file: &file,
   };
-  while reader.peek().is_some() {
-    read_items(&mut reader, inner, module, out);
-    // A stray `}` at the top of a file cannot be an item; step past it
-    reader.next();
-  }
+  read_items(&mut reader, inner, module, out);
+  // `read_items` stops at a `}` it did not open: at the top of a file that is
+  // a misread, not an item
+  assert!(
+    reader.peek().is_none(),
+    "{file}: a `}}` at token {} closes nothing the prelude's reader opened",
+    reader.at
+  );
 }
 
 fn export(name: &str, real: &str, module: Option<&str>) -> Export {
@@ -294,7 +333,8 @@ fn tokenize(source: &str) -> Vec<String> {
     } else if c == '\'' {
       // A character literal ('x', '\n', '\u{..}') or a lifetime ('a)
       if next == Some('\\') {
-        i += 2;
+        // Past the quote, the backslash and the character it escapes
+        i += 3;
         while i < chars.len() && chars[i] != '\'' {
           i += 1;
         }
@@ -346,24 +386,67 @@ fn raw_string_end(chars: &[char], start: usize) -> Option<usize> {
   None
 }
 
+/// Fewer names than this read from the prelude means the reader lost a part of
+/// it (it reads every name whatever its `cfg`, networking's included)
+const FLOOR: usize = 700;
+
 #[test]
 fn the_prelude_reader_finds_what_the_prelude_exports() {
   let exports = prelude_exports();
+  // One name from each part of the prelude, so a part the reader loses is seen
   for known in [
-    "Transform",
+    // The ECS kernel and the engine's components, through the glob
+    "Query",
     "Entity",
+    "Transform",
+    "Renderable",
+    // glam
+    "Vec2",
+    // Scenes, input, assets, audio
     "SceneContext",
     "KeyCode",
-    "Query",
-    "Vec2",
+    "PadTrigger",
+    "AssetServer",
+    "Sound",
+    // Graphics, text, the render pipeline
+    "Camera2d",
+    "TextSpan",
+    "RenderPass",
+    // Physics, gameplay, lighting, trails, particles
+    "RigidBody",
+    "PlatformerMovement",
+    "Light2D",
+    "Trail2D",
+    "ParticleEffect",
+    // Skeletons, tile maps
+    "SkeletonData",
+    "TileMap",
+    // Saves, settings, the UI
+    "Saves",
+    "Settings",
+    "UiContext",
+    // Navigation, state machines, the console
+    "NavPath",
     "steering",
+    "StateMachine",
+    "ConsoleCommand",
+    // The macros
+    "info",
+    "profile_scope",
+    // Networking, read whatever the feature
+    "NetworkClient",
   ] {
     assert!(
       exports.iter().any(|e| e.name == known),
       "{known} is missing"
     );
   }
-  assert!(exports.len() > 600, "only {} names read", exports.len());
+  let in_widgets = exports
+    .iter()
+    .filter(|e| e.module.as_deref() == Some("widgets"))
+    .count();
+  assert_eq!(in_widgets, 19, "the UI's builders in `widgets`");
+  assert!(exports.len() > FLOOR, "only {} names read", exports.len());
 }
 
 #[test]
@@ -379,11 +462,111 @@ fn the_prelude_exports_every_name_under_its_own_name() {
   assert!(aliases.is_empty(), "aliases in the prelude: {aliases:?}");
 }
 
+/// The `.rs` files under `dir`
+fn rust_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+  let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("reading {}: {e}", dir.display()));
+  for entry in entries {
+    let path = entry.expect("a directory entry").path();
+    if path.is_dir() {
+      rust_files(&path, out);
+    } else if path.extension().is_some_and(|e| e == "rs") {
+      out.push(path);
+    }
+  }
+}
+
+/// An alias a module re-exports publicly could reach the prelude through its
+/// glob or a `pub use` of the module's name, so none is written: only a
+/// `pub(crate)` or narrower re-export renames
+#[test]
+fn no_module_of_the_engine_re_exports_a_name_publicly_under_another() {
+  let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let mut files = Vec::new();
+  rust_files(&root.join("src/core"), &mut files);
+  assert!(files.len() > 300, "only {} files read", files.len());
+  let mut aliases = Vec::new();
+  for file in &files {
+    let tokens = tokenize(
+      &std::fs::read_to_string(file).unwrap_or_else(|e| panic!("reading {}: {e}", file.display())),
+    );
+    let relative = file
+      .strip_prefix(root)
+      .unwrap_or(file)
+      .display()
+      .to_string();
+    for (at, pair) in tokens.windows(2).enumerate() {
+      if pair != ["pub", "use"] {
+        continue;
+      }
+      let tree: Vec<&String> = tokens[at + 2..].iter().take_while(|t| *t != ";").collect();
+      let renamed: Vec<String> = tree
+        .windows(3)
+        .filter(|w| w[1] == "as" && w[2] != "_")
+        .map(|w| format!("{} as {}", w[0], w[2]))
+        .collect();
+      if !renamed.is_empty() {
+        aliases.push(format!("{relative}: {}", renamed.join(", ")));
+      }
+    }
+  }
+  assert!(
+    aliases.is_empty(),
+    "public re-exports under another name (rename the type, or make the re-export \
+     pub(crate)): {aliases:#?}"
+  );
+}
+
 #[test]
 fn the_prelude_shadows_no_name_a_game_file_is_likely_to_use() {
   const TAKEN: &[&str] = &[
-    "Path", "Command", "Trigger", "Span", "Option", "Result", "Error", "Box", "Vec", "String",
-    "Duration", "Instant", "Range",
+    // Common names of the standard library and its crates
+    "Path",
+    "Command",
+    "Trigger",
+    "Span",
+    "Error",
+    "Duration",
+    "Instant",
+    "Range",
+    // The standard prelude
+    "Option",
+    "Some",
+    "None",
+    "Result",
+    "Ok",
+    "Err",
+    "Box",
+    "Vec",
+    "String",
+    "ToString",
+    "ToOwned",
+    "Clone",
+    "Copy",
+    "Send",
+    "Sync",
+    "Sized",
+    "Unpin",
+    "Drop",
+    "Fn",
+    "FnMut",
+    "FnOnce",
+    "AsRef",
+    "AsMut",
+    "From",
+    "Into",
+    "TryFrom",
+    "TryInto",
+    "Default",
+    "Iterator",
+    "IntoIterator",
+    "DoubleEndedIterator",
+    "ExactSizeIterator",
+    "Extend",
+    "FromIterator",
+    "Eq",
+    "PartialEq",
+    "Ord",
+    "PartialOrd",
   ];
   let clashes: Vec<String> = prelude_exports()
     .into_iter()
@@ -418,8 +601,8 @@ mod nameable {
   fn _config(config: &WorkspaceConfig) -> (&DebugConfig, &ReleaseConfig) {
     (&config.debug, &config.release)
   }
-  fn _playable(sound: &Handle<Sound>) -> Playable<'_> {
-    sound.into()
+  fn _playable(audio: &mut AudioView, sound: Playable) -> Voice {
+    audio.play(sound)
   }
   fn _consumed(input: &UiInput) -> UiConsumed {
     input.consumed()
@@ -432,8 +615,11 @@ mod nameable {
   ) -> Option<&std::collections::VecDeque<TransitionRecord<u8>>> {
     machine.history()
   }
-  fn _frames(frames: Vec<SkeletonFrame<f32>>) -> Vec<SkeletonFrame<f32>> {
-    frames
+  fn _frames(timeline: &SkeletonTimeline) -> Option<&[SkeletonFrame<f32>]> {
+    match timeline {
+      SkeletonTimeline::Rotate { frames, .. } => Some(frames),
+      _ => None,
+    }
   }
   fn _button<'u, 'a>(ui: &'u mut UiContext<'a>) -> widgets::Button<'u, 'a> {
     ui.button("Play")
@@ -546,21 +732,31 @@ fn nothing_outside_the_engine_names_an_engine_module_path() {
   let core_path = ["ryo2d", "::", "core", "::"].concat();
   let ecs_path = ["ryo2d", "::", "ecs"].concat();
   let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-  let mut files = Vec::new();
-  for dir in [
-    "examples",
-    "crates",
-    "tests",
-    "benches",
-    ".claude/skills",
-    "docs/architecture",
-  ] {
-    collect_scanned_files(&root.join(dir), &mut files);
-  }
   let this_file = root.join("tests/integration/surface.rs");
-  files.retain(|file| *file != this_file);
+  // Each folder walked, with the fewest files it is known to hold
+  let walked = [
+    ("examples", 300),
+    ("crates", 40),
+    ("tests", 60),
+    ("benches", 10),
+    (".claude/skills", 20),
+    ("docs/architecture", 2),
+  ];
+  let mut files = Vec::new();
+  for (dir, fewest) in walked {
+    let mut found = Vec::new();
+    collect_scanned_files(&root.join(dir), &mut found);
+    found.retain(|file| *file != this_file);
+    assert!(
+      found.len() >= fewest,
+      "only {} files scanned under {dir}: is the walk looking in the right places?",
+      found.len()
+    );
+    files.extend(found);
+  }
 
   let mut hits = Vec::new();
+  let mut used = vec![false; EXCEPTIONS.len()];
   for file in &files {
     let relative = file
       .strip_prefix(root)
@@ -574,28 +770,25 @@ fn nothing_outside_the_engine_names_an_engine_module_path() {
     } else {
       source
     };
+    let grouped = lines_grouping_an_engine_module(&source);
     for (index, line) in source.lines().enumerate() {
       let names_core = line.contains(&core_path);
       let names_ecs = line.match_indices(&ecs_path).any(|(at, _)| {
         let rest = &line[at + ecs_path.len()..];
         rest.starts_with("::") || rest.starts_with(';')
       });
-      if !(names_core || names_ecs) {
+      if !(names_core || names_ecs || grouped.contains(&index)) {
         continue;
       }
-      let excepted = EXCEPTIONS
+      let exception = EXCEPTIONS
         .iter()
-        .any(|(path, text, _)| *path == relative && line.contains(text));
-      if !excepted {
-        hits.push(format!("{relative}:{}: {}", index + 1, line.trim()));
+        .position(|(path, text, _)| *path == relative && line.contains(text));
+      match exception {
+        Some(at) => used[at] = true,
+        None => hits.push(format!("{relative}:{}: {}", index + 1, line.trim())),
       }
     }
   }
-  assert!(
-    files.len() > 300,
-    "only {} files scanned: is the walk looking in the right places?",
-    files.len()
-  );
   assert!(
     hits.is_empty(),
     "{} lines name an engine module path; name the prelude, ryo2d::testing, \
@@ -603,6 +796,85 @@ fn nothing_outside_the_engine_names_an_engine_module_path() {
     hits.len(),
     hits.join("\n")
   );
+  let stale: Vec<String> = EXCEPTIONS
+    .iter()
+    .zip(&used)
+    .filter(|(_, used)| !**used)
+    .map(|((path, text, _), _)| format!("{path}: {text}"))
+    .collect();
+  assert!(
+    stale.is_empty(),
+    "exceptions that match no line any more: {stale:?}"
+  );
+}
+
+/// The lines (counted from 0) on which a `ryo2d::{ .. }` group names `core` or
+/// `ecs` as one of its paths, however the group is split over lines
+fn lines_grouping_an_engine_module(source: &str) -> Vec<usize> {
+  // Built from parts so this file holds none
+  let group = ["ryo2d", "::", "{"].concat();
+  let mut lines = Vec::new();
+  for (start, _) in source.match_indices(&group) {
+    let mut depth = 0usize;
+    let mut element_start = true;
+    let mut at = start + group.len() - 1;
+    let bytes = source.as_bytes();
+    while at < bytes.len() {
+      match bytes[at] {
+        b'{' => {
+          depth += 1;
+          element_start = depth == 1;
+        }
+        b'}' => {
+          depth -= 1;
+          if depth == 0 {
+            break;
+          }
+        }
+        b',' if depth == 1 => element_start = true,
+        c if c.is_ascii_whitespace() => {}
+        c if element_start && (c.is_ascii_alphabetic() || c == b'_') => {
+          element_start = false;
+          let word: String = source[at..]
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+          if word == "core" || word == "ecs" {
+            lines.push(source[..at].matches('\n').count());
+          }
+          at += word.len();
+          continue;
+        }
+        _ => element_start = false,
+      }
+      at += 1;
+    }
+  }
+  lines
+}
+
+/// A byte string's escapes and an escaped quote in a character literal end
+/// where Rust ends them, so what follows is still read as code
+#[test]
+fn the_scanners_end_byte_strings_and_escaped_quotes_where_rust_does() {
+  let core_path = ["ryo2d", "::", "core", "::"].concat();
+  for source in [
+    format!("let a = b\"\\\"\";\nuse {core_path}x;\nlet s = \"\";"),
+    format!("let q = ['\\'','\"'];\nuse {core_path}x;\nlet s = \"\";"),
+  ] {
+    let blanked = blank_string_literals(&source);
+    assert!(
+      blanked
+        .lines()
+        .nth(1)
+        .is_some_and(|line| line.contains(&core_path)),
+      "the code after the literal was blanked: {source:?} became {blanked:?}"
+    );
+    assert!(
+      tokenize(&source).iter().any(|token| token == "core"),
+      "the code after the literal was lost: {source:?}"
+    );
+  }
 }
 
 /// (file, text on the line, why it stays)
@@ -677,17 +949,8 @@ fn blank_string_literals(source: &str) -> String {
           i += 1;
         }
       }
-    } else if let Some(end) = (c == 'r' || c == 'b')
-      .then(|| {
-        raw_string_end(
-          &chars,
-          if c == 'b' && next == Some('r') {
-            i + 1
-          } else {
-            i
-          },
-        )
-      })
+    } else if let Some(end) = (c == 'r' || (c == 'b' && next == Some('r')))
+      .then(|| raw_string_end(&chars, if c == 'b' { i + 1 } else { i }))
       .flatten()
     {
       out.extend(chars[i..end].iter().map(|&c| blank(c)));
@@ -710,7 +973,8 @@ fn blank_string_literals(source: &str) -> String {
       // A character literal ('"', '\n') or a lifetime ('a): only a literal is
       // blanked, so a quote inside one starts no string
       let end = if next == Some('\\') {
-        let mut j = i + 2;
+        // Past the quote, the backslash and the character it escapes
+        let mut j = i + 3;
         while j < chars.len() && chars[j] != '\'' {
           j += 1;
         }
@@ -825,19 +1089,36 @@ fn the_prelude_carries_no_networking_wire_or_dispatch_name() {
     "SequencedInput",
     "apply_received_action",
   ];
-  let exported: Vec<String> = prelude_exports()
-    .into_iter()
-    .map(|e| e.name)
+  let names: Vec<String> = prelude_exports().into_iter().map(|e| e.name).collect();
+  let exported: Vec<&String> = names
+    .iter()
     .filter(|n| WIRE_AND_DISPATCH.contains(&n.as_str()))
     .collect();
   assert!(
     exported.is_empty(),
     "the prelude exports the networking's wire and dispatch names {exported:?}"
   );
+  // What a networking game does name stays, so the test above is not passing
+  // on a prelude that lost its networking
+  for kept in ["NetworkClient", "SerializedRpc"] {
+    assert!(
+      names.iter().any(|n| n == kept),
+      "the prelude no longer exports {kept}"
+    );
+  }
 }
 
 /// Every identifier written inside a backtick span or a fenced block of a skill
 fn code_identifiers(skill: &str) -> std::collections::HashSet<String> {
+  code_text(skill)
+    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+    .filter(|word| !word.is_empty())
+    .map(str::to_owned)
+    .collect()
+}
+
+/// The text of a skill's backtick spans and fenced blocks, one span a line
+fn code_text(skill: &str) -> String {
   let mut code = String::new();
   let mut in_fence = false;
   for line in skill.lines() {
@@ -859,21 +1140,29 @@ fn code_identifiers(skill: &str) -> std::collections::HashSet<String> {
     }
   }
   code
-    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-    .filter(|word| !word.is_empty())
-    .map(str::to_owned)
-    .collect()
 }
 
 /// The skill that documents the prelude names everything in it
 #[test]
 fn the_api_skill_names_every_prelude_export() {
-  let named = code_identifiers(&repo_file(".claude/skills/ryo-api/SKILL.md"));
-  let mut missing: Vec<String> = prelude_exports()
+  let skill = repo_file(".claude/skills/ryo-api/SKILL.md");
+  let named = code_identifiers(&skill);
+  let code = code_text(&skill);
+  let exports = prelude_exports();
+  assert!(
+    exports.len() > FLOOR,
+    "only {} exports read: the test would pass on a prelude the reader lost",
+    exports.len()
+  );
+  let mut missing: Vec<String> = exports
     .into_iter()
     // The crate the derives expand to, hidden from games
     .filter(|e| e.name != "bevy_ecs")
-    .filter(|e| !named.contains(&e.name))
+    .filter(|e| match &e.module {
+      // A name inside a module of the prelude is written with its module
+      Some(module) => !code.contains(&format!("{module}::{}", e.name)),
+      None => !named.contains(&e.name),
+    })
     .map(|e| match e.module {
       Some(module) => format!("{module}::{}", e.name),
       None => e.name,
@@ -884,5 +1173,84 @@ fn the_api_skill_names_every_prelude_export() {
   assert!(
     missing.is_empty(),
     "the ryo-api skill names none of {missing:?} in code: document each in its area"
+  );
+}
+
+/// `ryo2d::tooling` holds what the engine's tools and tests name and nothing
+/// else: each of its names is written in a file outside the engine that names
+/// `tooling`
+#[test]
+fn tooling_holds_only_what_something_outside_the_engine_names() {
+  let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let this_file = root.join("tests/integration/surface.rs");
+  let mut files = Vec::new();
+  for dir in ["tests", "benches", "crates", "examples"] {
+    collect_scanned_files(&root.join(dir), &mut files);
+  }
+  files.retain(|file| *file != this_file && file.extension().is_some_and(|e| e == "rs"));
+  let users: Vec<String> = files
+    .iter()
+    .map(|file| {
+      std::fs::read_to_string(file).unwrap_or_else(|e| panic!("reading {}: {e}", file.display()))
+    })
+    .filter(|source| has_word(source, "tooling"))
+    .collect();
+  let names = module_exports("tooling");
+  assert!(names.len() > 20, "only {} names read", names.len());
+  let unused: Vec<String> = names
+    .into_iter()
+    .filter(|e| !users.iter().any(|source| has_word(source, &e.name)))
+    .map(|e| match e.module {
+      Some(module) => format!("{module}::{}", e.name),
+      None => e.name,
+    })
+    .collect();
+  assert!(
+    unused.is_empty(),
+    "ryo2d::tooling exports {unused:?}, which nothing outside the engine names: take it \
+     out of tooling"
+  );
+}
+
+/// Whether `word` is written in `text` as a whole identifier
+fn has_word(text: &str, word: &str) -> bool {
+  let is_word = |c: char| c.is_alphanumeric() || c == '_';
+  text
+    .match_indices(word)
+    .any(|(at, _)| !text[..at].ends_with(is_word) && !text[at + word.len()..].starts_with(is_word))
+}
+
+/// `ryo2d::tooling` is the engine's own: no game names it (but the one demo
+/// test that measures padded tilesets), and no skill for building games does
+#[test]
+fn no_game_and_no_skill_for_games_names_tooling() {
+  // Built from parts so this file holds none
+  let tooling = ["ryo2d", "::", "tooling"].concat();
+  let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let mut files = Vec::new();
+  collect_scanned_files(&root.join("examples"), &mut files);
+  collect_scanned_files(&root.join(".claude/skills"), &mut files);
+  assert!(files.len() > 300, "only {} files scanned", files.len());
+  let allowed = [
+    "examples/demos/tile-grids/tests/pages.rs",
+    ".claude/skills/ryo-engine-dev/SKILL.md",
+  ];
+  let naming: Vec<String> = files
+    .iter()
+    .filter_map(|file| {
+      let relative = file
+        .strip_prefix(root)
+        .expect("a file under the repository")
+        .to_string_lossy()
+        .replace('\\', "/");
+      let source =
+        std::fs::read_to_string(file).unwrap_or_else(|e| panic!("reading {}: {e}", file.display()));
+      (source.contains(&tooling) && !allowed.contains(&relative.as_str())).then_some(relative)
+    })
+    .collect();
+  assert!(
+    naming.is_empty(),
+    "{naming:?} name ryo2d::tooling, the engine's own: a game and its skills use the prelude, \
+     ryo2d::testing and ryo2d::logging"
   );
 }

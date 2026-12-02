@@ -597,7 +597,7 @@ Engine messages (all `Message + Clone`):
 | pads | `pads() -> impl Iterator<Item = PadId>` (connected, in id order), `pad(PadId) -> Option<PadView>` (a gone pad keeps its view: its releases that frame, then nothing), `primary_pad() -> Option<PadId>` (the last used of every pad, whichever player has it: a press or a stick past half; else the first connected) |
 | rumble | `rumble(PadId, Rumble)` (strengths clamped to 0..=1, seconds to 0..=`MAX_RUMBLE_SECONDS` 10; a value not finite does nothing; a new request replaces the one playing; a strength under 0.05 is not felt; for moments, not every frame, though each pad's motors are reused), `stop_rumble(PadId)`, `can_rumble(PadId) -> bool` (gilrs force feedback on Windows and Linux; false on macOS, the web, a pad without force feedback and a virtual pad). Every rumble stops on a pause, a focus loss, a scene change and exit, and a pad's when it disconnects; a request while paused or unfocused plays nothing |
 | text and IME | `text_input() -> &str`, `has_text_input()`, `consume_text_input()`, `ime_preedit()`, `ime_preedit_cursor()`, `ime_composing()`, `ime_enabled()` |
-| gamepad | player 0's pads together (every pad not assigned to another player): `gamepad_button_down/pressed/released(GamepadButton)` (down while any of them holds it, pressed by the first, released by the last), `stick_direction_down/pressed/released(StickDirection)` (digital past 0.5, released below 0.4, after the deadzone; across pads the same), `left_stick()`, `right_stick()` (deadzoned and capped at length 1, so a square stick's corner reads 1 and a diagonal's `_x` 0.71; plus `_x`/`_y`), `left_stick_raw()`, `right_stick_raw()` (the sticks of the pad whose stick was last pushed past half, else the primary pad's), `left_trigger()`, `right_trigger()` (0..1 after the trigger deadzone, the pad whose trigger was last pulled past half, else the primary pad's) |
+| gamepad | player 0's pads together (every pad not assigned to another player): `gamepad_button_down/pressed/released(GamepadButton)` (down while any of them holds it, pressed by the first, released by the last), `stick_direction_down/pressed/released(StickDirection)` (digital past 0.5, released below 0.4, after the deadzone; across pads the same), `left_stick()`, `right_stick()` (deadzoned and capped at length 1, so a square stick's corner reads 1 and a diagonal's `_x` 0.71; one axis each: `left_stick_x()`, `left_stick_y()`, `right_stick_x()`, `right_stick_y()`), `left_stick_raw()`, `right_stick_raw()` (the sticks of the pad whose stick was last pushed past half, else the primary pad's), `left_trigger()`, `right_trigger()` (0..1 after the trigger deadzone, the pad whose trigger was last pulled past half, else the primary pad's) |
 | consumption | `consume_key(KeyCode)`, `consume_mouse(MouseButton)`, `consume_gamepad_button(..)`, `consume_text()`, `consume_scroll()`, `key_pressed_and_consume(..) -> bool`, `mouse_pressed_and_consume(..)`, `gamepad_button_pressed_and_consume(..)`, `consume_key_press`, `consume_mouse_press`, `consume_gamepad_button_press`, `clear_keyboard_state()` |
 | gating | `block_pointer()`, `block_all()`, `unblock()` |
 | engine plumbing | `new()`, `queue(InputEvent)`, `begin_frame()`, `set_fixed_step(u32)`, `end_fixed_steps(bool)`, `fixed_step()` |
@@ -1461,15 +1461,15 @@ Built each frame in `Scene::ui` with `UiContext`: widgets are builders laid out 
 
 | `UiContext` | |
 |---|---|
-| `column()`, `row()`, `grid(columns: u16)`, `stack()`, `panel()` `-> Container` | top to bottom; left to right; equal columns filled row by row; overlapping, placed by anchor and offset; a column with the panel look and padding that blocks the pointer |
-| `scroll() -> Scroll` | a column (or row) seen through a view, clipped, scrolled by the wheel, the scrollbar, the right stick and navigation |
-| `modal() -> Modal` (`= Container`) | a dialog (panel column, opaque) centred over a dim of the UI, on the popup layer: blocks the pointer, traps focus, returns it when it goes; the game closes it |
-| `popup(anchor: UiId) -> Container` | a panel column below `anchor`'s rect (above it when only that fits; centred when unknown), on the popup layer; a trapping focus scope; the game decides when it shows |
+| `column()`, `row()`, `grid(columns: u16)`, `stack()`, `panel()` `-> widgets::Container` | top to bottom; left to right; equal columns filled row by row; overlapping, placed by anchor and offset; a column with the panel look and padding that blocks the pointer |
+| `scroll() -> widgets::Scroll` | a column (or row) seen through a view, clipped, scrolled by the wheel, the scrollbar, the right stick and navigation |
+| `modal() -> widgets::Modal` (`= widgets::Container`) | a dialog (panel column, opaque) centred over a dim of the UI, on the popup layer: blocks the pointer, traps focus, returns it when it goes; the game closes it |
+| `popup(anchor: UiId) -> widgets::Container` | a panel column below `anchor`'s rect (above it when only that fits; centred when unknown), on the popup layer; a trapping focus scope; the game decides when it shows |
 | `confirm(title: &str, message: &str) -> Option<bool>`, `confirm_with(title, message, yes: &str, no: &str) -> Option<bool>` | a yes/no modal, No focused first; `Some(false)` on Back; `None` while open; keyed by its texts |
 | `scope<R>(key: impl Hash, contents: impl FnOnce(&mut UiContext) -> R) -> R` | key the ids inside without a layout node |
 | `node(root: Entity, world: &mut World) -> Response` | draw a node tree spawned with `.embedded()` here, in the open container's flow, focus scope and clip; once a frame (a second call warns); its events arrive after the scene's `ui` returns |
 | `scroll_to(UiId)`, `scroll_offset(scroll: UiId) -> Vec2`, `set_scroll_offset(scroll: UiId, Vec2)` | scroll a widget into view from the next frame; read or set (no easing) an area's offset by its `Response::id` |
-| `list(count: usize) -> List` | a virtual list: a scroll area exactly as long as its rows that builds only the rows in view and the overscan, each item in a container keyed by its index (`ryo-ui` section 16). Give it a height (`height`, `max_height`, `fill`/`fill_height`, or `grow` in a sized parent): without one it grows to its whole length, cannot scroll, builds only the rows that show and warns once |
+| `list(count: usize) -> widgets::List` | a virtual list: a scroll area exactly as long as its rows that builds only the rows in view and the overscan, each item in a container keyed by its index (`ryo-ui` section 16). Give it a height (`height`, `max_height`, `fill`/`fill_height`, or `grow` in a sized parent): without one it grows to its whole length, cannot scroll, builds only the rows that show and warns once |
 | `list_scroll_to(list: UiId, index: usize)`, `list_focus(list: UiId, index: usize)` | scroll the list (its `ListResponse::id`) by the least that shows item `index`'s row; `list_focus` also focuses the row's first focusable widget, up to two frames after it is built. A jump further than a view lands one view short at the list's next draw, then eases. An index past the end is the last item; a list not drawn yet ignores both |
 
 - `Container`: `width(impl Into<Length>)`, `height(..)`, `fill_width()`, `fill_height()`, `fill()`, `min_width(f32)`, `max_width(f32)`, `min_height(f32)`, `max_height(f32)`, `padding(impl Into<Edges>)`, `margin(impl Into<Edges>)`, `gap(f32)`, `align(Align)`, `justify(Justify)`, `center()`, `grow(f32)`, `wrap_items()`, `aspect(ratio)`, `tracks(&[f32])` (grid column widths), `anchor(Anchor)` and `offset(x, y)` (at the top level or in a stack; default `TopLeft`), `at(Rect)` (absolute, even inside a container, keeping its parent's ids, scope and clip), `id(impl Hash)`, `background(Color)` (a fill behind its children), `focus_scope()`, `trap()` and `wrap_focus()` (each a focus scope too), `block_pointer()`, `drag_source::<P>(P)`, `drop_target::<P>()`, `drag_ghost(&Handle<Image>)`, `show(impl FnOnce(&mut UiContext)) -> Response`.
@@ -1484,20 +1484,20 @@ Built each frame in `Scene::ui` with `UiContext`: widgets are builders laid out 
 
 | `UiContext` | Own builder methods | Ends with |
 |---|---|---|
-| `button(impl Into<RichText>) -> Button` | `icon(&Handle<Image>)` | `show() -> Response`, `clicked() -> bool` |
+| `button(impl Into<RichText>) -> widgets::Button` | `icon(&Handle<Image>)` | `show() -> Response`, `clicked() -> bool` |
 | `text(impl Into<RichText>) -> UiText` | see [Text](#text); without `at` it is a layout leaf | `draw() -> Vec2` |
-| `image(&Handle<Image>) -> ImageWidget` | `size(w, h)` (without one it is the image's own size: nothing until it is loaded), `tint(Color)`, `filter(Filter)` (`Filter::Default`: nearest in pixel art, else linear), `uv([l, t, r, b])` | `show() -> Response` |
-| `checkbox(&mut bool, impl Into<RichText>) -> Checkbox`, `toggle(&mut bool, impl Into<RichText>) -> Toggle` | | `show()` |
-| `radio<T: PartialEq + Copy>(&mut T, value: T, impl Into<RichText>) -> Radio<T>` | | `show()` |
-| `slider(&mut f32, RangeInclusive<f32>) -> Slider` | `step(f32)`, `show_value()`, `label(impl Into<RichText>)` | `show()` |
-| `progress(fraction: f32) -> Progress` | `label(impl Into<RichText>)` | `show()` |
-| `text_input(&mut String) -> TextInput` | `placeholder(impl Into<String>)`, `max_len(chars: usize)`, `password()` | `show()` (`changed`, `submitted` on Enter, `focused`) |
-| `dropdown(&mut usize, &[&str]) -> Dropdown`, `tabs(&mut usize, &[&str]) -> Tabs` | | `show()` |
-| `choice_list(&[&str]) -> ChoiceList` | `default(index)` | `show() -> Option<usize>` |
-| `slot() -> Slot` | `icon(&Handle<Image>)`, `count(u32)`, `selected(bool)`, `filter(Filter)` | `show()` |
-| `prompt(action: &str) -> Prompt` | | `show()` |
-| `rebind(action: &str) -> Rebind` | `label(impl Into<RichText>)`, `slot(usize)` | `show()` (`changed()` the frame it captured) |
-| `custom(width: f32, height: f32) -> Custom` | `sense(Sense)` (default `hover`), `takes_horizontal()`, `takes_vertical()`, `takes_confirm(bool)` | `paint(impl FnOnce(&mut Painter, &Response)) -> Response`, `show()` |
+| `image(&Handle<Image>) -> widgets::ImageWidget` | `size(w, h)` (without one it is the image's own size: nothing until it is loaded), `tint(Color)`, `filter(Filter)` (`Filter::Default`: nearest in pixel art, else linear), `uv([l, t, r, b])` | `show() -> Response` |
+| `checkbox(&mut bool, impl Into<RichText>) -> widgets::Checkbox`, `toggle(&mut bool, impl Into<RichText>) -> widgets::Toggle` | | `show()` |
+| `radio<T: PartialEq + Copy>(&mut T, value: T, impl Into<RichText>) -> widgets::Radio<T>` | | `show()` |
+| `slider(&mut f32, RangeInclusive<f32>) -> widgets::Slider` | `step(f32)`, `show_value()`, `label(impl Into<RichText>)` | `show()` |
+| `progress(fraction: f32) -> widgets::Progress` | `label(impl Into<RichText>)` | `show()` |
+| `text_input(&mut String) -> widgets::TextInput` | `placeholder(impl Into<String>)`, `max_len(chars: usize)`, `password()` | `show()` (`changed`, `submitted` on Enter, `focused`) |
+| `dropdown(&mut usize, &[&str]) -> widgets::Dropdown`, `tabs(&mut usize, &[&str]) -> widgets::Tabs` | | `show()` |
+| `choice_list(&[&str]) -> widgets::ChoiceList` | `default(index)` | `show() -> Option<usize>` |
+| `slot() -> widgets::Slot` | `icon(&Handle<Image>)`, `count(u32)`, `selected(bool)`, `filter(Filter)` | `show()` |
+| `prompt(action: &str) -> widgets::Prompt` | | `show()` |
+| `rebind(action: &str) -> widgets::Rebind` | `label(impl Into<RichText>)`, `slot(usize)` | `show()` (`changed()` the frame it captured) |
+| `custom(width: f32, height: f32) -> widgets::Custom` | `sense(Sense)` (default `hover`), `takes_horizontal()`, `takes_vertical()`, `takes_confirm(bool)` | `paint(impl FnOnce(&mut Painter, &Response)) -> Response`, `show()` |
 | `separator() -> Response`, `spacer() -> Response` | | |
 
 - Shared builder methods (every widget above but `text`, `separator` and `spacer`): `id(impl Hash)`, `enabled(bool)`, `at(Rect)`, `width(impl Into<Length>)`, `height(..)`, `fill_width()`, `margin(impl Into<Edges>)`, `anchor(Anchor)`, `offset(x, y)`, `grow(f32)`, `min_width(f32)`, `max_width(f32)`, `default_focus()`, `nav_up(UiId)`, `nav_down(UiId)`, `nav_left(UiId)`, `nav_right(UiId)`, `nav_skip()`, `focusable(bool)`, `variant(&str)`, `style(LookPatch)`, `tooltip(impl Into<RichText>)`, `drag_source::<P: Clone + Send + Sync + 'static>(P)`, `drop_target::<P: 'static>()`, `drag_ghost(&Handle<Image>)`.

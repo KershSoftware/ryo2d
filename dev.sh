@@ -15,9 +15,9 @@
 #     ./dev.sh demos:kill-all          - Kill all running demos
 #     ./dev.sh demos:tour [demo...]    - Capture every page of every demo headlessly (target/demo-tour)
 #     ./dev.sh web <demo>              - Serve a demo in the browser (WebGPU, needs trunk)
-#     ./dev.sh check                   - Compilation check (engine + all examples, engine for wasm,
+#     ./dev.sh check                   - Compilation check (engine + all examples; the engine alone without and with networking, with the profiler, for wasm and
 #                                        the build without tools and its tests, tests/no_tools.rs)
-#     ./dev.sh lint                    - Linting with clippy (engine + all examples, incl. tests; engine for wasm)
+#     ./dev.sh lint                    - Linting with clippy (engine + all examples, incl. tests; the engine alone without networking, for wasm and without tools)
 #     ./dev.sh test                    - Run every test in the workspace
 #     ./dev.sh test:unit               - Run the engine's unit tests only
 #     ./dev.sh test:integration        - Run the engine's tests/integration only
@@ -492,6 +492,13 @@ case "$COMMAND" in
         ;;
     check)
         cargo check --workspace
+        # The engine alone, as a game builds it, so without networking in every
+        # line but the `network` one: the native development build, the
+        # profiler's, the web (which has none) and the release line (the build
+        # without tools)
+        cargo check -p ryo2d --lib
+        cargo check -p ryo2d --lib --features network
+        cargo check -p ryo2d --lib --features profiler
         cargo check -p ryo2d --lib --target wasm32-unknown-unknown
         cargo check -p ryo2d --lib --release
         cargo check -p console-demo --release
@@ -499,8 +506,10 @@ case "$COMMAND" in
         ;;
     lint)
         cargo clippy --workspace --all-targets
-        # The engine alone, so without networking: the web has none, and the
-        # release line is the build without tools
+        # The engine alone, so without networking: the native development
+        # build, the web (which has none) and the release line (the build
+        # without tools)
+        cargo clippy -p ryo2d --lib
         cargo clippy -p ryo2d --lib --target wasm32-unknown-unknown
         cargo clippy -p ryo2d --lib --release
         cargo clippy -p console-demo --release
@@ -618,9 +627,9 @@ case "$COMMAND" in
         echo "    ./dev.sh demos:kill-all          - Kill all running demos"
         echo "    ./dev.sh demos:tour [demo...]    - Capture every page of every demo headlessly (target/demo-tour)"
         echo "    ./dev.sh web <demo>              - Serve a demo in the browser (WebGPU, needs trunk)"
-        echo "    ./dev.sh check                   - Compilation check (engine + all examples, engine for wasm,"
+        echo "    ./dev.sh check                   - Compilation check (engine + all examples; the engine alone without and with networking, with the profiler, for wasm and"
         echo "                                       the build without tools and its tests, tests/no_tools.rs)"
-        echo "    ./dev.sh lint                    - Linting with clippy (engine + all examples, incl. tests; engine for wasm)"
+        echo "    ./dev.sh lint                    - Linting with clippy (engine + all examples, incl. tests; the engine alone without networking, for wasm and without tools)"
         echo "    ./dev.sh test                    - Run every test in the workspace (default)"
         echo "    ./dev.sh test:unit               - Run the engine's unit tests only"
         echo "    ./dev.sh test:integration        - Run the engine's tests/integration only"

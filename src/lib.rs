@@ -54,11 +54,11 @@
 //! [`rand`]. The engine's modules are private, so their paths do not resolve:
 //!
 //! ```compile_fail,E0603
-//! use ryo2d::core::scene::Scene;
+//! use ryo2d::core;
 //! ```
 //!
 //! ```compile_fail,E0432
-//! use ryo2d::ecs::World;
+//! use ryo2d::ecs;
 //! ```
 
 mod core;
@@ -71,9 +71,6 @@ pub mod tooling {
   pub const VERSION: &str = env!("CARGO_PKG_VERSION");
   pub use crate::core::config::project::{EMBED_KEYS, embedded_config_env};
   pub use crate::core::config::save_location::{release_save_folder, valid_save_folder};
-  pub use crate::core::logging::set_stderr;
-  #[cfg(not(target_arch = "wasm32"))]
-  pub use crate::core::logging::stderr_on;
   #[cfg(not(target_arch = "wasm32"))]
   pub use crate::core::ui::file::check::{check_files, ui_files_under};
 
@@ -114,9 +111,11 @@ pub use core::testing;
 /// [`EngineBuilder::project`](prelude::EngineBuilder::project)
 pub use ryo2d_derive::project;
 
-// Re-export puffin so that profile_scope!/profile_function! macros resolve
-// the `::puffin` path in downstream crates without requiring a direct dependency.
+// Re-export puffin so that the profile_scope!/profile_function! macros, which
+// expand to `$crate::puffin`, resolve in downstream crates without requiring a
+// direct dependency. Never name it.
 #[cfg(feature = "profiler")]
+#[doc(hidden)]
 pub use puffin;
 
 /// The GPU types the engine renders with. Custom [`RenderPass`](prelude::RenderPass)es

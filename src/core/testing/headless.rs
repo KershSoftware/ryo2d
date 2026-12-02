@@ -664,12 +664,7 @@ impl HeadlessEngine {
   /// latest 4096). Headless engines play on kira's mock backend, silently,
   /// with the log on from the start
   pub fn audio_log(&self) -> Vec<AudioLogEntry> {
-    self
-      .engine
-      .world()
-      .get_resource::<AudioEngine>()
-      .map(|audio| audio.log().to_vec())
-      .unwrap_or_default()
+    super::audio_log(self.engine.world())
   }
 
   /// How many textures the renderer keeps: images', named pixels' and

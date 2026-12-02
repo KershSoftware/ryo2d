@@ -14,9 +14,9 @@
 #   .\dev demos:kill-all          - Kill all running demos
 #   .\dev demos:tour [demo...]    - Capture every page of every demo headlessly (target/demo-tour)
 #   .\dev web <demo>              - Serve a demo in the browser (WebGPU, needs trunk)
-#   .\dev check                   - Compilation check (engine + all examples, engine for wasm,
+#   .\dev check                   - Compilation check (engine + all examples; the engine alone without and with networking, with the profiler, for wasm and
 #                                   the build without tools and its tests, tests/no_tools.rs)
-#   .\dev lint                    - Linting with clippy (engine + all examples, incl. tests; engine for wasm)
+#   .\dev lint                    - Linting with clippy (engine + all examples, incl. tests; the engine alone without networking, for wasm and without tools)
 #   .\dev test                    - Run every test in the workspace
 #   .\dev test:unit               - Run the engine's unit tests only
 #   .\dev test:integration        - Run the engine's tests/integration only
@@ -441,6 +441,16 @@ switch ($ExampleName.ToLower()) {
     "check" {
         cargo check --workspace
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        # The engine alone, as a game builds it, so without networking in every
+        # line but the `network` one: the native development build, the
+        # profiler's, the web (which has none) and the release line (the build
+        # without tools)
+        cargo check -p ryo2d --lib
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        cargo check -p ryo2d --lib --features network
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        cargo check -p ryo2d --lib --features profiler
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         cargo check -p ryo2d --lib --target wasm32-unknown-unknown
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         cargo check -p ryo2d --lib --release
@@ -453,8 +463,11 @@ switch ($ExampleName.ToLower()) {
     "lint" {
         cargo clippy --workspace --all-targets
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        # The engine alone, so without networking: the web has none, and the
-        # release line is the build without tools
+        # The engine alone, so without networking: the native development
+        # build, the web (which has none) and the release line (the build
+        # without tools)
+        cargo clippy -p ryo2d --lib
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         cargo clippy -p ryo2d --lib --target wasm32-unknown-unknown
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         cargo clippy -p ryo2d --lib --release
@@ -590,9 +603,9 @@ switch ($ExampleName.ToLower()) {
         Write-Host "  ./dev demos:kill-all          - Kill all running demos"
         Write-Host "  ./dev demos:tour [demo...]    - Capture every page of every demo headlessly"
         Write-Host "  ./dev web <demo>              - Serve a demo in the browser (WebGPU, needs trunk)"
-        Write-Host "  ./dev check                   - Compilation check (engine + all examples, engine for wasm,"
+        Write-Host "  ./dev check                   - Compilation check (engine + all examples; the engine alone without and with networking, with the profiler, for wasm and"
         Write-Host "                                  the build without tools and its tests, tests/no_tools.rs)"
-        Write-Host "  ./dev lint                    - Linting with clippy (engine + all examples, incl. tests; engine for wasm)"
+        Write-Host "  ./dev lint                    - Linting with clippy (engine + all examples, incl. tests; the engine alone without networking, for wasm and without tools)"
         Write-Host "  ./dev test                    - Run every test in the workspace (default)"
         Write-Host "  ./dev test:unit               - Run the engine's unit tests only"
         Write-Host "  ./dev test:integration        - Run the engine's tests/integration only"

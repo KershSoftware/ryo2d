@@ -29,7 +29,7 @@ pub fn execute(args: &CheckUiArgs) -> CliResult<()> {
 pub(super) fn check(assets: &Path, files: Vec<PathBuf>) -> CliResult<()> {
   // The registry warns about each file that does not load; the command
   // prints those mistakes itself, once each
-  ryo2d::tooling::set_stderr(false);
+  ryo2d::logging::set_stderr(false);
   let issues = check_files(assets, &files);
   for issue in &issues {
     eprintln!("{issue}");
