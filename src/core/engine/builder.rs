@@ -101,7 +101,7 @@ impl EngineBuilder {
 
   /// Set the game's resolution: screen space is `width`x`height`, drawn at
   /// the window's resolution and scaled by any factor to fit it, centred
-  /// with bars where the aspect ratios differ ([`Presentation::Fit`]; with
+  /// with bars where the aspect ratios differ ([`Presentation::Fit`](crate::core::graphics::Presentation::Fit); with
   /// `pixel_art = true` in Ryo.toml, the pixel-art target). Without one the
   /// game is resolution independent. Overrides Ryo.toml.
   pub fn resolution(mut self, width: u32, height: u32) -> Self {
